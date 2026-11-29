@@ -147,11 +147,11 @@ pub use tool_version::{
 };
 
 pub use tools::launch_options::{
-    check_launch_options_against, check_launch_options_supported, claude_gateway_settings,
-    codex_gateway_overrides, codex_mcp_servers_override, json_schema_arg, launch_capabilities,
-    normalize_gateway, normalize_reasoning_effort, push_attachments, push_directories,
-    resolve_gateway, to_toml_value, GatewayOptions, LaunchCapabilities, LaunchOptions,
-    CLAUDE_GATEWAY_UNSET_ENV, CLAUDE_REASONING_EFFORTS, CODEX_GATEWAY_PROVIDER_ID,
+    check_gateway_token, check_launch_options_against, check_launch_options_supported,
+    claude_gateway_settings, codex_gateway_overrides, codex_mcp_servers_override, json_schema_arg,
+    launch_capabilities, normalize_gateway, normalize_reasoning_effort, push_attachments,
+    push_directories, resolve_gateway, to_toml_value, GatewayOptions, LaunchCapabilities,
+    LaunchOptions, CLAUDE_GATEWAY_UNSET_ENV, CLAUDE_REASONING_EFFORTS, CODEX_GATEWAY_PROVIDER_ID,
     CODEX_REASONING_EFFORTS, ROUTER_SERVICE_PATHS,
 };
 
@@ -546,16 +546,8 @@ impl Agent {
 
         // Fail on an invalid environment before any side effects (issue #60).
         let child_env = self.child_environment()?;
-        if let Some(gateway) = &self.options.launch.gateway {
-            let present = child_env
-                .iter()
-                .any(|(key, value)| key == &gateway.token_env && !value.is_empty());
-            if !start_options.dry_run && !present {
-                return Err(format!(
-                    "gateway.tokenEnv: environment variable {} is not set or empty",
-                    gateway.token_env
-                ));
-            }
+        if !start_options.dry_run {
+            check_gateway_token(self.options.launch.gateway.as_ref(), &child_env)?;
         }
 
         // Create output stream for JSON parsing if in JSON mode

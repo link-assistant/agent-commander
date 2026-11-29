@@ -163,6 +163,30 @@ pub fn normalize_gateway(
     })
 }
 
+/// Fail when the gateway token variable is missing or empty in the child
+/// environment `env` (issue #65).
+///
+/// # Errors
+/// Returns an error naming the variable.
+pub fn check_gateway_token(
+    gateway: Option<&GatewayOptions>,
+    env: &[(String, String)],
+) -> Result<(), String> {
+    match gateway {
+        Some(gateway)
+            if !env
+                .iter()
+                .any(|(key, value)| key == &gateway.token_env && !value.is_empty()) =>
+        {
+            Err(format!(
+                "gateway.tokenEnv: environment variable {} is not set or empty",
+                gateway.token_env
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Resolve the gateway base URL and token variable for `tool`.
 ///
 /// # Errors
