@@ -14,10 +14,13 @@ import {
   normalizeExtraArgs,
 } from './shell.mjs';
 import {
+  CLAUDE_GATEWAY_UNSET_ENV,
+  claudeGatewaySettings,
   jsonSchemaArg,
   mcpConfigArg,
   normalizeAdditionalDirectories,
   normalizeReasoningEffort,
+  resolveGateway,
   validateMaxOutputTokens,
 } from './launch-options.mjs';
 
@@ -292,6 +295,9 @@ export function buildArgs(options) {
  * @param {string} [options.jsonSchemaFile] - File holding the structured-output
  *   schema; read by the shell, so it is not part of the `bash -c` command line
  * @param {number} [options.maxOutputTokens] - Native output token budget
+ * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] -
+ *   API gateway: `ANTHROPIC_BASE_URL` plus an `apiKeyHelper` that prints
+ *   `tokenEnv`; higher-precedence credentials are unset (`env -u`)
  * @returns {string} Complete command string
  */
 export function buildCommand(options) {
@@ -301,6 +307,7 @@ export function buildCommand(options) {
     executable = 'claude',
     extraEnv,
     maxOutputTokens,
+    gateway,
     streamInput = false,
     jsonSchemaFile,
     ...argOptions
@@ -316,12 +323,21 @@ export function buildCommand(options) {
     ? fileContentArg('--json-schema', jsonSchemaFile)
     : '';
   validateMaxOutputTokens(maxOutputTokens);
-  const fixedEnv =
-    typeof maxOutputTokens === 'number'
-      ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: maxOutputTokens }
-      : undefined;
+  const fixedEnv = {};
+  if (typeof maxOutputTokens === 'number') {
+    fixedEnv.CLAUDE_CODE_MAX_OUTPUT_TOKENS = maxOutputTokens;
+  }
+  let unsetEnv = [];
+  if (gateway) {
+    // Claude Code prefers cloud providers, ANTHROPIC_AUTH_TOKEN and
+    // ANTHROPIC_API_KEY over apiKeyHelper, so they are dropped for this run.
+    const { baseUrl, tokenEnv } = resolveGateway(gateway, 'claude');
+    fixedEnv.ANTHROPIC_BASE_URL = baseUrl;
+    unsetEnv = CLAUDE_GATEWAY_UNSET_ENV.filter((name) => name !== tokenEnv);
+    args.unshift('--settings', claudeGatewaySettings(tokenEnv));
+  }
   const command =
-    `${buildCommandHead({ executable, extraEnv, fixedEnv })} ${args.map(escapeArg).join(' ')}`.trim() +
+    `${buildCommandHead({ executable, extraEnv, fixedEnv, unsetEnv })} ${args.map(escapeArg).join(' ')}`.trim() +
     schemaArg;
 
   if (streamInput) {
@@ -402,6 +418,7 @@ export const claudeTool = {
   supportsAdditionalDirectories: true, // --add-dir <dir>
   supportsAttachments: false, // Images go through liveInput content blocks
   supportsJsonSchema: true, // --json-schema <json>; result.structured_output
+  supportsGateway: true, // ANTHROPIC_BASE_URL + --settings apiKeyHelper
   defaultModel: syncedDefaults.claude,
   modelMap,
   mapModelToId,

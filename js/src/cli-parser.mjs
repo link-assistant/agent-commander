@@ -4,6 +4,7 @@
  */
 
 import {
+  normalizeGateway,
   validateMaxOutputTokens,
   validateTemperature,
 } from './tools/launch-options.mjs';
@@ -97,6 +98,21 @@ function parseNumberOption(value, pattern) {
 }
 
 /**
+ * Collect the `--gateway-*` flags into a `gateway` launch option.
+ * @param {Object} parsed - Parsed options
+ * @returns {Object|undefined} `{ baseUrl, router, tokenEnv }` when any flag is set
+ */
+function parseGatewayOption(parsed) {
+  const baseUrl = parsed['gateway-base-url'];
+  const router = parsed['gateway-router'];
+  const tokenEnv = parsed['gateway-token-env'];
+  if (baseUrl === undefined && router === undefined && tokenEnv === undefined) {
+    return undefined;
+  }
+  return { baseUrl, router, tokenEnv };
+}
+
+/**
  * Parse start-agent CLI arguments
  * @param {string[]} args - Process arguments
  * @returns {Object} Parsed configuration
@@ -124,6 +140,7 @@ export function parseStartAgentArgs(args) {
     additionalDirectories: getOptionValues(parsed, 'add-dir'),
     attachments: getOptionValues(parsed, 'attach'),
     jsonSchema: parsed['json-schema'],
+    gateway: parseGatewayOption(parsed),
     verbose: parsed.verbose || false,
     replayUserMessages: parsed['replay-user-messages'] || false,
     readOnly: parsed['read-only'] || parsed['plan-only'] || false,
@@ -192,6 +209,12 @@ Options:
                                    codex --image, opencode --file)
   --json-schema <json>             JSON Schema for the final answer (claude, qwen
                                    --json-schema; codex --output-schema)
+  --gateway-base-url <url>         Route the tool through an API gateway (claude,
+                                   codex); needs --gateway-token-env
+  --gateway-router <origin>        link-assistant/router origin; the tool's service
+                                   path is appended (claude, codex)
+  --gateway-token-env <name>       Variable holding the gateway token; inherited by
+                                   the tool, its value never reaches the command line
   --verbose                        Enable verbose mode
   --read-only                      Enforce native read-only mode (agent: --permission-mode readonly)
   --plan-only                      Enforce native planning mode (agent: --permission-mode plan)
@@ -224,6 +247,11 @@ Examples:
   start-agent --tool claude --working-directory "/tmp/dir" \\
     --prompt "Hello" --reasoning-effort high \\
     --mcp-config ./mcp.json --strict-mcp-config --add-dir ../shared
+
+  # Through link-assistant/router; the token stays in ROUTER_TOKEN
+  start-agent --tool codex --working-directory "/tmp/dir" \\
+    --prompt "Hello" --gateway-router https://router.example \\
+    --gateway-token-env ROUTER_TOKEN
 
   # Resume a session with fork
   start-agent --tool claude --working-directory "/tmp/dir" \\
@@ -290,6 +318,14 @@ export function validateStartAgentOptions(options) {
   ]) {
     try {
       validate(value);
+    } catch (error) {
+      errors.push(error.message);
+    }
+  }
+
+  if (options.gateway !== undefined) {
+    try {
+      normalizeGateway(options.gateway);
     } catch (error) {
       errors.push(error.message);
     }

@@ -34,6 +34,7 @@ import { askUnsupportedError } from './permissions/index.mjs';
  * @param {string[]} [options.additionalDirectories] - Extra workspace directories
  * @param {string[]} [options.attachments] - Files attached to the prompt
  * @param {string|Object} [options.jsonSchema] - Structured-output JSON Schema
+ * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] - API gateway (claude, codex)
  * @param {Object} [options.toolOverrides] - Tool configuration fields that
  *   replace the registered ones (see `resolveToolConfig`)
  * @returns {string} The command string
@@ -199,18 +200,24 @@ function buildScreenCommand(options) {
 
 /**
  * Names of the variables a docker run forwards from the spawn environment:
- * everything set through `extraEnv` or an explicit `env` map.
+ * everything set through `extraEnv` or an explicit `env` map, plus the
+ * gateway token variable.
  * @param {Object} toolOptions - Tool options
  * @returns {string[]} Variable names
  */
 function dockerEnvNames(toolOptions) {
-  return Object.keys(
+  const names = Object.keys(
     buildChildEnvironment({
       extraEnv: toolOptions.extraEnv,
       env: toolOptions.env,
       inheritEnv: false,
     })
   );
+  const tokenEnv = toolOptions.gateway?.tokenEnv;
+  if (tokenEnv && !names.includes(tokenEnv)) {
+    names.push(tokenEnv);
+  }
+  return names;
 }
 
 /**

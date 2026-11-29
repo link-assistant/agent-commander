@@ -219,9 +219,154 @@ export function codexMcpServersOverride(mcpConfig) {
 }
 
 /**
+ * Paths of the link-assistant/router service per tool: `gateway.router`
+ * names the router origin and each tool appends its own path.
+ */
+export const ROUTER_SERVICE_PATHS = Object.freeze({
+  claude: '/api/services/anthropic',
+  codex: '/api/services/codex/v1',
+});
+
+/**
+ * Codex provider id used for the gateway (`-c model_providers.<id>...`);
+ * Codex does not let `-c` redefine its built-in ids (`openai`, `ollama`, ...).
+ */
+export const CODEX_GATEWAY_PROVIDER_ID = 'agent_commander_gateway';
+
+/**
+ * Credentials the tool would prefer over the gateway token. Claude Code picks
+ * cloud providers, then `ANTHROPIC_AUTH_TOKEN`, then `ANTHROPIC_API_KEY`, and
+ * only then `apiKeyHelper`, so they are removed from the tool's environment.
+ */
+export const CLAUDE_GATEWAY_UNSET_ENV = Object.freeze([
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+]);
+
+const GATEWAY_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Validate a gateway URL: http(s), a host, and no credentials, query,
+ * fragment or whitespace, so no secret can reach the command line. Trailing
+ * slashes are removed.
+ * @param {string} value - URL
+ * @param {string} name - Option name for errors
+ * @returns {string} Normalized URL
+ */
+function normalizeGatewayUrl(value, name) {
+  const error = `${name} must be an http(s) URL without credentials, query or fragment`;
+  const scheme = typeof value === 'string' && /^https?:\/\//i.exec(value);
+  if (!scheme) {
+    throw new TypeError(error);
+  }
+  const authority = value.slice(scheme[0].length).split('/')[0];
+  const portIndex = authority.lastIndexOf(':');
+  const host = portIndex === -1 ? authority : authority.slice(0, portIndex);
+  if (
+    host === '' ||
+    authority.includes('@') ||
+    value.includes('?') ||
+    value.includes('#') ||
+    /\s/.test(value)
+  ) {
+    throw new TypeError(error);
+  }
+  return value.replace(/\/+$/, '');
+}
+
+/**
+ * Validate a gateway option and resolve the base URL for a tool.
+ *
+ * `{ baseUrl, tokenEnv }` sends the tool to `baseUrl` as is; `{ router,
+ * tokenEnv }` appends the tool's link-assistant/router service path to the
+ * router origin. `tokenEnv` names the variable holding the token: its value
+ * is read by the tool and never appears on the command line.
+ * @param {Object} gateway - Gateway option
+ * @param {string} [tool] - Tool name, required to resolve `router`
+ * @returns {{baseUrl: string|null, router: string|null, tokenEnv: string}} Normalized gateway; `baseUrl` is resolved when `tool` has a router path
+ */
+export function normalizeGateway(gateway, tool) {
+  if (!gateway || typeof gateway !== 'object' || Array.isArray(gateway)) {
+    throw new TypeError(
+      'gateway must be an object: { baseUrl, tokenEnv } or { router, tokenEnv }'
+    );
+  }
+  const { baseUrl, router, tokenEnv } = gateway;
+  const hasBaseUrl = baseUrl !== undefined && baseUrl !== null;
+  const hasRouter = router !== undefined && router !== null;
+  if (hasBaseUrl === hasRouter) {
+    throw new TypeError(
+      'gateway needs exactly one of baseUrl (--gateway-base-url) or router (--gateway-router)'
+    );
+  }
+  if (typeof tokenEnv !== 'string' || !GATEWAY_ENV_NAME.test(tokenEnv)) {
+    throw new TypeError(
+      'gateway.tokenEnv (--gateway-token-env) must name an environment variable ([A-Za-z_][A-Za-z0-9_]*)'
+    );
+  }
+  const normalizedRouter = hasRouter
+    ? normalizeGatewayUrl(router, 'gateway.router (--gateway-router)')
+    : null;
+  let resolved = hasBaseUrl
+    ? normalizeGatewayUrl(baseUrl, 'gateway.baseUrl (--gateway-base-url)')
+    : null;
+  if (hasRouter && tool && ROUTER_SERVICE_PATHS[tool]) {
+    resolved = `${normalizedRouter}${ROUTER_SERVICE_PATHS[tool]}`;
+  }
+  return { baseUrl: resolved, router: normalizedRouter, tokenEnv };
+}
+
+/**
+ * Resolve the gateway base URL for a tool, or throw when the tool has no
+ * router path.
+ * @param {Object} gateway - Gateway option
+ * @param {string} tool - Tool name
+ * @returns {{baseUrl: string, tokenEnv: string}} Base URL and token variable
+ */
+export function resolveGateway(gateway, tool) {
+  const normalized = normalizeGateway(gateway, tool);
+  if (!normalized.baseUrl) {
+    throw new Error(
+      `Tool "${tool}" has no link-assistant/router service path; pass gateway.baseUrl (--gateway-base-url) instead.`
+    );
+  }
+  return { baseUrl: normalized.baseUrl, tokenEnv: normalized.tokenEnv };
+}
+
+/**
+ * Claude Code `--settings` value: `apiKeyHelper` prints the token from the
+ * named variable, so only the variable name is on the command line.
+ * @param {string} tokenEnv - Token variable name
+ * @returns {string} Inline settings JSON
+ */
+export function claudeGatewaySettings(tokenEnv) {
+  return JSON.stringify({ apiKeyHelper: `printenv ${tokenEnv}` });
+}
+
+/**
+ * Codex `-c` overrides defining and selecting a custom provider whose
+ * bearer token Codex reads from `env_key`.
+ * @param {{baseUrl: string, tokenEnv: string}} gateway - Resolved gateway
+ * @returns {string[]} `-c` override values
+ */
+export function codexGatewayOverrides({ baseUrl, tokenEnv }) {
+  const prefix = `model_providers.${CODEX_GATEWAY_PROVIDER_ID}`;
+  return [
+    `model_provider=${toTomlValue(CODEX_GATEWAY_PROVIDER_ID)}`,
+    `${prefix}.name=${toTomlValue('agent-commander gateway')}`,
+    `${prefix}.base_url=${toTomlValue(baseUrl)}`,
+    `${prefix}.env_key=${toTomlValue(tokenEnv)}`,
+    `${prefix}.wire_api=${toTomlValue('responses')}`,
+  ];
+}
+
+/**
  * Describe what a tool natively supports among the launch options.
  * @param {Object} toolConfig - Tool configuration
- * @returns {{reasoningEffort: boolean, reasoningEfforts: string[]|null, maxOutputTokens: boolean, temperature: boolean, mcpConfig: boolean, strictMcpConfig: boolean, additionalDirectories: boolean, attachments: boolean, jsonSchema: boolean}}
+ * @returns {{reasoningEffort: boolean, reasoningEfforts: string[]|null, maxOutputTokens: boolean, temperature: boolean, mcpConfig: boolean, strictMcpConfig: boolean, additionalDirectories: boolean, attachments: boolean, jsonSchema: boolean, gateway: boolean}}
  */
 export function getLaunchCapabilities(toolConfig) {
   return {
@@ -234,6 +379,7 @@ export function getLaunchCapabilities(toolConfig) {
     additionalDirectories: Boolean(toolConfig?.supportsAdditionalDirectories),
     attachments: Boolean(toolConfig?.supportsAttachments),
     jsonSchema: Boolean(toolConfig?.supportsJsonSchema),
+    gateway: Boolean(toolConfig?.supportsGateway),
   };
 }
 
@@ -280,6 +426,11 @@ const LAUNCH_OPTIONS = [
     flag: 'supportsJsonSchema',
     label: 'structured output (--json-schema)',
   },
+  {
+    key: 'gateway',
+    flag: 'supportsGateway',
+    label: 'an API gateway (--gateway-base-url / --gateway-router)',
+  },
 ];
 
 /**
@@ -311,6 +462,13 @@ export function assertLaunchOptionsSupported({
 }) {
   validateMaxOutputTokens(requested.maxOutputTokens);
   validateTemperature(requested.temperature);
+  if (
+    requested.gateway !== undefined &&
+    requested.gateway !== null &&
+    requested.gateway !== false
+  ) {
+    normalizeGateway(requested.gateway, tool);
+  }
   for (const { key, flag, label, normalize } of LAUNCH_OPTIONS) {
     const value = requested[key];
     const isRequested = normalize

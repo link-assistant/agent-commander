@@ -14,11 +14,13 @@ import {
   normalizeExtraArgs,
 } from './shell.mjs';
 import {
+  codexGatewayOverrides,
   codexMcpServersOverride,
   jsonSchemaArg,
   normalizeAdditionalDirectories,
   normalizeAttachments,
   normalizeReasoningEffort,
+  resolveGateway,
 } from './launch-options.mjs';
 
 /**
@@ -72,6 +74,9 @@ export const mapModelToId = createModelMapper(modelMap);
  * @param {string|Object} [options.mcpConfig] - `{mcpServers}` object or inline JSON, sent as `-c mcp_servers={...}`
  * @param {string[]} [options.additionalDirectories] - Extra writable directories (`--add-dir`)
  * @param {string[]} [options.attachments] - Images attached to the prompt (`--image`)
+ * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] -
+ *   API gateway: `-c` overrides selecting a custom provider whose bearer
+ *   token Codex reads from `tokenEnv` (`env_key`)
  * @returns {string[]} Array of CLI arguments (`jsonSchema` is added by `buildCommand`)
  */
 export function buildArgs(options) {
@@ -88,6 +93,7 @@ export function buildArgs(options) {
     mcpConfig,
     additionalDirectories,
     attachments,
+    gateway,
   } = options;
 
   const args = ['exec'];
@@ -123,6 +129,14 @@ export function buildArgs(options) {
 
   if (mcpConfig !== undefined && mcpConfig !== null) {
     args.push('-c', codexMcpServersOverride(mcpConfig));
+  }
+
+  if (gateway) {
+    for (const override of codexGatewayOverrides(
+      resolveGateway(gateway, 'codex')
+    )) {
+      args.push('-c', override);
+    }
   }
 
   if (model) {
@@ -277,6 +291,7 @@ export const codexTool = {
   supportsAdditionalDirectories: true, // codex exec --add-dir <dir>
   supportsAttachments: true, // --image <file> (exec and exec resume)
   supportsJsonSchema: true, // --output-schema <(printf ...) (exec and exec resume)
+  supportsGateway: true, // -c model_provider + model_providers.<id> (env_key)
   defaultModel: syncedDefaults.codex,
   modelMap,
   mapModelToId,

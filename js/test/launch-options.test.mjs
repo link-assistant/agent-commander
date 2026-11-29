@@ -379,6 +379,7 @@ test('getLaunchCapabilities reports each tool', () => {
     additionalDirectories: true,
     attachments: false,
     jsonSchema: true,
+    gateway: true,
   });
   assert.strictEqual(capabilities.codex.strictMcpConfig, false);
   assert.strictEqual(capabilities.opencode.reasoningEfforts, null);
@@ -394,6 +395,7 @@ test('getLaunchCapabilities reports each tool', () => {
     additionalDirectories: false,
     attachments: false,
     jsonSchema: false,
+    gateway: false,
   });
 });
 

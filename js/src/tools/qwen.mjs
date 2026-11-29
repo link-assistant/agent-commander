@@ -308,6 +308,7 @@ export const qwenTool = {
   supportsAdditionalDirectories: true, // --include-directories <dir>
   supportsAttachments: false, // Images go through liveInput content blocks
   supportsJsonSchema: true, // --json-schema <json>; result.structured_result
+  supportsGateway: false, // No per-run base URL with an env-name token
   defaultModel: syncedDefaults.qwen,
   modelMap,
   mapModelToId,
