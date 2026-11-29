@@ -85,6 +85,26 @@ pub fn build_child_environment(
     unset_env: &[String],
     extra_env: &[(String, String)],
 ) -> Result<Vec<(String, String)>, String> {
+    build_child_environment_passing(parent, inherit_env, env, &[], unset_env, extra_env)
+}
+
+/// [`build_child_environment`] with names always inherited from `parent`.
+///
+/// Each `pass_env` name is copied from `parent` when the base environment
+/// lacks it, before `unset_env` and
+/// `extra_env` apply (the gateway token variable is inherited implicitly,
+/// issue #65).
+///
+/// # Errors
+/// Returns an error for an invalid variable name.
+pub fn build_child_environment_passing(
+    parent: impl IntoIterator<Item = (String, String)>,
+    inherit_env: &InheritEnv,
+    env: Option<&[(String, String)]>,
+    pass_env: &[String],
+    unset_env: &[String],
+    extra_env: &[(String, String)],
+) -> Result<Vec<(String, String)>, String> {
     let check = |name: &str| {
         if is_valid_env_name(name) {
             Ok(())
@@ -92,22 +112,32 @@ pub fn build_child_environment(
             Err(format!("invalid environment variable name: {name}"))
         }
     };
+    let parent: Vec<(String, String)> = parent.into_iter().collect();
     let mut result: Vec<(String, String)> = match env {
         Some(env) => env.to_vec(),
         None => match inherit_env {
-            InheritEnv::All => parent.into_iter().collect(),
+            InheritEnv::All => parent.clone(),
             InheritEnv::None => Vec::new(),
             InheritEnv::Only(names) => {
                 for name in names {
                     check(name)?;
                 }
                 parent
-                    .into_iter()
+                    .iter()
                     .filter(|(key, _)| names.contains(key))
+                    .cloned()
                     .collect()
             }
         },
     };
+    for name in pass_env {
+        check(name)?;
+        if !result.iter().any(|(key, _)| key == name) {
+            if let Some(entry) = parent.iter().find(|(key, _)| key == name) {
+                result.push(entry.clone());
+            }
+        }
+    }
     for name in unset_env {
         check(name)?;
         result.retain(|(key, _)| key != name);

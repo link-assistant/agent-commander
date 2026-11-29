@@ -162,8 +162,8 @@ fn build_docker_command(
     command
 }
 
-/// Names forwarded into a docker container: `extra_env` plus the read-only
-/// OpenCode permission. Invalid names panic, as in `build_command_head`.
+/// Names forwarded into a docker container: `extra_env` plus the gateway
+/// token variable. Invalid names panic, as in `build_command_head`.
 fn docker_env_names(options: &AgentCommandOptions) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for (name, _) in &options.extra_env {
@@ -173,6 +173,11 @@ fn docker_env_names(options: &AgentCommandOptions) -> Vec<String> {
         );
         if !names.contains(name) {
             names.push(name.clone());
+        }
+    }
+    if let Some(gateway) = &options.launch.gateway {
+        if !names.contains(&gateway.token_env) {
+            names.push(gateway.token_env.clone());
         }
     }
     names

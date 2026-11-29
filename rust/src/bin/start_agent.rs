@@ -82,6 +82,7 @@ async fn main() {
             additional_directories: options.additional_directories,
             attachments: options.attachments,
             json_schema: options.json_schema,
+            gateway: options.gateway,
             ..Default::default()
         },
         ..Default::default()

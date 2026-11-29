@@ -34,6 +34,168 @@ pub struct LaunchOptions {
     /// Claude `--append-system-prompt-file` (replaces the inline
     /// `--append-system-prompt`)
     pub append_system_prompt_file: Option<String>,
+    /// Route the tool through an API gateway (`--gateway-base-url` /
+    /// `--gateway-router` with `--gateway-token-env`; claude, codex)
+    pub gateway: Option<GatewayOptions>,
+}
+
+/// An API gateway for one run (issue #65).
+///
+/// Exactly one of `base_url` (used as is) or `router` (a link-assistant/router
+/// origin; the tool's service path is appended), plus `token_env`, the
+/// variable holding the token. Only the
+/// variable name reaches the command line; the tool reads the value from its
+/// environment, which always inherits `token_env`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GatewayOptions {
+    pub base_url: Option<String>,
+    pub router: Option<String>,
+    pub token_env: String,
+}
+
+impl GatewayOptions {
+    /// A gateway reached at `base_url` as is.
+    pub fn with_base_url(base_url: impl Into<String>, token_env: impl Into<String>) -> Self {
+        Self {
+            base_url: Some(base_url.into()),
+            router: None,
+            token_env: token_env.into(),
+        }
+    }
+
+    /// A link-assistant/router origin; each tool appends its service path.
+    pub fn with_router(router: impl Into<String>, token_env: impl Into<String>) -> Self {
+        Self {
+            base_url: None,
+            router: Some(router.into()),
+            token_env: token_env.into(),
+        }
+    }
+}
+
+/// Paths of the link-assistant/router service per tool.
+pub const ROUTER_SERVICE_PATHS: &[(&str, &str)] = &[
+    ("claude", "/api/services/anthropic"),
+    ("codex", "/api/services/codex/v1"),
+];
+
+/// Codex provider id used for the gateway; Codex does not let `-c` redefine
+/// its built-in ids (`openai`, `ollama`, ...).
+pub const CODEX_GATEWAY_PROVIDER_ID: &str = "agent_commander_gateway";
+
+/// Credentials Claude Code prefers over `apiKeyHelper` (cloud providers,
+/// `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`); removed with `env -u`.
+pub const CLAUDE_GATEWAY_UNSET_ENV: &[&str] = &[
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+];
+
+/// Validate a gateway URL: http(s), a host, and no credentials, query,
+/// fragment or whitespace, so no secret can reach the command line.
+/// Trailing slashes are removed.
+fn normalize_gateway_url(value: &str, name: &str) -> Result<String, String> {
+    let error = || format!("{name} must be an http(s) URL without credentials, query or fragment");
+    let lower = value.to_ascii_lowercase();
+    let rest = if lower.starts_with("https://") {
+        &value[8..]
+    } else if lower.starts_with("http://") {
+        &value[7..]
+    } else {
+        return Err(error());
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = authority
+        .rsplit_once(':')
+        .map_or(authority, |(host, _)| host);
+    if host.is_empty()
+        || authority.contains('@')
+        || value.contains('?')
+        || value.contains('#')
+        || value.chars().any(char::is_whitespace)
+    {
+        return Err(error());
+    }
+    Ok(value.trim_end_matches('/').to_string())
+}
+
+/// Validate a gateway and resolve its base URL for `tool`. With `router`,
+/// the base URL is `None` when the tool has no router service path.
+///
+/// # Errors
+/// Returns the message for a missing or duplicate URL, an invalid URL or an
+/// invalid `token_env`.
+pub fn normalize_gateway(
+    gateway: &GatewayOptions,
+    tool: Option<&str>,
+) -> Result<GatewayOptions, String> {
+    if gateway.base_url.is_some() == gateway.router.is_some() {
+        return Err(
+            "gateway needs exactly one of baseUrl (--gateway-base-url) or router (--gateway-router)"
+                .to_string(),
+        );
+    }
+    if !crate::tools::shell::is_valid_env_name(&gateway.token_env) {
+        return Err("gateway.tokenEnv (--gateway-token-env) must name an environment variable ([A-Za-z_][A-Za-z0-9_]*)".to_string());
+    }
+    let router = gateway
+        .router
+        .as_deref()
+        .map(|url| normalize_gateway_url(url, "gateway.router (--gateway-router)"))
+        .transpose()?;
+    let base_url = match (&router, tool) {
+        (Some(origin), Some(tool)) => ROUTER_SERVICE_PATHS
+            .iter()
+            .find(|(name, _)| *name == tool)
+            .map(|(_, path)| format!("{origin}{path}")),
+        _ => gateway
+            .base_url
+            .as_deref()
+            .map(|url| normalize_gateway_url(url, "gateway.baseUrl (--gateway-base-url)"))
+            .transpose()?,
+    };
+    Ok(GatewayOptions {
+        base_url,
+        router,
+        token_env: gateway.token_env.clone(),
+    })
+}
+
+/// Resolve the gateway base URL and token variable for `tool`.
+///
+/// # Errors
+/// Returns the validation message, or names the tool when it has no router
+/// service path.
+pub fn resolve_gateway(gateway: &GatewayOptions, tool: &str) -> Result<(String, String), String> {
+    let normalized = normalize_gateway(gateway, Some(tool))?;
+    match normalized.base_url {
+        Some(base_url) => Ok((base_url, normalized.token_env)),
+        None => Err(format!(
+            "Tool \"{tool}\" has no link-assistant/router service path; pass gateway.baseUrl (--gateway-base-url) instead."
+        )),
+    }
+}
+
+/// Claude Code `--settings` value: `apiKeyHelper` prints the token from the
+/// named variable, so only the variable name is on the command line.
+pub fn claude_gateway_settings(token_env: &str) -> String {
+    serde_json::json!({ "apiKeyHelper": format!("printenv {token_env}") }).to_string()
+}
+
+/// Codex `-c` overrides defining and selecting a custom provider whose
+/// bearer token Codex reads from `env_key`.
+pub fn codex_gateway_overrides(base_url: &str, token_env: &str) -> Vec<String> {
+    let prefix = format!("model_providers.{CODEX_GATEWAY_PROVIDER_ID}");
+    let toml = |value: &str| Value::String(value.to_string()).to_string();
+    vec![
+        format!("model_provider={}", toml(CODEX_GATEWAY_PROVIDER_ID)),
+        format!("{prefix}.name={}", toml("agent-commander gateway")),
+        format!("{prefix}.base_url={}", toml(base_url)),
+        format!("{prefix}.env_key={}", toml(token_env)),
+        format!("{prefix}.wire_api={}", toml("responses")),
+    ]
 }
 
 impl PartialEq for LaunchOptions {
@@ -50,6 +212,7 @@ impl PartialEq for LaunchOptions {
             json_schema_file,
             system_prompt_file,
             append_system_prompt_file,
+            gateway,
         } = self;
         // Even a NaN constructed before launch validation must equal itself.
         let same_temperature = match (*temperature, other.temperature) {
@@ -71,6 +234,7 @@ impl PartialEq for LaunchOptions {
             && json_schema_file == &other.json_schema_file
             && system_prompt_file == &other.system_prompt_file
             && append_system_prompt_file == &other.append_system_prompt_file
+            && gateway == &other.gateway
     }
 }
 
@@ -91,6 +255,8 @@ pub struct LaunchCapabilities {
     pub additional_directories: bool,
     pub attachments: bool,
     pub json_schema: bool,
+    /// Whether the tool can be routed through an API gateway (`gateway`)
+    pub gateway: bool,
 }
 
 /// Claude Code `--effort` levels
@@ -160,6 +326,7 @@ pub fn launch_capabilities(tool: &str) -> LaunchCapabilities {
         additional_directories: dirs,
         attachments,
         json_schema,
+        gateway: matches!(tool, "claude" | "codex"),
     }
 }
 
@@ -188,7 +355,10 @@ pub fn check_launch_options_against(
     if let Some(value) = launch.temperature {
         validate_temperature(value)?;
     }
-    let checks: [(bool, Pick, &str); 8] = [
+    if let Some(gateway) = &launch.gateway {
+        normalize_gateway(gateway, Some(tool))?;
+    }
+    let checks: [(bool, Pick, &str); 9] = [
         (
             launch.max_output_tokens.is_some(),
             |c| c.max_output_tokens,
@@ -228,6 +398,11 @@ pub fn check_launch_options_against(
             launch.json_schema.is_some(),
             |c| c.json_schema,
             "structured output (--json-schema)",
+        ),
+        (
+            launch.gateway.is_some(),
+            |c| c.gateway,
+            "an API gateway (--gateway-base-url / --gateway-router)",
         ),
     ];
     for (requested, pick, label) in checks {
