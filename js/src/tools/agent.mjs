@@ -379,6 +379,7 @@ export const agentTool = {
   supportsAdditionalDirectories: false, // No extra workspace directory flag
   supportsAttachments: false, // No attachment flag
   supportsJsonSchema: false, // No structured-output flag (agent 0.26)
+  supportsGateway: false, // Providers come from an OpenCode-style config, not a base URL flag
   defaultModel: syncedDefaults.agent,
   modelMap,
   mapModelToId,

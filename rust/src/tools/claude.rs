@@ -4,8 +4,8 @@
 use super::usage::{self, count};
 use crate::streaming::parse_json_records;
 use crate::tools::launch_options::{
-    json_schema_arg, normalize_reasoning_effort, push_directories, validate_max_output_tokens,
-    LaunchOptions,
+    claude_gateway_settings, json_schema_arg, normalize_reasoning_effort, push_directories,
+    resolve_gateway, validate_max_output_tokens, LaunchOptions, CLAUDE_GATEWAY_UNSET_ENV,
 };
 use crate::tools::shell::{build_command_head, escape_arg, file_content_arg, lookup_model_alias};
 use serde_json::Value;
@@ -345,13 +345,34 @@ pub fn build_args(options: &ClaudeBuildOptions) -> Vec<String> {
 /// # Returns
 /// Complete command string
 pub fn build_command(options: &ClaudeBuildOptions) -> String {
-    let args = build_args(options);
+    let mut args = build_args(options);
+    let mut unset_env = Vec::new();
+    let mut gateway_env = Vec::new();
+    if let Some(ref gateway) = options.launch.gateway {
+        // Claude Code prefers cloud providers, ANTHROPIC_AUTH_TOKEN and
+        // ANTHROPIC_API_KEY over apiKeyHelper, so they are dropped for this run.
+        let (base_url, token_env) =
+            resolve_gateway(gateway, "claude").unwrap_or_else(|error| panic!("{error}"));
+        gateway_env.push(("ANTHROPIC_BASE_URL".to_string(), base_url));
+        unset_env = CLAUDE_GATEWAY_UNSET_ENV
+            .iter()
+            .filter(|name| **name != token_env)
+            .map(|name| (*name).to_string())
+            .collect();
+        args.splice(
+            0..0,
+            [
+                "--settings".to_string(),
+                claude_gateway_settings(&token_env),
+            ],
+        );
+    }
     let mut args_str: Vec<String> = args.iter().map(|a| escape_arg(a)).collect();
     if let Some(ref file) = options.launch.json_schema_file {
         args_str.push(file_content_arg("--json-schema", file));
     }
     let executable = options.executable.as_deref().unwrap_or("claude");
-    let fixed_env: Vec<_> = options
+    let mut fixed_env: Vec<_> = options
         .launch
         .max_output_tokens
         .map(|limit| {
@@ -363,9 +384,10 @@ pub fn build_command(options: &ClaudeBuildOptions) -> String {
         })
         .into_iter()
         .collect();
+    fixed_env.extend(gateway_env);
     let command = format!(
         "{} {}",
-        build_command_head(executable, &[], &fixed_env, &[]),
+        build_command_head(executable, &unset_env, &fixed_env, &[]),
         args_str.join(" ")
     )
     .trim()

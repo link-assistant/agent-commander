@@ -56,7 +56,9 @@ pub use permissions::{
     PermissionRelay, ASK_DECISIONS, ASK_SUPPORTED_TOOLS,
 };
 
-pub use tools::shell::{build_child_environment, file_content_arg, InheritEnv};
+pub use tools::shell::{
+    build_child_environment, build_child_environment_passing, file_content_arg, InheritEnv,
+};
 
 pub use executor::{
     execute_command, execute_detached, execute_detached_with_env, is_process_group_alive,
@@ -145,10 +147,12 @@ pub use tool_version::{
 };
 
 pub use tools::launch_options::{
-    check_launch_options_against, check_launch_options_supported, codex_mcp_servers_override,
-    json_schema_arg, launch_capabilities, normalize_reasoning_effort, push_attachments,
-    push_directories, to_toml_value, LaunchCapabilities, LaunchOptions, CLAUDE_REASONING_EFFORTS,
-    CODEX_REASONING_EFFORTS,
+    check_gateway_token, check_launch_options_against, check_launch_options_supported,
+    claude_gateway_settings, codex_gateway_overrides, codex_mcp_servers_override, json_schema_arg,
+    launch_capabilities, normalize_gateway, normalize_reasoning_effort, push_attachments,
+    push_directories, resolve_gateway, to_toml_value, GatewayOptions, LaunchCapabilities,
+    LaunchOptions, CLAUDE_GATEWAY_UNSET_ENV, CLAUDE_REASONING_EFFORTS, CODEX_GATEWAY_PROVIDER_ID,
+    CODEX_REASONING_EFFORTS, ROUTER_SERVICE_PATHS,
 };
 
 /// Agent options for creating a controller
@@ -417,12 +421,21 @@ impl Agent {
     }
 
     /// The tool's environment: `extra_env` values travel through `spawn`,
-    /// never through the command line (issue #60).
+    /// never through the command line (issue #60). The gateway token
+    /// variable is always inherited (issue #65).
     fn child_environment(&self) -> Result<Vec<(String, String)>, String> {
-        build_child_environment(
+        let pass_env: Vec<String> = self
+            .options
+            .launch
+            .gateway
+            .iter()
+            .map(|gateway| gateway.token_env.clone())
+            .collect();
+        build_child_environment_passing(
             std::env::vars(),
             &self.options.inherit_env,
             self.options.env.as_deref(),
+            &pass_env,
             &self.options.unset_env,
             &self.options.extra_env,
         )
@@ -533,6 +546,9 @@ impl Agent {
 
         // Fail on an invalid environment before any side effects (issue #60).
         let child_env = self.child_environment()?;
+        if !start_options.dry_run {
+            check_gateway_token(self.options.launch.gateway.as_ref(), &child_env)?;
+        }
 
         // Create output stream for JSON parsing if in JSON mode
         if self.options.json || live {

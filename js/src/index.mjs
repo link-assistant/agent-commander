@@ -31,6 +31,7 @@ import {
   assertLaunchOptionsSupported,
   definedLaunchOptions,
   jsonSchemaArg,
+  normalizeGateway,
 } from './tools/launch-options.mjs';
 import { createOutputStream, createInputStream } from './streaming/index.mjs';
 import { stringifyNdjsonLine } from './streaming/ndjson.mjs';
@@ -169,6 +170,10 @@ function parseJsonMessages(options) {
  * @param {string|string[]} [options.additionalDirectories] - Extra directories the agent may access
  * @param {string|string[]} [options.attachments] - Files attached to the prompt (codex images, opencode files)
  * @param {string|Object} [options.jsonSchema] - JSON Schema the final answer must match (claude, qwen `--json-schema`; codex `--output-schema`); read it from `metadata.structuredOutput`
+ * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] - Route the tool
+ *   through an API gateway (claude, codex): `baseUrl` as is, or the link-assistant/router
+ *   origin `router` plus the tool's service path. `tokenEnv` names the variable holding the
+ *   token; it is inherited even with `inheritEnv`/`env` and its value never reaches argv
  * @param {boolean} [options.liveInput=false] - Keep stdin open as a stream-json channel so
  *   `sendMessage()` / `interrupt()` can reach the running session (claude, qwen, agent)
  * @param {boolean} [options.handleSignals=true] - Stop the run on SIGINT/SIGTERM of the
@@ -208,6 +213,7 @@ export function agent(options) {
     additionalDirectories,
     attachments,
     jsonSchema,
+    gateway: gatewayOption,
     liveInput = false,
     handleSignals = true,
     toolOptions = {},
@@ -255,10 +261,18 @@ export function agent(options) {
   let promptTempDir = null;
   // Child environment: `extraEnv`, `env` and `inheritEnv` configure the
   // spawn, not the tool's command line.
+  // The gateway token variable is always inherited (issue #65), so a host
+  // that narrows `inheritEnv` does not have to list it again.
+  const gateway = toolOptions.gateway ?? gatewayOption;
+  const gatewayTokenEnv =
+    gateway !== undefined && gateway !== null && gateway !== false
+      ? normalizeGateway(gateway, tool).tokenEnv
+      : null;
   const childEnvOptions = {
     extraEnv: toolOptions.extraEnv,
     env: toolOptions.env,
     inheritEnv: toolOptions.inheritEnv,
+    passEnv: gatewayTokenEnv ? [gatewayTokenEnv] : [],
   };
   // Validate early: a bad env option fails before anything is spawned.
   buildChildEnvironment(childEnvOptions);
@@ -380,6 +394,7 @@ export function agent(options) {
         additionalDirectories,
         attachments,
         jsonSchema,
+        gateway,
       }),
       maxOutputTokens,
       temperature,
@@ -392,8 +407,20 @@ export function agent(options) {
       requested: {
         maxOutputTokens: launchOptions.maxOutputTokens,
         temperature: launchOptions.temperature,
+        gateway: launchOptions.gateway,
       },
     });
+    // The token is read by the tool from its environment; fail before any
+    // side effect when the host did not provide it.
+    if (
+      gatewayTokenEnv &&
+      !dryRun &&
+      !buildChildEnvironment(childEnvOptions)[gatewayTokenEnv]
+    ) {
+      throw new Error(
+        `gateway.tokenEnv: environment variable ${gatewayTokenEnv} is not set or empty`
+      );
+    }
 
     // Fail clearly (before any filesystem side effects such as writing the
     // temporary prompt file) when ask mode is requested for a tool that has no
@@ -1012,6 +1039,8 @@ export {
 } from './tools/shell.mjs';
 export {
   assertLaunchOptionsSupported,
+  claudeGatewaySettings,
+  codexGatewayOverrides,
   codexMcpServersOverride,
   definedLaunchOptions,
   getLaunchCapabilities,
@@ -1020,7 +1049,10 @@ export {
   mcpServersFromConfig,
   normalizeAdditionalDirectories,
   normalizeAttachments,
+  normalizeGateway,
   normalizeReasoningEffort,
+  resolveGateway,
+  ROUTER_SERVICE_PATHS,
   toTomlValue,
 } from './tools/launch-options.mjs';
 export {

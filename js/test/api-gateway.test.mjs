@@ -1,0 +1,424 @@
+/**
+ * Tests for the API gateway launch option (issue #65): route claude or codex
+ * through a gateway such as link-assistant/router by base URL and the name of
+ * the variable holding the token; the token value never reaches argv.
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, URL } from 'node:url';
+import {
+  agent,
+  buildAgentCommand,
+  buildChildEnvironment,
+  claudeGatewaySettings,
+  codexGatewayOverrides,
+  getLaunchCapabilities,
+  getTool,
+  normalizeGateway,
+  resolveGateway,
+  ROUTER_SERVICE_PATHS,
+} from '../src/index.mjs';
+import { tools } from '../src/tools/index.mjs';
+import {
+  parseStartAgentArgs,
+  validateStartAgentOptions,
+} from '../src/cli-parser.mjs';
+
+const isDeno = typeof globalThis.Deno !== 'undefined';
+const onLinux = process.platform === 'linux' && !isDeno;
+const ROUTER = { router: 'https://router.example/', tokenEnv: 'ROUTER_TOKEN' };
+const base = { workingDirectory: '/tmp', prompt: 'hi' };
+const cliPath = fileURLToPath(
+  new URL('../bin/start-agent.mjs', import.meta.url)
+);
+
+const CODEX_ROUTER_OVERRIDES = [
+  'model_provider="agent_commander_gateway"',
+  'model_providers.agent_commander_gateway.name="agent-commander gateway"',
+  'model_providers.agent_commander_gateway.base_url="https://router.example/api/services/codex/v1"',
+  'model_providers.agent_commander_gateway.env_key="ROUTER_TOKEN"',
+  'model_providers.agent_commander_gateway.wire_api="responses"',
+];
+
+test('gateway capability is reported for claude and codex only', () => {
+  const supported = Object.values(tools)
+    .filter((tool) => getLaunchCapabilities(tool).gateway)
+    .map((tool) => tool.name)
+    .sort();
+  assert.deepStrictEqual(supported, ['claude', 'codex']);
+});
+
+test('claude maps the gateway to ANTHROPIC_BASE_URL and an apiKeyHelper', () => {
+  const command = buildAgentCommand({
+    ...base,
+    tool: 'claude',
+    gateway: ROUTER,
+  });
+  assert.ok(
+    command.includes(
+      'env -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u CLAUDE_CODE_USE_BEDROCK -u CLAUDE_CODE_USE_VERTEX -u CLAUDE_CODE_USE_FOUNDRY ANTHROPIC_BASE_URL=https://router.example/api/services/anthropic claude --settings '
+    ),
+    command
+  );
+  assert.strictEqual(
+    claudeGatewaySettings('ROUTER_TOKEN'),
+    '{"apiKeyHelper":"printenv ROUTER_TOKEN"}'
+  );
+  // The token variable itself is never unset, even if it shadows a
+  // higher-precedence Claude credential name.
+  const own = buildAgentCommand({
+    ...base,
+    tool: 'claude',
+    gateway: {
+      baseUrl: 'http://127.0.0.1:8080',
+      tokenEnv: 'ANTHROPIC_API_KEY',
+    },
+  });
+  assert.doesNotMatch(own, /-u ANTHROPIC_API_KEY/);
+  assert.match(own, /-u ANTHROPIC_AUTH_TOKEN/);
+  assert.match(own, /ANTHROPIC_BASE_URL=http:\/\/127\.0\.0\.1:8080 claude/);
+});
+
+test('codex maps the gateway to a custom model provider', () => {
+  const args = getTool({ toolName: 'codex' }).buildArgs({
+    prompt: 'hi',
+    gateway: ROUTER,
+  });
+  const overrides = [];
+  args.forEach((arg, index) => {
+    if (arg === '-c') {
+      overrides.push(args[index + 1]);
+    }
+  });
+  assert.deepStrictEqual(overrides, CODEX_ROUTER_OVERRIDES);
+  assert.deepStrictEqual(
+    codexGatewayOverrides({
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      tokenEnv: 'GW_TOKEN',
+    })[2],
+    'model_providers.agent_commander_gateway.base_url="http://127.0.0.1:8080/v1"'
+  );
+});
+
+test('router preset derives each tool path and strips trailing slashes', () => {
+  assert.deepStrictEqual(ROUTER_SERVICE_PATHS, {
+    claude: '/api/services/anthropic',
+    codex: '/api/services/codex/v1',
+  });
+  assert.deepStrictEqual(resolveGateway(ROUTER, 'claude'), {
+    baseUrl: 'https://router.example/api/services/anthropic',
+    tokenEnv: 'ROUTER_TOKEN',
+  });
+  assert.deepStrictEqual(
+    resolveGateway({ baseUrl: 'http://gw:8080/v1//', tokenEnv: 'T' }, 'codex'),
+    { baseUrl: 'http://gw:8080/v1', tokenEnv: 'T' }
+  );
+  assert.throws(
+    () => resolveGateway(ROUTER, 'gemini'),
+    /Tool "gemini" has no link-assistant\/router service path/
+  );
+});
+
+test('tools without a gateway mapping reject the option by name', () => {
+  for (const tool of ['gemini', 'qwen', 'opencode', 'agent']) {
+    assert.throws(
+      () => buildAgentCommand({ ...base, tool, gateway: ROUTER }),
+      new RegExp(
+        `Tool "${tool}" does not support an API gateway \\(--gateway-base-url / --gateway-router\\)\\. Choose one of: claude, codex; or omit the option\\.`
+      )
+    );
+  }
+});
+
+test('gateway validation rejects malformed options', () => {
+  for (const [gateway, pattern] of [
+    ['https://x', /must be an object/],
+    [{ tokenEnv: 'T' }, /exactly one of baseUrl/],
+    [
+      { baseUrl: 'https://a', router: 'https://b', tokenEnv: 'T' },
+      /exactly one of baseUrl/,
+    ],
+    [{ baseUrl: 'https://a' }, /tokenEnv.*must name an environment variable/],
+    [
+      { baseUrl: 'https://a', tokenEnv: 'BAD-NAME' },
+      /must name an environment variable/,
+    ],
+    [{ baseUrl: 'ftp://a', tokenEnv: 'T' }, /baseUrl.*http\(s\) URL/],
+    [{ baseUrl: 'https://u:p@a', tokenEnv: 'T' }, /without credentials/],
+    [{ baseUrl: 'https://a/?key=s', tokenEnv: 'T' }, /query/],
+    [{ router: 'https://a/#x', tokenEnv: 'T' }, /router.*fragment/],
+    [{ baseUrl: 'https://a b', tokenEnv: 'T' }, /http\(s\) URL/],
+    [{ baseUrl: 'https:///path', tokenEnv: 'T' }, /http\(s\) URL/],
+  ]) {
+    assert.throws(() => normalizeGateway(gateway), pattern);
+    assert.throws(
+      () => buildAgentCommand({ ...base, tool: 'claude', gateway }),
+      pattern
+    );
+  }
+  assert.deepStrictEqual(normalizeGateway(ROUTER), {
+    baseUrl: null,
+    router: 'https://router.example',
+    tokenEnv: 'ROUTER_TOKEN',
+  });
+});
+
+test('docker isolation forwards only the token variable name', () => {
+  const command = buildAgentCommand({
+    ...base,
+    tool: 'codex',
+    gateway: ROUTER,
+    isolation: 'docker',
+    containerName: 'c1',
+  });
+  assert.match(command, / -e ROUTER_TOKEN /);
+  assert.doesNotMatch(command, /ROUTER_TOKEN=/);
+});
+
+test('the token variable is inherited even when inheritance is restricted', () => {
+  const parentEnv = { PATH: '/bin', ROUTER_TOKEN: 'tok', OTHER: 'x' };
+  assert.deepStrictEqual(
+    buildChildEnvironment({
+      parentEnv,
+      inheritEnv: false,
+      passEnv: ['ROUTER_TOKEN'],
+    }),
+    { ROUTER_TOKEN: 'tok' }
+  );
+  assert.deepStrictEqual(
+    buildChildEnvironment({
+      parentEnv,
+      env: { PATH: '/usr/bin', ROUTER_TOKEN: 'own' },
+      passEnv: ['ROUTER_TOKEN'],
+    }),
+    { PATH: '/usr/bin', ROUTER_TOKEN: 'own' }
+  );
+  // An explicit extraEnv still wins.
+  assert.deepStrictEqual(
+    buildChildEnvironment({
+      parentEnv,
+      inheritEnv: ['PATH'],
+      passEnv: ['ROUTER_TOKEN'],
+      extraEnv: { ROUTER_TOKEN: 'override' },
+    }),
+    { PATH: '/bin', ROUTER_TOKEN: 'override' }
+  );
+  assert.throws(
+    () => buildChildEnvironment({ parentEnv, passEnv: ['bad-name'] }),
+    /Invalid environment variable name/
+  );
+});
+
+test('start-agent parses and validates the gateway flags', () => {
+  const parsed = parseStartAgentArgs([
+    '--tool',
+    'codex',
+    '--working-directory',
+    '/tmp',
+    '--gateway-router',
+    'https://router.example',
+    '--gateway-token-env',
+    'ROUTER_TOKEN',
+  ]);
+  assert.deepStrictEqual(parsed.gateway, {
+    baseUrl: undefined,
+    router: 'https://router.example',
+    tokenEnv: 'ROUTER_TOKEN',
+  });
+  assert.strictEqual(validateStartAgentOptions(parsed).valid, true);
+  assert.strictEqual(
+    parseStartAgentArgs(['--tool', 'codex']).gateway,
+    undefined
+  );
+  const missingToken = parseStartAgentArgs([
+    '--tool',
+    'codex',
+    '--working-directory',
+    '/tmp',
+    '--gateway-base-url',
+    'https://gw.example/v1',
+  ]);
+  assert.match(
+    validateStartAgentOptions(missingToken).errors.join('\n'),
+    /--gateway-token-env/
+  );
+});
+
+test('start-agent --dry-run prints the gateway mapping', () => {
+  const denoArgs = isDeno
+    ? [
+        'run',
+        '--no-lock',
+        '--allow-read',
+        '--allow-env',
+        '--allow-sys=osRelease',
+      ]
+    : [];
+  const run = (...extra) =>
+    spawnSync(
+      process.execPath,
+      [
+        ...denoArgs,
+        cliPath,
+        '--working-directory',
+        process.cwd(),
+        '--prompt',
+        'hi',
+        '--dry-run',
+        '--gateway-router',
+        'https://router.example',
+        '--gateway-token-env',
+        'ROUTER_TOKEN',
+        ...extra,
+      ],
+      { encoding: 'utf8', env: { ...process.env, ROUTER_TOKEN: 'sk-cli' } }
+    );
+  const codex = run('--tool', 'codex');
+  assert.strictEqual(codex.status, 0, codex.stderr);
+  assert.match(codex.stdout, /agent_commander_gateway\.env_key/);
+  assert.match(codex.stdout, /router\.example\/api\/services\/codex\/v1/);
+  assert.doesNotMatch(codex.stdout, /sk-cli/);
+  const claude = run('--tool', 'claude');
+  assert.strictEqual(claude.status, 0, claude.stderr);
+  assert.match(
+    claude.stdout,
+    /ANTHROPIC_BASE_URL=https:\/\/router\.example\/api\/services\/anthropic/
+  );
+  assert.doesNotMatch(claude.stdout, /sk-cli/);
+  const gemini = run('--tool', 'gemini');
+  assert.strictEqual(gemini.status, 1);
+  assert.match(gemini.stderr, /Tool "gemini" does not support an API gateway/);
+});
+
+/**
+ * Install fake `claude` and `codex` executables that record their argv and
+ * environment; the fake claude also runs the configured apiKeyHelper like
+ * the real one does.
+ * @param {Object} t - Test context
+ * @returns {Promise<string>} Directory holding the recordings
+ */
+async function installRecordingTools(t) {
+  const binDir = await mkdtemp(join(tmpdir(), 'agent-commander-gateway-'));
+  const script = (name) => `#!/bin/bash
+out=${JSON.stringify(binDir)}
+tr '\\0' ' ' < /proc/$PPID/cmdline > "$out/${name}-shell-cmdline"
+printf '%s\\n' "$@" > "$out/${name}-argv"
+env > "$out/${name}-env"
+if [ "$1" = "--settings" ]; then
+  helper=$(printf '%s' "$2" | sed -n 's/.*"apiKeyHelper":"\\([^"]*\\)".*/\\1/p')
+  $helper > "$out/${name}-helper-token"
+fi
+printf '%s\\n' '{"type":"result","subtype":"success","session_id":"s","result":"ok"}'
+`;
+  for (const name of ['claude', 'codex']) {
+    await writeFile(join(binDir, name), script(name));
+    await chmod(join(binDir, name), 0o755);
+  }
+  const previousPath = process.env.PATH || '';
+  process.env.PATH = `${binDir}:${previousPath}`;
+  t.after(async () => {
+    process.env.PATH = previousPath;
+    await rm(binDir, { recursive: true, force: true });
+  });
+  return binDir;
+}
+
+test(
+  'agent - the gateway token reaches the tool only through its environment',
+  { skip: !onLinux },
+  async (t) => {
+    const out = await installRecordingTools(t);
+    process.env.AGENT_COMMANDER_TEST_GATEWAY_TOKEN = 'sk-gateway-secret';
+    process.env.ANTHROPIC_API_KEY_BACKUP = process.env.ANTHROPIC_API_KEY ?? '';
+    process.env.ANTHROPIC_API_KEY = 'sk-direct-key';
+    t.after(() => {
+      delete process.env.AGENT_COMMANDER_TEST_GATEWAY_TOKEN;
+      if (process.env.ANTHROPIC_API_KEY_BACKUP) {
+        process.env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY_BACKUP;
+      } else {
+        delete process.env.ANTHROPIC_API_KEY;
+      }
+      delete process.env.ANTHROPIC_API_KEY_BACKUP;
+    });
+    const gateway = {
+      router: 'https://router.example',
+      tokenEnv: 'AGENT_COMMANDER_TEST_GATEWAY_TOKEN',
+    };
+    for (const tool of ['claude', 'codex']) {
+      // Even an allowlist that omits the token variable passes it through.
+      const controller = agent({
+        tool,
+        workingDirectory: '/tmp',
+        prompt: 'hi',
+        json: true,
+        gateway,
+        toolOptions: { inheritEnv: ['PATH', 'ANTHROPIC_API_KEY'] },
+      });
+      await controller.start({ attached: false });
+      await controller.stop();
+      const cmdline = await readFile(
+        join(out, `${tool}-shell-cmdline`),
+        'utf8'
+      );
+      const argv = await readFile(join(out, `${tool}-argv`), 'utf8');
+      const env = await readFile(join(out, `${tool}-env`), 'utf8');
+      assert.ok(!cmdline.includes('sk-gateway-secret'), cmdline);
+      assert.ok(!argv.includes('sk-gateway-secret'), argv);
+      assert.match(
+        env,
+        /^AGENT_COMMANDER_TEST_GATEWAY_TOKEN=sk-gateway-secret$/m
+      );
+    }
+    const claudeEnv = await readFile(join(out, 'claude-env'), 'utf8');
+    assert.match(
+      claudeEnv,
+      /^ANTHROPIC_BASE_URL=https:\/\/router\.example\/api\/services\/anthropic$/m
+    );
+    // The direct key would take precedence over apiKeyHelper, so it is unset.
+    assert.doesNotMatch(claudeEnv, /^ANTHROPIC_API_KEY=/m);
+    assert.strictEqual(
+      (await readFile(join(out, 'claude-helper-token'), 'utf8')).trim(),
+      'sk-gateway-secret'
+    );
+    const codexArgv = await readFile(join(out, 'codex-argv'), 'utf8');
+    for (const override of CODEX_ROUTER_OVERRIDES) {
+      assert.ok(
+        codexArgv
+          .split('\n')
+          .includes(override.replace('ROUTER_TOKEN', gateway.tokenEnv)),
+        codexArgv
+      );
+    }
+  }
+);
+
+test('agent - a missing gateway token fails before the tool starts', async () => {
+  delete process.env.AGENT_COMMANDER_TEST_MISSING_TOKEN;
+  const controller = agent({
+    tool: 'codex',
+    workingDirectory: '/tmp',
+    prompt: 'hi',
+    gateway: {
+      router: 'https://router.example',
+      tokenEnv: 'AGENT_COMMANDER_TEST_MISSING_TOKEN',
+    },
+  });
+  await assert.rejects(
+    controller.start({ attached: false }),
+    /gateway\.tokenEnv: environment variable AGENT_COMMANDER_TEST_MISSING_TOKEN is not set or empty/
+  );
+  assert.throws(
+    () =>
+      agent({
+        tool: 'claude',
+        workingDirectory: '/tmp',
+        gateway: { tokenEnv: 'T' },
+      }),
+    /exactly one of baseUrl/
+  );
+});

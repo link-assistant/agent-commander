@@ -273,6 +273,7 @@ export const geminiTool = {
   supportsAdditionalDirectories: true, // --include-directories <dir>
   supportsAttachments: false, // No attachment flag (@path in the prompt)
   supportsJsonSchema: false, // No structured-output flag (gemini 0.64)
+  supportsGateway: false, // No per-run base URL with an env-name token
   defaultModel: syncedDefaults.gemini,
   modelMap,
   mapModelToId,

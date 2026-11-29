@@ -40,7 +40,7 @@ Language-specific package documentation:
 - **Attached/Detached Modes**: Monitor output in real-time or run in background
 - **Read-only Planning Mode**: Enforce native no-shell/no-write restrictions for supported tools
 - **Prompt File Input**: Pipe large prompts through files for stdin-based tools instead of embedding them in shell commands
-- **Launch Options**: Reasoning effort, MCP servers, strict MCP config, extra directories, file attachments and a JSON Schema for structured output mapped onto each tool's native flag
+- **Launch Options**: Reasoning effort, MCP servers, strict MCP config, extra directories, file attachments and a JSON Schema for structured output mapped onto each tool's native flag, plus an API gateway (base URL + token variable) for Claude Code and Codex
 - **Usage and Context Reporting**: Normalized subscription usage windows and context-window fill in the result metadata
 - **Live Input**: Send follow-up messages to, and interrupt, a running Claude, Qwen or Agent session
 - **Version Probe**: Check the installed CLI version against a minimum
@@ -178,6 +178,9 @@ start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the iss
 - `--add-dir <dir>` - Extra directory the agent may access (repeatable; claude, codex, gemini, qwen)
 - `--attach <file>` - Attach a file to the prompt (repeatable; codex `--image`, opencode `--file`)
 - `--json-schema <json>` - JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)
+- `--gateway-base-url <url>` - Route the tool through an API gateway (claude, codex); requires `--gateway-token-env`
+- `--gateway-router <origin>` - Like `--gateway-base-url`, with the [link-assistant/router](https://github.com/link-assistant/router) service path appended
+- `--gateway-token-env <name>` - Environment variable holding the gateway token (the value never appears on the command line)
 - `--verbose` - Enable verbose mode (Claude only)
 - `--read-only` - Enforce native read-only/planning mode for supported tools
 - `--plan-only` - Alias for `--read-only` for most tools; the `agent` tool maps it to its softer `--permission-mode plan`
@@ -421,7 +424,19 @@ const { metadata } = await controller.stop();
 console.log(metadata.structuredOutput.title);
 ```
 
-A tool without a native flag for an option throws before it starts. See the [launch option matrix](docs/common-concepts.md#launch-options) and [structured output](docs/common-concepts.md#structured-output).
+Route Claude Code or Codex through an API gateway such as [link-assistant/router](https://github.com/link-assistant/router) with `gateway`. `tokenEnv` names the variable that holds the token; only the name reaches the command line:
+
+```javascript
+const controller = agent({
+  tool: "codex",
+  workingDirectory: "/tmp/project",
+  prompt: "Fix the failing test",
+  gateway: { router: "https://router.example.com", tokenEnv: "ROUTER_TOKEN" },
+  // or: gateway: { baseUrl: "https://gateway.example.com/v1", tokenEnv: "ROUTER_TOKEN" }
+});
+```
+
+A tool without a native flag for an option throws before it starts. See the [launch option matrix](docs/common-concepts.md#launch-options), [structured output](docs/common-concepts.md#structured-output) and [API gateway](docs/common-concepts.md#api-gateway).
 
 ### Live Input
 
@@ -714,6 +729,7 @@ Creates an agent controller.
 - `options.additionalDirectories` (string or string array, optional) - Extra directories the agent may access
 - `options.attachments` (string or string array, optional) - Files attached to the prompt (codex images, opencode files)
 - `options.jsonSchema` (object or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen)
+- `options.gateway` (object, optional) - Route claude or codex through an API gateway: `{ baseUrl, tokenEnv }` or `{ router, tokenEnv }` (link-assistant/router preset). The token is read from the `tokenEnv` variable and never placed on the command line
 - `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (claude, qwen, agent)
 - `options.toolOverrides` (object, optional) - Replace parts of the tool configuration for this run: `buildCommand`, `parseOutput`, `extractSessionId`, `extractUsage`, `detectErrors` or the `supports*` capability flags. A `buildCommand` also drives an unregistered tool. See [tool overrides](docs/common-concepts.md#tool-overrides)
 - `options.isolation` (string, optional) - 'none', 'screen', or 'docker' (default: 'none')

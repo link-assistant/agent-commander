@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use crate::tools::launch_options::{
-    validate_max_output_tokens, validate_temperature, MAX_OUTPUT_TOKENS_ERROR, TEMPERATURE_ERROR,
+    normalize_gateway, validate_max_output_tokens, validate_temperature, GatewayOptions,
+    MAX_OUTPUT_TOKENS_ERROR, TEMPERATURE_ERROR,
 };
 
 const VALUE_OPTION_KEYS: &[&str] = &["tool-arg"];
@@ -118,6 +119,9 @@ pub struct StartAgentOptions {
     pub attachments: Vec<String>,
     /// JSON Schema text for the final answer (`--json-schema`)
     pub json_schema: Option<String>,
+    /// API gateway (`--gateway-base-url` / `--gateway-router` plus
+    /// `--gateway-token-env`)
+    pub gateway: Option<GatewayOptions>,
     pub verbose: bool,
     pub replay_user_messages: bool,
     pub read_only: bool,
@@ -198,6 +202,7 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
         additional_directories: parsed.get_all("add-dir"),
         attachments: parsed.get_all("attach"),
         json_schema: parsed.get("json-schema").cloned(),
+        gateway: parse_gateway_option(&parsed),
         verbose: parsed.get_bool("verbose"),
         replay_user_messages: parsed.get_bool("replay-user-messages"),
         read_only: parsed.get_bool("read-only") || parsed.get_bool("plan-only"),
@@ -222,6 +227,21 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
         attached: !detached, // Default is attached unless detached is specified
         help: parsed.get_bool("help") || parsed.get_bool("h"),
     }
+}
+
+/// Collect the `--gateway-*` flags into a gateway launch option.
+fn parse_gateway_option(parsed: &ParsedArgs) -> Option<GatewayOptions> {
+    let base_url = parsed.get("gateway-base-url").cloned();
+    let router = parsed.get("gateway-router").cloned();
+    let token_env = parsed.get("gateway-token-env").cloned();
+    if base_url.is_none() && router.is_none() && token_env.is_none() {
+        return None;
+    }
+    Some(GatewayOptions {
+        base_url,
+        router,
+        token_env: token_env.unwrap_or_default(),
+    })
 }
 
 fn parse_generation_option<T: std::str::FromStr>(
@@ -289,6 +309,12 @@ Options:
                                    codex --image, opencode --file)
   --json-schema <json>             JSON Schema for the final answer (claude, qwen
                                    --json-schema; codex --output-schema)
+  --gateway-base-url <url>         Route the tool through an API gateway (claude,
+                                   codex); needs --gateway-token-env
+  --gateway-router <origin>        link-assistant/router origin; the tool's service
+                                   path is appended (claude, codex)
+  --gateway-token-env <name>       Variable holding the gateway token; inherited by
+                                   the tool, its value never reaches the command line
   --verbose                        Enable verbose mode
   --read-only                      Enforce native read-only mode (agent: --permission-mode readonly)
   --plan-only                      Enforce native planning mode (agent: --permission-mode plan)
@@ -321,6 +347,11 @@ Examples:
   start-agent --tool claude --working-directory "/tmp/dir" \
     --prompt "Hello" --reasoning-effort high \
     --mcp-config ./mcp.json --strict-mcp-config --add-dir ../shared
+
+  # Through link-assistant/router; the token stays in ROUTER_TOKEN
+  start-agent --tool codex --working-directory "/tmp/dir" \
+    --prompt "Hello" --gateway-router https://router.example \
+    --gateway-token-env ROUTER_TOKEN
 
   # Resume a session with fork
   start-agent --tool claude --working-directory "/tmp/dir" \
@@ -391,6 +422,14 @@ pub fn validate_start_agent_options(options: &StartAgentOptions) -> ValidationRe
     }
     if let Some(Err(error)) = options.temperature.map(validate_temperature) {
         errors.push(error.to_string());
+    }
+
+    if let Some(Err(error)) = options
+        .gateway
+        .as_ref()
+        .map(|gateway| normalize_gateway(gateway, None))
+    {
+        errors.push(error);
     }
 
     if options.tool.is_none() {

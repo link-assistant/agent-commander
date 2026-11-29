@@ -206,6 +206,7 @@ export const opencodeTool = {
   supportsAdditionalDirectories: false, // No extra workspace directory flag
   supportsAttachments: true, // run --file <file>
   supportsJsonSchema: false, // No structured-output flag (opencode 1.19)
+  supportsGateway: false, // OpenCode providers need a provider id (OPENCODE_CONFIG_CONTENT)
   defaultModel: syncedDefaults.opencode,
   modelMap,
   mapModelToId,

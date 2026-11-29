@@ -113,6 +113,7 @@ async function main() {
       additionalDirectories: options.additionalDirectories,
       attachments: options.attachments,
       jsonSchema: options.jsonSchema,
+      gateway: options.gateway,
       toolOptions: {
         appendSystemPrompt: options.appendSystemPrompt,
         fallbackModel: options.fallbackModel,

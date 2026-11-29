@@ -132,9 +132,12 @@ export function normalizeInheritEnv(inheritEnv = true) {
  * 1. Start from `env` when given (an explicit replacement map); otherwise from
  *    the parent environment filtered by `inheritEnv` (`true` = everything,
  *    `false` = nothing, `string[]` = an allowlist).
- * 2. Apply `extraEnv`: a value sets the variable, `null` removes it.
+ * 2. Copy each `passEnv` name from the parent environment when the base
+ *    lacks it (the gateway token variable is inherited implicitly, issue #65).
+ * 3. Apply `extraEnv`: a value sets the variable, `null` removes it.
  * @param {Object} [options] - Options
  * @param {Object|Array} [options.extraEnv] - Variables to add or remove
+ * @param {string[]} [options.passEnv] - Names always copied from the parent
  * @param {Object} [options.env] - Explicit base environment (replaces inheritance)
  * @param {boolean|string[]} [options.inheritEnv=true] - What to inherit
  * @param {Object} [options.parentEnv=process.env] - Parent environment
@@ -145,28 +148,25 @@ export function buildChildEnvironment(options = {}) {
     extraEnv,
     env,
     inheritEnv,
+    passEnv = [],
     parentEnv = typeof process !== 'undefined' ? process.env : {},
   } = options;
-  const inherit = normalizeInheritEnv(inheritEnv);
-  let base;
-  if (env !== undefined && env !== null) {
-    if (typeof env !== 'object' || Array.isArray(env)) {
-      throw new TypeError('env must be an object of NAME: value pairs');
-    }
-    base = Object.entries(env);
-  } else if (inherit === true) {
-    base = Object.entries(parentEnv);
-  } else if (inherit === false) {
-    base = [];
-  } else {
-    base = inherit
-      .filter((name) => parentEnv[name] !== undefined)
-      .map((name) => [name, parentEnv[name]]);
-  }
   const result = {};
-  for (const [name, value] of base) {
+  for (const [name, value] of baseEnvironmentEntries(
+    env,
+    inheritEnv,
+    parentEnv
+  )) {
     if (value !== undefined && value !== null) {
       result[name] = String(value);
+    }
+  }
+  for (const name of passEnv) {
+    if (!ENV_NAME_PATTERN.test(name)) {
+      throw new Error(`Invalid environment variable name "${name}"`);
+    }
+    if (result[name] === undefined && parentEnv[name] !== undefined) {
+      result[name] = String(parentEnv[name]);
     }
   }
   for (const [name, value] of normalizeExtraEnv(extraEnv)) {
@@ -180,30 +180,65 @@ export function buildChildEnvironment(options = {}) {
 }
 
 /**
+ * Entries the child environment starts from: `env` when given, otherwise the
+ * parent environment filtered by `inheritEnv`.
+ * @param {Object|undefined|null} env - Explicit base environment
+ * @param {boolean|string[]|undefined} inheritEnv - What to inherit
+ * @param {Object} parentEnv - Parent environment
+ * @returns {Array<[string, *]>} Entries
+ */
+function baseEnvironmentEntries(env, inheritEnv, parentEnv) {
+  const inherit = normalizeInheritEnv(inheritEnv);
+  if (env !== undefined && env !== null) {
+    if (typeof env !== 'object' || Array.isArray(env)) {
+      throw new TypeError('env must be an object of NAME: value pairs');
+    }
+    return Object.entries(env);
+  }
+  if (inherit === true) {
+    return Object.entries(parentEnv);
+  }
+  if (inherit === false) {
+    return [];
+  }
+  return inherit
+    .filter((name) => parentEnv[name] !== undefined)
+    .map((name) => [name, parentEnv[name]]);
+}
+
+/**
  * Build a command head with the executable and its prefix args.
  *
  * Caller `extraEnv` is deliberately *not* rendered: its values are passed to
  * the child through the `spawn` environment (see
  * {@link buildChildEnvironment}) so secrets never reach argv. Only `fixedEnv`
  * — library-owned constants such as the OpenCode read-only policy — is
- * rendered as an `env NAME=value` prefix.
+ * rendered as an `env NAME=value` prefix. `unsetEnv` names are rendered as
+ * `env -u NAME`, removing them from whatever environment the tool inherits.
  * @param {Object} options - Options
  * @param {string} options.executable - Executable path/name
  * @param {Object|Array} [options.extraEnv] - Ignored here; see above
  * @param {Object|Array} [options.fixedEnv] - Non-secret variables to render
+ * @param {string[]} [options.unsetEnv] - Variables removed with `env -u`
  * @param {string[]} [options.prefixArgs] - Arguments placed before subcommands
  * @returns {string} Command head
  */
 export function buildCommandHead(options) {
-  const { executable, fixedEnv, prefixArgs = [] } = options;
+  const { executable, fixedEnv, unsetEnv = [], prefixArgs = [] } = options;
   const envEntries = normalizeExtraEnv(fixedEnv).filter(
     ([, value]) => value !== null
   );
   const parts = [];
 
-  if (envEntries.length > 0) {
+  for (const name of unsetEnv) {
+    if (!ENV_NAME_PATTERN.test(name)) {
+      throw new Error(`Invalid environment variable name "${name}"`);
+    }
+  }
+  if (envEntries.length > 0 || unsetEnv.length > 0) {
     parts.push(
       'env',
+      ...unsetEnv.map((name) => `-u ${name}`),
       ...envEntries.map(([key, value]) => `${key}=${escapeArg(value)}`)
     );
   }

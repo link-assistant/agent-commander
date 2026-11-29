@@ -4,8 +4,8 @@
 use super::usage::{self, count};
 use crate::streaming::parse_json_records;
 use crate::tools::launch_options::{
-    codex_mcp_servers_override, json_schema_arg, normalize_reasoning_effort, push_attachments,
-    push_directories, LaunchOptions,
+    codex_gateway_overrides, codex_mcp_servers_override, json_schema_arg,
+    normalize_reasoning_effort, push_attachments, push_directories, resolve_gateway, LaunchOptions,
 };
 use crate::tools::shell::{
     build_command_head, escape_arg, escape_single_quotes, lookup_model_alias,
@@ -213,6 +213,14 @@ pub fn build_args(options: &CodexBuildOptions) -> Vec<String> {
     if let Some(ref mcp_config) = launch.mcp_config {
         args.push("-c".to_string());
         args.push(codex_mcp_servers_override(mcp_config).unwrap_or_else(|error| panic!("{error}")));
+    }
+    if let Some(ref gateway) = launch.gateway {
+        let (base_url, token_env) =
+            resolve_gateway(gateway, "codex").unwrap_or_else(|error| panic!("{error}"));
+        for value in codex_gateway_overrides(&base_url, &token_env) {
+            args.push("-c".to_string());
+            args.push(value);
+        }
     }
 
     if let Some(ref model) = options.model {
