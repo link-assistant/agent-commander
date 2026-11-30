@@ -1,6 +1,12 @@
 import { completionState, outcomeMessages } from './completion.mjs';
 import { assessBackgroundTasks } from './background-tasks.mjs';
 import { firstErrorText } from './error-text.mjs';
+import {
+  apiRetryStatus,
+  authRefusalMessage,
+  lastApiRetryStatus,
+  resolveApiErrorStatus,
+} from './api-status.mjs';
 import { signalFromExitCode } from './executor.mjs';
 import { extractObservedModels, isRealModelId } from './observed-models.mjs';
 import { extractUsageWindows } from './usage-windows.mjs';
@@ -369,7 +375,9 @@ function errorRecordInOutput(plainOutput) {
 
 // Claude's API failure details, passed through for callers that log or
 // classify them (hive-mind feca4bcfb: errorCode, api_error_status, terminal_reason).
-function extractApiErrorDetails(messages) {
+// The HTTP status also comes from Codex's failure text (issue #67) and from
+// Claude's `api_retry` events of a run that never reached its result (#69).
+function extractApiErrorDetails(messages, authRefusal = null) {
   const result = [...messages]
     .reverse()
     .find((event) => event?.type === 'result');
@@ -387,10 +395,25 @@ function extractApiErrorDetails(messages) {
       stringError(result) ??
       stringError(apiMessage) ??
       null,
-    apiErrorStatus: result?.api_error_status ?? null,
+    apiErrorStatus: authRefusal
+      ? apiRetryStatus(authRefusal)
+      : resolveApiErrorStatus(messages),
+    apiRetryStatus: lastApiRetryStatus(messages),
     terminalReason: result?.terminal_reason ?? null,
     requestId: result?.request_id ?? apiMessage?.request_id ?? null,
   };
+}
+
+// The run was stopped because the endpoint refused the credential; that
+// refusal, not the stop signal, is why it failed (issue #69).
+function applyAuthRefusal(error, authRefusal) {
+  if (authRefusal) {
+    Object.assign(error, {
+      hasError: true,
+      errorType: 'auth_refused',
+      message: authRefusalMessage(authRefusal),
+    });
+  }
 }
 
 function extractSessionId({ explicitSessionId, messages }) {
@@ -453,6 +476,8 @@ function publicPricingEstimate({ tool, usage }) {
  *   process after its result arrived
  * @param {boolean} [options.structuredOutputRequested] - A `jsonSchema` was
  *   passed, so Codex's final message is read as JSON
+ * @param {Object|null} [options.authRefusal] - The `api_retry` event (401/403)
+ *   on which the run was stopped by `failFastOnAuthError` (issue #69)
  * @returns {Object} Normalized result metadata
  */
 export function buildNormalizedResultMetadata(options) {
@@ -466,6 +491,7 @@ export function buildNormalizedResultMetadata(options) {
     toolConfig = null,
     terminatedAfterResult = false,
     structuredOutputRequested = false,
+    authRefusal = null,
   } = options;
   const signal = options.signal ?? signalFromExitCode(exitCode);
   const allMessages = normalizeMessages({
@@ -505,6 +531,7 @@ export function buildNormalizedResultMetadata(options) {
       message: background.cause,
     });
   }
+  applyAuthRefusal(error, authRefusal);
   // A server-side throttle is transient: callers retry instead of waiting for a reset.
   if (error.hasError && usageLimit.throttled) {
     error.errorType = 'rate_limited';
@@ -559,7 +586,7 @@ export function buildNormalizedResultMetadata(options) {
     errorDuringExecution: error.hasError,
     errorType: error.errorType,
     errorMessage: error.message,
-    ...extractApiErrorDetails(messages),
+    ...extractApiErrorDetails(messages, authRefusal),
     runningBackgroundTasks: background.runningBackgroundTasks,
     backgroundTasksStopped: background.backgroundTasksStopped,
     stoppedBackgroundTasks: background.stoppedBackgroundTasks,

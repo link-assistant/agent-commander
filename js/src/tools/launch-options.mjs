@@ -89,6 +89,12 @@ export function normalizeAttachments(attachments) {
 /**
  * Serialize the JSON Schema the final answer must match (Claude and Qwen
  * `--json-schema`, Codex `--output-schema`).
+ *
+ * A top-level `$schema` dialect declaration is dropped (issue #68): Claude
+ * Code validates the schema with a default Ajv instance that knows only
+ * draft-07, so the draft 2020-12 URI that zod 4 `z.toJSONSchema()` writes is
+ * refused (`no schema with key or ref ".../draft/2020-12/schema"`). The
+ * declaration means nothing to the CLIs; nested `$schema` keys are kept.
  * @param {string|Object} jsonSchema - Schema object or its JSON text
  * @returns {string} Compact JSON text
  */
@@ -108,7 +114,9 @@ export function jsonSchemaArg(jsonSchema) {
       'jsonSchema must be a JSON Schema object or its JSON text'
     );
   }
-  return JSON.stringify(schema);
+  const withoutDialect = { ...schema };
+  delete withoutDialect.$schema;
+  return JSON.stringify(withoutDialect);
 }
 
 /**
