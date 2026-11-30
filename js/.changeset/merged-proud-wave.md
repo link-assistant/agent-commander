@@ -2,6 +2,15 @@
 'agent-commander': minor
 ---
 
+Report the HTTP status of a failed API request the same way for every tool, and stop a run whose credential is refused:
+
+- `metadata.apiErrorStatus` is now set for Codex too, parsed from the `unexpected status NNN` text of its `turn.failed` / `error` events (issue #67).
+- The structured-output schema is passed to every tool without its top-level `$schema` dialect declaration, so Claude Code accepts zod 4 output (draft 2020-12) instead of failing with "no schema with key or ref" (issue #68).
+- New `failFastOnAuthError` option: on the first Claude `api_retry` event with status 401 or 403 the run is stopped and reported as `errorType: 'auth_refused'` with `apiErrorStatus` set, instead of retrying until the caller's timeout. It defaults to on for `gateway` runs. The new `metadata.apiRetryStatus` field records the status of the last `api_retry` event, and a run stopped during retries reports it as `apiErrorStatus` (issue #69).
+- On macOS, a process group whose last members are zombies answers `kill(-pgid)` with EPERM; the pipe-drain and SIGKILL-escalation timers no longer rethrow it as an uncaught error that crashed the host process.
+
+Add a `gateway` launch option (`--gateway-base-url` / `--gateway-router` with `--gateway-token-env`) that routes Claude Code (`ANTHROPIC_BASE_URL` + `apiKeyHelper`) and Codex (a `model_providers` entry with `env_key`) through an API gateway such as link-assistant/router. The token is read from the named environment variable and never placed on the command line; other tools reject the option.
+
 Library-mode safety (issues #59, #60):
 
 - `agent({ handleSignals: false })` and `start({ signalHandlers: false })` skip the SIGINT/SIGTERM handler, so a host service owns shutdown and calls `cancel()`. When the handler is on, concurrent runs share one listener per signal, and after cleanup the signal is handed back to the host: if the host listens for it, the host decides; otherwise the signal is re-raised so the process ends with 128 + N instead of `process.exit(0)`.
