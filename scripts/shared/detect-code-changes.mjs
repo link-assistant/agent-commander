@@ -18,6 +18,10 @@
  * - docs/ folder (documentation)
  * - experiments/ folder (experimental scripts)
  * - examples/ folder (example scripts)
+ * - .gitkeep placeholder files
+ *
+ * When nothing but excluded files changed, every job except this detection is
+ * skipped, and a notice on the run says why.
  *
  * Usage:
  *   node scripts/shared/detect-code-changes.mjs
@@ -34,6 +38,7 @@
  *   - js-changed: 'true' if any .js files changed
  *   - package-changed: 'true' if any package.json files changed
  *   - docs-changed: 'true' if any .md files changed
+ *   - js-docs-changed: 'true' if any .md files under js/ changed
  *   - workflow-changed: 'true' if any .github/workflows/ files changed
  *   - any-rust-code-changed: 'true' if any Rust code files changed
  *   - any-js-code-changed: 'true' if any JS code files changed
@@ -120,6 +125,11 @@ function isExcludedFromCodeChanges(filePath) {
     return true;
   }
 
+  // Placeholder files have no functional impact.
+  if (filePath === ".gitkeep" || filePath.endsWith("/.gitkeep")) {
+    return true;
+  }
+
   const excludedFolders = [
     "changelog.d/",
     ".changeset/",
@@ -181,6 +191,12 @@ function detectChanges() {
   const docsChanged = changedFiles.some((file) => file.endsWith(".md"));
   setOutput("docs-changed", docsChanged ? "true" : "false");
 
+  // Detect JS package documentation changes (checked by prettier in js/)
+  const jsDocsChanged = changedFiles.some(
+    (file) => file.startsWith("js/") && file.endsWith(".md"),
+  );
+  setOutput("js-docs-changed", jsDocsChanged ? "true" : "false");
+
   // Detect workflow changes
   const workflowChanged = changedFiles.some((file) =>
     file.startsWith(".github/workflows/"),
@@ -227,6 +243,12 @@ function detectChanges() {
   const codePattern = /\.(rs|toml|mjs|js|json|yml|yaml)$|\.github\/workflows\//;
   const codeChanged = codeChangedFiles.some((file) => codePattern.test(file));
   setOutput("any-code-changed", codeChanged ? "true" : "false");
+
+  if (!anyRustCodeChanged && !anyJsCodeChanged && !workflowChanged) {
+    console.log(
+      "::notice title=No code changes::Only non-code files changed: lint, test and build jobs are skipped.",
+    );
+  }
 
   console.log("\nChange detection completed.");
 }
