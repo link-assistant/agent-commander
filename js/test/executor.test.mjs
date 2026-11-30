@@ -141,3 +141,32 @@ test(
     assert.strictEqual(handle.getOutput().signal, 'SIGKILL');
   }
 );
+
+test(
+  'drain timer - an EPERM from the group kill does not crash the host',
+  unix,
+  async () => {
+    // macOS answers kill(-pgid) with EPERM when the group's remaining members
+    // are zombies; the drain timer used to rethrow it as an uncaught error.
+    const handle = await startCommand('(sleep 30 &); exit 0', {
+      attached: false,
+      pipeDrainMs: 100,
+    });
+    const pid = handle.process.pid;
+    const realKill = process.kill;
+    process.kill = (target, signal) => {
+      if (target === -pid && signal === 'SIGKILL') {
+        throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+      }
+      return realKill.call(process, target, signal);
+    };
+    try {
+      assert.strictEqual(await handle.waitForExit(), 0);
+      assert.strictEqual(handle.terminate('SIGKILL'), true);
+    } finally {
+      process.kill = realKill;
+      realKill.call(process, -pid, 'SIGKILL');
+    }
+    assert.ok(await groupGone(pid));
+  }
+);
