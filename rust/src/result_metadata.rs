@@ -1,5 +1,8 @@
 //! Normalized result metadata for tool-specific agent output.
 
+use crate::api_status::{
+    api_retry_status, auth_refusal_message, last_api_retry_status, resolve_api_error_status,
+};
 use crate::background_tasks::{
     assess_background_tasks, extract_observed_models, is_real_model_id, BackgroundTask,
     StoppedBackgroundTask,
@@ -75,7 +78,13 @@ pub struct ResultMetadata {
     pub error_message: Option<String>,
     /// Claude `result.api_error` (or the API error message's `error`)
     pub api_error: Option<String>,
+    /// HTTP status of the failed API request: Claude's
+    /// `result.api_error_status`, the status in Codex's `turn.failed` text
+    /// (issue #67), or the last `api_retry` status of a run stopped during
+    /// retries (issue #69)
     pub api_error_status: Option<i64>,
+    /// Status of the last Claude `system/api_retry` event (issue #69)
+    pub api_retry_status: Option<i64>,
     pub terminal_reason: Option<String>,
     pub request_id: Option<String>,
     /// Background tasks that never reported an end
@@ -103,6 +112,9 @@ pub struct BuildMetadataOptions<'a> {
     /// A `json_schema` was passed; enables reading Codex's final message as
     /// the structured output
     pub structured_output_requested: bool,
+    /// The `api_retry` event that stopped the run under
+    /// `fail_fast_on_auth_error` (issue #69)
+    pub auth_refusal: Option<Value>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -543,12 +555,14 @@ fn error_record_in_output(plain_output: &str) -> Option<ExecutionError> {
 struct ApiErrorDetails {
     api_error: Option<String>,
     api_error_status: Option<i64>,
+    api_retry_status: Option<i64>,
     terminal_reason: Option<String>,
     request_id: Option<String>,
 }
 
-/// API failure details from Claude's last `result` or its API error message.
-fn extract_api_error_details(messages: &[Value]) -> ApiErrorDetails {
+/// API failure details from Claude's last `result` or its API error message,
+/// with the HTTP status of every tool (issues #67, #69).
+fn extract_api_error_details(messages: &[Value], auth_refusal: Option<&Value>) -> ApiErrorDetails {
     let result = messages
         .iter()
         .rev()
@@ -567,9 +581,9 @@ fn extract_api_error_details(messages: &[Value]) -> ApiErrorDetails {
         api_error: text(result, "api_error")
             .or_else(|| text(result, "error"))
             .or_else(|| text(api_message, "error")),
-        api_error_status: result
-            .and_then(|result| result.get("api_error_status"))
-            .and_then(Value::as_i64),
+        api_error_status: auth_refusal
+            .map_or_else(|| resolve_api_error_status(messages), api_retry_status),
+        api_retry_status: last_api_retry_status(messages),
         terminal_reason: text(result, "terminal_reason"),
         request_id: text(result, "request_id").or_else(|| text(api_message, "request_id")),
     }
@@ -662,6 +676,13 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
             message: background.cause.clone(),
         };
     }
+    if let Some(event) = &options.auth_refusal {
+        execution_error = ExecutionError {
+            has_error: true,
+            error_type: Some("auth_refused".into()),
+            message: Some(auth_refusal_message(event)),
+        };
+    }
     // A server-side throttle is transient: callers retry instead of waiting for a reset.
     if execution_error.has_error && usage_limit.throttled {
         execution_error.error_type = Some("rate_limited".into());
@@ -673,7 +694,7 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
         source: format!("{}-stream-usage", options.tool),
     });
     let (observed_models, observed_model) = extract_observed_models(&all_messages);
-    let api = extract_api_error_details(&messages);
+    let api = extract_api_error_details(&messages, options.auth_refusal.as_ref());
 
     ResultMetadata {
         tool: options.tool.to_string(),
@@ -715,6 +736,7 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
         error_message: execution_error.message,
         api_error: api.api_error,
         api_error_status: api.api_error_status,
+        api_retry_status: api.api_retry_status,
         terminal_reason: api.terminal_reason,
         request_id: api.request_id,
         running_background_tasks: background.running_background_tasks,

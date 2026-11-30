@@ -4,7 +4,12 @@
 //! server or a background task holds it open. Hive Mind waits a bounded time
 //! (`HIVE_MIND_RESULT_STREAM_CLOSE_MS`) and then stops the process itself. The
 //! stop is the caller's own signal, so the run is still judged by its result.
+//!
+//! The same watch stops a run whose API request was refused with 401/403
+//! (`fail_fast_on_auth_error`, issue #69): Claude would retry the refused
+//! credential until the caller's own timeout.
 
+use crate::api_status::auth_refusal_status;
 use crate::background_tasks::track_background_tasks;
 use crate::completion::completion_state;
 use crate::executor::ProcessHandle;
@@ -68,6 +73,20 @@ pub struct ResultCloseOptions {
     pub background_wait: Option<Duration>,
     /// Poll interval
     pub poll: Duration,
+    /// Stop the process on the first `api_retry` event with status 401/403
+    /// (issue #69)
+    pub fail_fast_on_auth_error: bool,
+}
+
+/// How a watched process ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultCloseOutcome {
+    pub exit_code: i32,
+    /// The process was stopped after its final result
+    pub terminated_after_result: bool,
+    /// The `api_retry` event that stopped the process under
+    /// `fail_fast_on_auth_error`
+    pub auth_refusal: Option<Value>,
 }
 
 impl Default for ResultCloseOptions {
@@ -76,6 +95,7 @@ impl Default for ResultCloseOptions {
             close_timeout: None,
             background_wait: None,
             poll: DEFAULT_RESULT_POLL,
+            fail_fast_on_auth_error: false,
         }
     }
 }
@@ -88,10 +108,28 @@ pub async fn wait_for_exit_after_result(
     tool: &str,
     options: ResultCloseOptions,
 ) -> io::Result<(i32, bool)> {
-    let Some(close_timeout) = options.close_timeout else {
-        return Ok((handle.wait_for_exit().await?, false));
+    let outcome = watch_process_exit(handle, tool, options).await?;
+    Ok((outcome.exit_code, outcome.terminated_after_result))
+}
+
+/// Wait for a process to exit, stopping it when it outlives its result or,
+/// with `fail_fast_on_auth_error`, when its API request is refused with
+/// 401/403.
+pub async fn watch_process_exit(
+    handle: &mut ProcessHandle,
+    tool: &str,
+    options: ResultCloseOptions,
+) -> io::Result<ResultCloseOutcome> {
+    let finish = |exit_code, terminated_after_result, auth_refusal| ResultCloseOutcome {
+        exit_code,
+        terminated_after_result,
+        auth_refusal,
     };
+    if options.close_timeout.is_none() && !options.fail_fast_on_auth_error {
+        return Ok(finish(handle.wait_for_exit().await?, false, None));
+    }
     let mut reader = StdoutMessageReader::new();
+    let mut checked = 0;
     let mut result_at: Option<Instant> = None;
     let mut idle_at: Option<Instant> = None;
     while !handle.try_wait()? {
@@ -100,6 +138,20 @@ pub async fn wait_for_exit_after_result(
             break;
         }
         let messages = reader.read(&handle.peek_stdout());
+        if options.fail_fast_on_auth_error {
+            let refusal = messages[checked..]
+                .iter()
+                .find(|event| auth_refusal_status(event).is_some())
+                .cloned();
+            checked = messages.len();
+            if refusal.is_some() {
+                handle.terminate().await?;
+                return Ok(finish(handle.wait_for_exit().await?, false, refusal));
+            }
+        }
+        let Some(close_timeout) = options.close_timeout else {
+            continue;
+        };
         if !has_final_result(tool, messages) {
             result_at = None;
             idle_at = None;
@@ -119,8 +171,8 @@ pub async fn wait_for_exit_after_result(
             .is_some_and(|wait| now - first_result >= wait + close_timeout);
         if idle_expired || background_expired {
             handle.terminate().await?;
-            return Ok((handle.wait_for_exit().await?, true));
+            return Ok(finish(handle.wait_for_exit().await?, true, None));
         }
     }
-    Ok((handle.wait_for_exit().await?, false))
+    Ok(finish(handle.wait_for_exit().await?, false, None))
 }
