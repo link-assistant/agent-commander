@@ -215,6 +215,8 @@ test('metadata - an auth refusal stop is reported as auth_refused', () => {
 });
 
 // A fake claude that reports a 401 retry and then keeps retrying for 30 s.
+// It is a POSIX shell script, like the other fake tools in this suite.
+const unix = { skip: process.platform === 'win32', timeout: 15000 };
 const retryingClaude = (status) =>
   `printf '%s\\n' '${JSON.stringify(init)}' '${JSON.stringify(retry(status))}'; sleep 30`;
 
@@ -243,22 +245,26 @@ const runRetryingClaude = async (options) => {
   return { controller, result, elapsed: Date.now() - started, seen };
 };
 
-test('failFastOnAuthError stops claude on the first 401 retry (issue #69)', async () => {
-  const { result, elapsed, seen } = await runRetryingClaude({
-    status: 401,
-    agent: { failFastOnAuthError: true },
-    waitMs: 10000,
-  });
-  assert.ok(result, 'the run ended before the caller timeout');
-  assert.ok(elapsed < 10000, `stopped after ${elapsed} ms`);
-  assert.ok(seen.some((message) => message.subtype === 'api_retry'));
-  assert.strictEqual(result.metadata.success, false);
-  assert.strictEqual(result.metadata.errorType, 'auth_refused');
-  assert.strictEqual(result.metadata.apiErrorStatus, 401);
-  assert.strictEqual(result.metadata.apiRetryStatus, 401);
-});
+test(
+  'failFastOnAuthError stops claude on the first 401 retry (issue #69)',
+  unix,
+  async () => {
+    const { result, elapsed, seen } = await runRetryingClaude({
+      status: 401,
+      agent: { failFastOnAuthError: true },
+      waitMs: 10000,
+    });
+    assert.ok(result, 'the run ended before the caller timeout');
+    assert.ok(elapsed < 10000, `stopped after ${elapsed} ms`);
+    assert.ok(seen.some((message) => message.subtype === 'api_retry'));
+    assert.strictEqual(result.metadata.success, false);
+    assert.strictEqual(result.metadata.errorType, 'auth_refused');
+    assert.strictEqual(result.metadata.apiErrorStatus, 401);
+    assert.strictEqual(result.metadata.apiRetryStatus, 401);
+  }
+);
 
-test('a gateway run fails fast by default (issue #69)', async () => {
+test('a gateway run fails fast by default (issue #69)', unix, async () => {
   process.env.AGENT_COMMANDER_TEST_GATEWAY_TOKEN = 'expired';
   try {
     const { result } = await runRetryingClaude({
@@ -279,16 +285,20 @@ test('a gateway run fails fast by default (issue #69)', async () => {
   }
 });
 
-test('without failFastOnAuthError the retry status explains a cancel', async () => {
-  const { controller, result } = await runRetryingClaude({
-    status: 401,
-    agent: {},
-    waitMs: 1500,
-  });
-  assert.strictEqual(result, null, 'claude keeps retrying');
-  const cancelled = await controller.cancel();
-  assert.strictEqual(cancelled.metadata.success, false);
-  assert.notStrictEqual(cancelled.metadata.errorType, 'auth_refused');
-  assert.strictEqual(cancelled.metadata.apiRetryStatus, 401);
-  assert.strictEqual(cancelled.metadata.apiErrorStatus, 401);
-});
+test(
+  'without failFastOnAuthError the retry status explains a cancel',
+  unix,
+  async () => {
+    const { controller, result } = await runRetryingClaude({
+      status: 401,
+      agent: {},
+      waitMs: 1500,
+    });
+    assert.strictEqual(result, null, 'claude keeps retrying');
+    const cancelled = await controller.cancel();
+    assert.strictEqual(cancelled.metadata.success, false);
+    assert.notStrictEqual(cancelled.metadata.errorType, 'auth_refused');
+    assert.strictEqual(cancelled.metadata.apiRetryStatus, 401);
+    assert.strictEqual(cancelled.metadata.apiErrorStatus, 401);
+  }
+);

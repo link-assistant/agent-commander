@@ -68,11 +68,7 @@ pub use executor::{
     DEFAULT_KILL_AFTER, DEFAULT_PIPE_DRAIN,
 };
 
-pub use api_status::{
-    api_retry_status, auth_refusal_message, auth_refusal_status, codex_api_error_status,
-    http_status_from_error_text, last_api_retry_status, resolve_api_error_status,
-    AUTH_REFUSAL_STATUSES,
-};
+pub use api_status::*;
 
 pub use background_tasks::{
     assess_background_tasks, extract_observed_models, is_real_model_id, print_wait_ceiling_seconds,
@@ -230,9 +226,7 @@ pub struct AgentOptions {
     /// (`claude`, `qwen`, `agent`; attached runs without isolation). The
     /// prompt becomes the first stream-json frame and JSON output is forced.
     pub live_input: bool,
-    /// Stop the run on the first Claude `api_retry` event with status 401 or
-    /// 403 and report it as `error_type: "auth_refused"` (issue #69). `None`
-    /// enables it for gateway runs, whose token cannot change mid-run.
+    /// Stop on a Claude 401/403 `api_retry` as `auth_refused` (#69); `None`: on with a gateway
     pub fail_fast_on_auth_error: Option<bool>,
     /// Replace the command builder, output parser, session ID or usage
     /// extractor, or launch capabilities for this run
@@ -775,28 +769,23 @@ impl Agent {
             handle.end_stdin();
 
             // Wait for the process to exit, closing it when it outlives its result
+            let gateway = self.options.launch.gateway.is_some();
             let close = ResultCloseOptions {
                 close_timeout: stop_options.close_timeout,
                 background_wait: stop_options.background_wait,
-                fail_fast_on_auth_error: self
-                    .options
-                    .fail_fast_on_auth_error
-                    .unwrap_or_else(|| self.options.launch.gateway.is_some()),
+                fail_fast_on_auth_error: self.options.fail_fast_on_auth_error.unwrap_or(gateway),
                 ..Default::default()
             };
-            let waited = watch_process_exit(handle, &self.options.tool, close).await;
-            let (exit_code, terminated_after_result, auth_refusal) =
-                match waited.map_err(|e| e.to_string()) {
-                    Ok(outcome) => (
-                        outcome.exit_code,
-                        outcome.terminated_after_result || stop_options.terminated_after_result,
-                        outcome.auth_refusal,
-                    ),
-                    Err(error) => {
-                        self.cleanup_prompt_temp_dir().await;
-                        return Err(error);
-                    }
-                };
+            let outcome = match watch_process_exit(handle, &self.options.tool, close).await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    self.cleanup_prompt_temp_dir().await;
+                    return Err(error.to_string());
+                }
+            };
+            let exit_code = outcome.exit_code;
+            let terminated_after_result =
+                outcome.terminated_after_result || stop_options.terminated_after_result;
 
             let (stdout, stderr, _) = handle.get_output();
 
@@ -865,7 +854,7 @@ impl Agent {
                 signal: handle.signal().map(String::from),
                 terminated_after_result,
                 structured_output_requested: self.options.launch.json_schema.is_some(),
-                auth_refusal,
+                auth_refusal: outcome.auth_refusal,
             });
             // Codex and Claude can leave a usage limit only in their session
             // files (hive-mind#3570)
