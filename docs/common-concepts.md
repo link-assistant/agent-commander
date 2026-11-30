@@ -76,6 +76,20 @@ The base URL must be an `http(s)` URL with a host and without credentials, a que
 
 The value is `null` / `None` when no structured answer was found or the Codex answer is not JSON. Gemini 0.64, OpenCode 1.19 and agent 0.26 have no schema flag, so they reject the option. `extractStructuredOutput` / `extract_structured_output` are exported for callers that read the streams themselves. Rust compacts the schema with `serde_json`, which writes object keys in sorted order.
 
+A top-level `$schema` dialect declaration is dropped before the schema reaches any tool (issue #68). Claude Code validates the schema with Ajv's default draft-07 instance, so the draft 2020-12 URI that zod 4's `z.toJSONSchema()` writes fails with `no schema with key or ref "https://json-schema.org/draft/2020-12/schema"`. The declaration carries no constraint; nested `$schema` keys are kept.
+
+## API errors
+
+`metadata.apiErrorStatus` / `api_error_status` is the HTTP status of the request that failed the run, whatever the tool:
+
+- Claude: `result.api_error_status`.
+- Codex has no structured field; the status is parsed from the `unexpected status NNN` text of its `turn.failed` event, or of its last `error` event when the turn did not complete (issue #67). A reconnect that recovered does not set it.
+- A Claude run stopped while it was retrying (no `result` event) reports the status of the last `system/api_retry` event.
+
+`metadata.apiRetryStatus` / `api_retry_status` is the status of the last Claude `api_retry` event, also after a retry that recovered (issue #69).
+
+Claude retries a 401/403 up to its `max_retries` with back-off, which can outlast the caller's timeout although the credential cannot become valid. With `failFastOnAuthError: true` (`AgentOptions::fail_fast_on_auth_error = Some(true)`), the first `api_retry` event with status 401 or 403 ends stdin and stops the process; the run reports `errorType: 'auth_refused'`, `apiErrorStatus` set to that status, and the message `API request refused with status 401 (...); stopped at retry 1/10 by failFastOnAuthError`. It defaults to on for `gateway` runs, whose token is fixed for the run, and off otherwise. The helpers `httpStatusFromErrorText`, `codexApiErrorStatus`, `apiRetryStatus`, `authRefusalStatus` and `resolveApiErrorStatus` (snake_case in Rust) are exported.
+
 ## Tool version probe
 
 `getToolVersion({ tool, executable, minimumVersion })` / `get_tool_version(tool, executable, minimum_version)` run `<tool> --version` (`buildVersionCommand` / `build_version_command`) and return `{ tool, installed, version, raw, meetsMinimum }`. `installed` is false when the shell cannot find or run the executable (exit 126 or 127). `version` is the first `x.y.z` in the output without a leading `v`. `meetsMinimum` is `null` / `None` when no minimum was asked for. `compareVersions` / `compare_versions` order versions, with a pre-release lower than its release.

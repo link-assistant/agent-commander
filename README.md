@@ -364,11 +364,11 @@ console.log("Metadata:", result.metadata); // Normalized cross-tool summary
 
 `stop()` returns `result.metadata` for all six supported tools. The metadata object gives callers a stable summary without tool-specific output parsing:
 
-- `success`, `exitCode`, `signal`, `terminatedAfterResult`, `errorDuringExecution`, `errorType`, and `errorMessage`. `errorType` includes `rate_limited` (a transient server throttle: retry it), `incomplete_stream` (the process exited before the native completion event) and `background_tasks_stopped`. A process that `stop()` ends after its completed result is not a failure.
+- `success`, `exitCode`, `signal`, `terminatedAfterResult`, `errorDuringExecution`, `errorType`, and `errorMessage`. `errorType` includes `rate_limited` (a transient server throttle: retry it), `auth_refused` (a 401/403 stopped by `failFastOnAuthError`), `incomplete_stream` (the process exited before the native completion event) and `background_tasks_stopped`. A process that `stop()` ends after its completed result is not a failure.
 - `sessionId`
 - `limitReached`, `limitResetTime`, `limitTimezone`, `limitResetsAt` (epoch seconds, from structured sources) and `limitWindow` (`5-hour`, `weekly`, ...)
 - `limitSource`: set when the limit was found outside the output, as `codex-rollout` or `claude-transcript` (see below)
-- `apiError`, `apiErrorStatus`, `terminalReason`, and `requestId` (Claude API failure details)
+- `apiError`, `apiErrorStatus`, `apiRetryStatus`, `terminalReason`, and `requestId` (API failure details). `apiErrorStatus` is the HTTP status of the failed request for every tool: Claude's `result.api_error_status`, the `unexpected status NNN` in Codex's `turn.failed` text, or, for a run stopped during retries, the status of the last Claude `api_retry` event, which `apiRetryStatus` always reports. See [API errors](docs/common-concepts.md#api-errors)
 - `resultSummary`
 - `anthropicTotalCostUSD`, `publicPricingEstimate`, and `pricingInfo`
 - `resultModelUsage`, `streamTokenUsage`, `subAgentCalls`, `observedModels`, and `observedModel` (the models that actually answered)
@@ -728,8 +728,9 @@ Creates an agent controller.
 - `options.strictMcpConfig` (boolean, optional) - Use only the servers from `mcpConfig`
 - `options.additionalDirectories` (string or string array, optional) - Extra directories the agent may access
 - `options.attachments` (string or string array, optional) - Files attached to the prompt (codex images, opencode files)
-- `options.jsonSchema` (object or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen)
+- `options.jsonSchema` (object or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen). A top-level `$schema` declaration (zod 4 emits draft 2020-12) is dropped before the schema reaches the tool
 - `options.gateway` (object, optional) - Route claude or codex through an API gateway: `{ baseUrl, tokenEnv }` or `{ router, tokenEnv }` (link-assistant/router preset). The token is read from the `tokenEnv` variable and never placed on the command line
+- `options.failFastOnAuthError` (boolean, optional) - Stop the run on the first Claude `api_retry` event with status 401 or 403 instead of letting it retry until your timeout; the result has `errorType: 'auth_refused'` and `apiErrorStatus`. Defaults to `true` with `gateway`, `false` otherwise
 - `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (claude, qwen, agent)
 - `options.toolOverrides` (object, optional) - Replace parts of the tool configuration for this run: `buildCommand`, `parseOutput`, `extractSessionId`, `extractUsage`, `detectErrors` or the `supports*` capability flags. A `buildCommand` also drives an unregistered tool. See [tool overrides](docs/common-concepts.md#tool-overrides)
 - `options.isolation` (string, optional) - 'none', 'screen', or 'docker' (default: 'none')
