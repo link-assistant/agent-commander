@@ -466,15 +466,21 @@ pub fn normalize_reasoning_effort(reasoning_effort: &str) -> String {
 /// Validate the JSON Schema the final answer must match and return it as
 /// compact JSON text.
 ///
+/// A top-level `$schema` dialect declaration is dropped (issue #68): Claude
+/// Code validates the schema with Ajv's default draft-07 instance, which
+/// rejects the draft 2020-12 meta-schema URI that zod 4 emits ("no schema
+/// with key or ref"). The dialect declaration carries no constraint, so every
+/// tool receives the schema without it; nested `$schema` keys are kept.
+///
 /// # Panics
 /// Panics when the text is not JSON or not a JSON object.
 pub fn json_schema_arg(json_schema: &str) -> String {
-    let schema: Value = serde_json::from_str(json_schema)
+    let mut schema: Value = serde_json::from_str(json_schema)
         .unwrap_or_else(|error| panic!("jsonSchema is not valid JSON: {error}"));
-    assert!(
-        schema.is_object(),
-        "jsonSchema must be a JSON Schema object or its JSON text"
-    );
+    let Some(object) = schema.as_object_mut() else {
+        panic!("jsonSchema must be a JSON Schema object or its JSON text");
+    };
+    object.remove("$schema");
     schema.to_string()
 }
 

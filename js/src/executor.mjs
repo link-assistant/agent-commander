@@ -199,7 +199,11 @@ export async function startCommand(command, options = {}) {
         child.kill(name);
       }
     } catch (error) {
-      if (error.code !== 'ESRCH') {
+      // ESRCH: the group is gone. EPERM: macOS refuses to signal a group
+      // whose remaining members are zombies or reparented to launchd. Neither
+      // can be fixed by the caller, and a throw from the drain or kill timer
+      // would crash the host process.
+      if (error.code !== 'ESRCH' && error.code !== 'EPERM') {
         throw error;
       }
     }

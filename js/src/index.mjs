@@ -44,6 +44,7 @@ import {
 } from './codex-rollout.mjs';
 import { applyClaudeTranscriptUsageLimit } from './claude-transcript.mjs';
 import { requireCompletedResult } from './completion.mjs';
+import { authRefusalStatus } from './api-status.mjs';
 import {
   createStdoutMessageReader,
   hasFinalResult,
@@ -174,6 +175,11 @@ function parseJsonMessages(options) {
  *   through an API gateway (claude, codex): `baseUrl` as is, or the link-assistant/router
  *   origin `router` plus the tool's service path. `tokenEnv` names the variable holding the
  *   token; it is inherited even with `inheritEnv`/`env` and its value never reaches argv
+ * @param {boolean} [options.failFastOnAuthError] - Stop the run as soon as the tool reports
+ *   a retry of an API request refused with 401 or 403 (Claude `api_retry` events) and
+ *   report `errorType: 'auth_refused'` with the status in `metadata.apiErrorStatus`
+ *   instead of retrying until the caller's timeout. Defaults to `true` with a `gateway`
+ *   (its token cannot change during the run), `false` otherwise
  * @param {boolean} [options.liveInput=false] - Keep stdin open as a stream-json channel so
  *   `sendMessage()` / `interrupt()` can reach the running session (claude, qwen, agent)
  * @param {boolean} [options.handleSignals=true] - Stop the run on SIGINT/SIGTERM of the
@@ -214,6 +220,7 @@ export function agent(options) {
     attachments,
     jsonSchema,
     gateway: gatewayOption,
+    failFastOnAuthError: failFastOption,
     liveInput = false,
     handleSignals = true,
     toolOptions = {},
@@ -268,6 +275,16 @@ export function agent(options) {
     gateway !== undefined && gateway !== null && gateway !== false
       ? normalizeGateway(gateway, tool).tokenEnv
       : null;
+  // A gateway token is fixed for the run, so a 401/403 cannot recover
+  // (issue #69).
+  const failFastOnAuthError =
+    typeof failFastOption === 'boolean'
+      ? failFastOption
+      : gatewayTokenEnv !== null;
+  // The `api_retry` event on which the run was stopped
+  let authRefusal = null;
+  const structuredOutputRequested =
+    (jsonSchema ?? toolOptions.jsonSchema ?? null) !== null;
   const childEnvOptions = {
     extraEnv: toolOptions.extraEnv,
     env: toolOptions.env,
@@ -446,6 +463,7 @@ export function agent(options) {
           if (onMessage) {
             onMessage(data.message);
           }
+          watchAuthRefusal(data.message);
           if (permissionRelay) {
             // Relay native permission requests to the consumer and forward the
             // decision to the tool's stdin. Errors must not break the stream.
@@ -564,6 +582,8 @@ export function agent(options) {
         }
 
         processHandle = await startCommand(command, commandOptions);
+        // A refusal parsed before the handle was assigned stops it now.
+        authRefusal && processHandle.terminate?.();
 
         // Establish the live permission relay: it writes normalized decisions
         // to the child's stdin as NDJSON frames.
@@ -586,6 +606,19 @@ export function agent(options) {
     } catch (error) {
       await cleanupPromptTempDir();
       throw error;
+    }
+  };
+
+  /**
+   * Stop a run whose credential the endpoint refuses (issue #69): the tool
+   * would retry the same 401/403 until the caller's own timeout.
+   * @param {Object} event - The `api_retry` event carrying the status
+   */
+  const watchAuthRefusal = (event) => {
+    if (failFastOnAuthError && !authRefusal && authRefusalStatus(event)) {
+      authRefusal = event;
+      endInput();
+      processHandle?.terminate?.();
     }
   };
 
@@ -787,12 +820,11 @@ export function agent(options) {
           usage,
           toolConfig,
           terminatedAfterResult,
-          structuredOutputRequested:
-            (jsonSchema ?? toolOptions.jsonSchema ?? null) !== null,
+          structuredOutputRequested,
+          authRefusal,
         });
-        // Codex and Claude can leave a usage limit only in their session
-        // files (hive-mind#3570)
-        // Only variables the caller set explicitly (env / extraEnv) count.
+        // Codex and Claude can leave a usage limit only in their session files
+        // (hive-mind#3570); only variables set via env / extraEnv count.
         const runEnv = buildChildEnvironment({
           ...childEnvOptions,
           inheritEnv: false,
@@ -1024,6 +1056,16 @@ export {
   limitScanText,
 } from './usage-limit.mjs';
 export { firstErrorText, stringifyErrorValue } from './error-text.mjs';
+export {
+  AUTH_REFUSAL_STATUSES,
+  apiRetryStatus,
+  authRefusalMessage,
+  authRefusalStatus,
+  codexApiErrorStatus,
+  httpStatusFromErrorText,
+  lastApiRetryStatus,
+  resolveApiErrorStatus,
+} from './api-status.mjs';
 export {
   buildVersionCommand,
   compareVersions,

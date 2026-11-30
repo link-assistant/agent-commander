@@ -1,10 +1,11 @@
 name: JavaScript CI/CD
 
 on:
+  # Pull request branches are checked by the pull_request event only, so a
+  # commit to a pull request is not checked twice.
   push:
     branches:
       - main
-      - issue-*
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
@@ -30,20 +31,23 @@ on:
         required: false
         type: string
 
+# Only superseded pull request commits are cancelled: a pull request run never
+# publishes, while every main revision and manual run keeps its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-${{ github.event.action || 'run' }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && 'latest') || (github.event_name == 'push' && github.sha) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 jobs:
   detect-changes:
     name: Detect Changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.event_name != 'workflow_dispatch'
     outputs:
       mjs-changed: ${{ steps.changes.outputs.mjs-changed }}
       js-changed: ${{ steps.changes.outputs.js-changed }}
       package-changed: ${{ steps.changes.outputs.package-changed }}
       docs-changed: ${{ steps.changes.outputs.docs-changed }}
+      js-docs-changed: ${{ steps.changes.outputs.js-docs-changed }}
       workflow-changed: ${{ steps.changes.outputs.workflow-changed }}
       any-js-code-changed: ${{ steps.changes.outputs.any-js-code-changed }}
     steps:
@@ -66,7 +70,7 @@ jobs:
 
   js-changeset-check:
     name: JS Changeset Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: github.event_name == 'pull_request' && needs.detect-changes.outputs.any-js-code-changed == 'true'
     steps:
@@ -85,8 +89,10 @@ jobs:
 
       - name: Check for changesets
         working-directory: js
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          if [[ "${{ github.head_ref }}" == "changeset-release/"* ]]; then
+          if [[ "$HEAD_REF" == "changeset-release/"* ]]; then
             echo "Skipping changeset check for automated release PR"
             exit 0
           fi
@@ -99,16 +105,14 @@ jobs:
 
   js-lint:
     name: JS Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() && !cancelled() && (
+      !cancelled() && (
         github.event_name == 'push' ||
         github.event_name == 'workflow_dispatch' ||
-        needs.detect-changes.outputs.mjs-changed == 'true' ||
-        needs.detect-changes.outputs.js-changed == 'true' ||
-        needs.detect-changes.outputs.package-changed == 'true' ||
-        needs.detect-changes.outputs.docs-changed == 'true' ||
+        needs.detect-changes.outputs.any-js-code-changed == 'true' ||
+        needs.detect-changes.outputs.js-docs-changed == 'true' ||
         needs.detect-changes.outputs.workflow-changed == 'true'
       )
     steps:
@@ -140,13 +144,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [detect-changes, js-changeset-check, js-lint]
     if: |
-      always() && !cancelled() &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.js-changeset-check.result == 'success' || needs.js-changeset-check.result == 'skipped') &&
-      (needs.js-lint.result == 'success' || needs.js-lint.result == 'skipped')
+      !cancelled() &&
+      (
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        needs.detect-changes.outputs.any-js-code-changed == 'true' ||
+        needs.detect-changes.outputs.workflow-changed == 'true'
+      ) &&
+      (needs.js-changeset-check.result == 'success' || needs.js-changeset-check.result == 'skipped') &&
+      needs.js-lint.result == 'success'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
         runtime: [node, bun, deno]
     steps:
       - uses: actions/checkout@v7
@@ -199,6 +209,9 @@ jobs:
 
   js-release:
     name: JS Release
+    concurrency:
+      group: main-writer-${{ github.repository }}-main
+      cancel-in-progress: false
     needs: [js-lint, js-test]
     if: |
       !cancelled() &&
@@ -206,7 +219,7 @@ jobs:
       github.event_name == 'push' &&
       needs.js-lint.result == 'success' &&
       needs.js-test.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write
@@ -265,8 +278,11 @@ jobs:
 
   instant-release:
     name: JS Instant Release
+    concurrency:
+      group: main-writer-${{ github.repository }}-main
+      cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_mode == 'instant'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write
@@ -310,8 +326,11 @@ jobs:
 
   changeset-pr:
     name: Create JS Changeset PR
+    concurrency:
+      group: main-writer-${{ github.repository }}-main
+      cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_mode == 'changeset-pr'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write

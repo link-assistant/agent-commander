@@ -365,6 +365,7 @@ fn new_fields_serialize_in_camel_case() {
         "observedModel",
         "apiError",
         "apiErrorStatus",
+        "apiRetryStatus",
         "terminalReason",
         "requestId",
         "runningBackgroundTasks",

@@ -1,10 +1,11 @@
 name: Rust CI/CD
 
 on:
+  # Pull request branches are checked by the pull_request event only, so a
+  # commit to a pull request is not checked twice.
   push:
     branches:
       - main
-      - issue-*
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
@@ -30,9 +31,11 @@ on:
         required: false
         type: string
 
+# Only superseded pull request commits are cancelled: a pull request run never
+# publishes, while every main revision and manual run keeps its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-${{ github.event.action || 'run' }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && 'latest') || (github.event_name == 'push' && github.sha) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -40,7 +43,7 @@ env:
 jobs:
   detect-changes:
     name: Detect Changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.event_name != 'workflow_dispatch'
     outputs:
       rs-changed: ${{ steps.changes.outputs.rs-changed }}
@@ -68,7 +71,7 @@ jobs:
 
   rust-changelog-check:
     name: Rust Changelog Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: github.event_name == 'pull_request' && needs.detect-changes.outputs.any-rust-code-changed == 'true'
     steps:
@@ -81,7 +84,7 @@ jobs:
         run: |
           FRAGMENTS=$(find changelog.d -name "*.md" ! -name "README.md" 2>/dev/null | wc -l)
           CHANGED_FILES=$(git diff --name-only origin/${{ github.base_ref }}...HEAD)
-          SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -E "^rust/(src/|tests/|Cargo\.toml)" | wc -l)
+          SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -cE "^rust/(src/|tests/|Cargo\.toml)" || true)
 
           if [ "$SOURCE_CHANGED" -gt 0 ] && [ "$FRAGMENTS" -eq 0 ]; then
             echo "::warning::No changelog fragment found. Please add a changelog entry in rust/changelog.d/"
@@ -90,15 +93,13 @@ jobs:
 
   rust-lint:
     name: Rust Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() && !cancelled() && (
+      !cancelled() && (
         github.event_name == 'push' ||
         github.event_name == 'workflow_dispatch' ||
-        needs.detect-changes.outputs.rs-changed == 'true' ||
-        needs.detect-changes.outputs.toml-changed == 'true' ||
-        needs.detect-changes.outputs.docs-changed == 'true' ||
+        needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
         needs.detect-changes.outputs.workflow-changed == 'true'
       )
     steps:
@@ -137,12 +138,18 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [detect-changes, rust-changelog-check]
     if: |
-      always() && !cancelled() &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.rust-changelog-check.result == 'success' || needs.rust-changelog-check.result == 'skipped')
+      !cancelled() &&
+      (
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
+        needs.detect-changes.outputs.workflow-changed == 'true'
+      ) &&
+      (needs.rust-changelog-check.result == 'success' || needs.rust-changelog-check.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
 
@@ -170,9 +177,9 @@ jobs:
 
   rust-build:
     name: Rust Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [rust-lint, rust-test]
-    if: always() && !cancelled() && needs.rust-lint.result == 'success' && needs.rust-test.result == 'success'
+    if: ${{ !cancelled() && needs.rust-lint.result == 'success' && needs.rust-test.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -200,13 +207,16 @@ jobs:
 
   rust-release:
     name: Rust Release
+    concurrency:
+      group: main-writer-${{ github.repository }}-main
+      cancel-in-progress: false
     needs: [rust-lint, rust-test, rust-build]
     if: |
-      always() && !cancelled() &&
+      !cancelled() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       needs.rust-build.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       id-token: write
       contents: write
@@ -321,13 +331,16 @@ jobs:
 
   manual-release:
     name: Rust Instant Release
+    concurrency:
+      group: main-writer-${{ github.repository }}-main
+      cancel-in-progress: false
     needs: [rust-lint, rust-test, rust-build]
     if: |
-      always() && !cancelled() &&
+      !cancelled() &&
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.release_mode == 'instant' &&
       needs.rust-build.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       id-token: write
       contents: write
@@ -417,8 +430,11 @@ jobs:
 
   changelog-pr:
     name: Create Rust Changelog PR
+    concurrency:
+      group: main-writer-${{ github.repository }}-main
+      cancel-in-progress: false
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_mode == 'changelog-pr'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write

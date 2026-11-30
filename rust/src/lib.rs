@@ -9,6 +9,7 @@
 //! - qwen: Qwen Code CLI
 //! - gemini: Gemini CLI
 
+pub mod api_status;
 pub mod background_tasks;
 pub mod claude_transcript;
 pub mod cli_parser;
@@ -67,6 +68,8 @@ pub use executor::{
     DEFAULT_KILL_AFTER, DEFAULT_PIPE_DRAIN,
 };
 
+pub use api_status::*;
+
 pub use background_tasks::{
     assess_background_tasks, extract_observed_models, is_real_model_id, print_wait_ceiling_seconds,
     track_background_tasks, BackgroundTask, BackgroundTaskAssessment, BackgroundTaskState,
@@ -74,8 +77,8 @@ pub use background_tasks::{
 };
 
 pub use result_close::{
-    has_final_result, wait_for_exit_after_result, ResultCloseOptions, StdoutMessageReader,
-    DEFAULT_RESULT_POLL,
+    has_final_result, wait_for_exit_after_result, watch_process_exit, ResultCloseOptions,
+    ResultCloseOutcome, StdoutMessageReader, DEFAULT_RESULT_POLL,
 };
 
 pub use codex_rollout::{
@@ -223,6 +226,8 @@ pub struct AgentOptions {
     /// (`claude`, `qwen`, `agent`; attached runs without isolation). The
     /// prompt becomes the first stream-json frame and JSON output is forced.
     pub live_input: bool,
+    /// Stop on a Claude 401/403 `api_retry` as `auth_refused` (#69); `None`: on with a gateway
+    pub fail_fast_on_auth_error: Option<bool>,
     /// Replace the command builder, output parser, session ID or usage
     /// extractor, or launch capabilities for this run
     pub tool_overrides: ToolOverrides,
@@ -764,22 +769,23 @@ impl Agent {
             handle.end_stdin();
 
             // Wait for the process to exit, closing it when it outlives its result
+            let gateway = self.options.launch.gateway.is_some();
             let close = ResultCloseOptions {
                 close_timeout: stop_options.close_timeout,
                 background_wait: stop_options.background_wait,
+                fail_fast_on_auth_error: self.options.fail_fast_on_auth_error.unwrap_or(gateway),
                 ..Default::default()
             };
-            let waited = wait_for_exit_after_result(handle, &self.options.tool, close).await;
-            let (exit_code, terminated_after_result) = match waited.map_err(|e| e.to_string()) {
-                Ok((exit_code, terminated)) => (
-                    exit_code,
-                    terminated || stop_options.terminated_after_result,
-                ),
+            let outcome = match watch_process_exit(handle, &self.options.tool, close).await {
+                Ok(outcome) => outcome,
                 Err(error) => {
                     self.cleanup_prompt_temp_dir().await;
-                    return Err(error);
+                    return Err(error.to_string());
                 }
             };
+            let exit_code = outcome.exit_code;
+            let terminated_after_result =
+                outcome.terminated_after_result || stop_options.terminated_after_result;
 
             let (stdout, stderr, _) = handle.get_output();
 
@@ -848,6 +854,7 @@ impl Agent {
                 signal: handle.signal().map(String::from),
                 terminated_after_result,
                 structured_output_requested: self.options.launch.json_schema.is_some(),
+                auth_refusal: outcome.auth_refusal,
             });
             // Codex and Claude can leave a usage limit only in their session
             // files (hive-mind#3570)
