@@ -287,15 +287,38 @@ function normalizeGatewayUrl(value, name) {
 }
 
 /**
+ * Validate `gateway.standaloneWebSearch` and apply its default.
+ * @param {boolean|null|undefined} value - Requested value
+ * @param {boolean} hasRouter - Whether the gateway is a link-assistant/router origin
+ * @returns {boolean} Whether the gateway serves Codex's standalone search route
+ */
+function normalizeStandaloneWebSearch(value, hasRouter) {
+  if (value === undefined || value === null) {
+    return hasRouter;
+  }
+  if (typeof value !== 'boolean') {
+    throw new TypeError(
+      'gateway.standaloneWebSearch (--gateway-standalone-web-search) must be a boolean'
+    );
+  }
+  return value;
+}
+
+/**
  * Validate a gateway option and resolve the base URL for a tool.
  *
  * `{ baseUrl, tokenEnv }` sends the tool to `baseUrl` as is; `{ router,
  * tokenEnv }` appends the tool's link-assistant/router service path to the
  * router origin. `tokenEnv` names the variable holding the token: its value
  * is read by the tool and never appears on the command line.
+ *
+ * `standaloneWebSearch` says the gateway serves Codex's standalone search
+ * route (`POST <base_url>/alpha/search`, issue #74). It defaults to `true`
+ * for `router` (link-assistant/router serves it) and to `false` for
+ * `baseUrl`.
  * @param {Object} gateway - Gateway option
  * @param {string} [tool] - Tool name, required to resolve `router`
- * @returns {{baseUrl: string|null, router: string|null, tokenEnv: string}} Normalized gateway; `baseUrl` is resolved when `tool` has a router path
+ * @returns {{baseUrl: string|null, router: string|null, tokenEnv: string, standaloneWebSearch: boolean}} Normalized gateway; `baseUrl` is resolved when `tool` has a router path
  */
 export function normalizeGateway(gateway, tool) {
   if (!gateway || typeof gateway !== 'object' || Array.isArray(gateway)) {
@@ -303,7 +326,7 @@ export function normalizeGateway(gateway, tool) {
       'gateway must be an object: { baseUrl, tokenEnv } or { router, tokenEnv }'
     );
   }
-  const { baseUrl, router, tokenEnv } = gateway;
+  const { baseUrl, router, tokenEnv, standaloneWebSearch } = gateway;
   const hasBaseUrl = baseUrl !== undefined && baseUrl !== null;
   const hasRouter = router !== undefined && router !== null;
   if (hasBaseUrl === hasRouter) {
@@ -325,7 +348,15 @@ export function normalizeGateway(gateway, tool) {
   if (hasRouter && tool && ROUTER_SERVICE_PATHS[tool]) {
     resolved = `${normalizedRouter}${ROUTER_SERVICE_PATHS[tool]}`;
   }
-  return { baseUrl: resolved, router: normalizedRouter, tokenEnv };
+  return {
+    baseUrl: resolved,
+    router: normalizedRouter,
+    tokenEnv,
+    standaloneWebSearch: normalizeStandaloneWebSearch(
+      standaloneWebSearch,
+      hasRouter
+    ),
+  };
 }
 
 /**
@@ -333,7 +364,7 @@ export function normalizeGateway(gateway, tool) {
  * router path.
  * @param {Object} gateway - Gateway option
  * @param {string} tool - Tool name
- * @returns {{baseUrl: string, tokenEnv: string}} Base URL and token variable
+ * @returns {{baseUrl: string, tokenEnv: string, standaloneWebSearch: boolean}} Base URL, token variable and standalone search support
  */
 export function resolveGateway(gateway, tool) {
   const normalized = normalizeGateway(gateway, tool);
@@ -342,7 +373,11 @@ export function resolveGateway(gateway, tool) {
       `Tool "${tool}" has no link-assistant/router service path; pass gateway.baseUrl (--gateway-base-url) instead.`
     );
   }
-  return { baseUrl: normalized.baseUrl, tokenEnv: normalized.tokenEnv };
+  return {
+    baseUrl: normalized.baseUrl,
+    tokenEnv: normalized.tokenEnv,
+    standaloneWebSearch: normalized.standaloneWebSearch,
+  };
 }
 
 /**
@@ -358,18 +393,35 @@ export function claudeGatewaySettings(tokenEnv) {
 /**
  * Codex `-c` overrides defining and selecting a custom provider whose
  * bearer token Codex reads from `env_key`.
- * @param {{baseUrl: string, tokenEnv: string}} gateway - Resolved gateway
+ *
+ * With `standaloneWebSearch`, the provider also declares
+ * `supports_standalone_web_search = true` (issue #74). Codex sends no hosted
+ * `web_search` tool to a Responses Lite model; it installs the standalone
+ * `web.run` tool (`POST <base_url>/alpha/search`) instead, but only for the
+ * built-in OpenAI provider or a provider with that flag (openai/codex
+ * rust-v0.172.0 `core/src/tools/spec_plan.rs` and
+ * `ext/web-search/src/extension.rs`). Without it a Lite model has no web
+ * search tool at all.
+ * @param {{baseUrl: string, tokenEnv: string, standaloneWebSearch?: boolean}} gateway - Resolved gateway
  * @returns {string[]} `-c` override values
  */
-export function codexGatewayOverrides({ baseUrl, tokenEnv }) {
+export function codexGatewayOverrides({
+  baseUrl,
+  tokenEnv,
+  standaloneWebSearch = false,
+}) {
   const prefix = `model_providers.${CODEX_GATEWAY_PROVIDER_ID}`;
-  return [
+  const overrides = [
     `model_provider=${toTomlValue(CODEX_GATEWAY_PROVIDER_ID)}`,
     `${prefix}.name=${toTomlValue('agent-commander gateway')}`,
     `${prefix}.base_url=${toTomlValue(baseUrl)}`,
     `${prefix}.env_key=${toTomlValue(tokenEnv)}`,
     `${prefix}.wire_api=${toTomlValue('responses')}`,
   ];
+  if (standaloneWebSearch) {
+    overrides.push(`${prefix}.supports_standalone_web_search=true`);
+  }
+  return overrides;
 }
 
 /**

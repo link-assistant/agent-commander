@@ -42,10 +42,12 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @param {string|string[]} [options.additionalDirectories] - Extra directories the agent may access
  * @param {string|string[]} [options.attachments] - Files attached to the prompt (codex images, opencode files)
  * @param {string|Object} [options.jsonSchema] - JSON Schema the final answer must match (claude, qwen `--json-schema`; codex `--output-schema`); read it from `metadata.structuredOutput`
- * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] - Route the tool
+ * @param {{baseUrl?: string, router?: string, tokenEnv: string, standaloneWebSearch?: boolean}} [options.gateway] - Route the tool
  *   through an API gateway (claude, codex): `baseUrl` as is, or the link-assistant/router
  *   origin `router` plus the tool's service path. `tokenEnv` names the variable holding the
- *   token; it is inherited even with `inheritEnv`/`env` and its value never reaches argv
+ *   token; it is inherited even with `inheritEnv`/`env` and its value never reaches argv.
+ *   `standaloneWebSearch` (default `true` with `router`, `false` with `baseUrl`) tells Codex
+ *   the gateway serves its standalone web search route, so Responses Lite models get `web.run`
  * @param {boolean} [options.failFastOnAuthError] - Stop the run as soon as the tool reports
  *   a retry of an API request refused with 401 or 403 (Claude `api_retry` events) and
  *   report `errorType: 'auth_refused'` with the status in `metadata.apiErrorStatus`
