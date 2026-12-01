@@ -23,6 +23,7 @@ import {
   resolveGateway,
   validateMaxOutputTokens,
 } from './launch-options.mjs';
+import { asIs, pushFlags, pushRepeatedFlag } from './cli-args.mjs';
 
 /**
  * Levels accepted by `claude --effort` (Claude Code 2.1.x).
@@ -136,36 +137,45 @@ export function modelArg({ model }) {
  * @returns {string[]} Array of CLI arguments
  */
 export function buildArgs(options) {
-  const {
-    prompt,
-    systemPrompt,
-    appendSystemPrompt,
-    systemPromptFile,
-    appendSystemPromptFile,
-    model,
-    fallbackModel,
-    print = false,
-    verbose = false,
-    json = false,
-    jsonInput = false,
-    replayUserMessages = false,
-    resume,
-    sessionId,
-    forkSession = false,
-    readOnly = false,
-    approveEach = false,
-    extraArgs = [],
-    skipDefaultSafetyFlags = false,
-    permissionMode,
-    reasoningEffort,
-    mcpConfig,
-    strictMcpConfig = false,
-    additionalDirectories,
-    jsonSchema,
-  } = options;
-
   const args = [];
 
+  pushPermissionArgs(args, options);
+  pushLaunchOptionArgs(args, options);
+  pushFlags(args, options, [
+    ['model', '--model', (model) => modelArg({ model })],
+    ['fallbackModel', '--fallback-model', (model) => modelArg({ model })],
+    ['prompt', '-p', asIs],
+  ]);
+  pushFileOrText(args, {
+    file: options.systemPromptFile,
+    fileFlag: '--system-prompt-file',
+    text: options.systemPrompt,
+    textFlag: '--system-prompt',
+  });
+  pushFileOrText(args, {
+    file: options.appendSystemPromptFile,
+    fileFlag: '--append-system-prompt-file',
+    text: options.appendSystemPrompt,
+    textFlag: '--append-system-prompt',
+  });
+  pushStreamArgs(args, options);
+
+  // Session management
+  pushFlags(args, options, [
+    ['sessionId', '--session-id', asIs],
+    ['resume', '--resume', asIs],
+    ['forkSession', '--fork-session'],
+  ]);
+
+  args.push(...normalizeExtraArgs(options.extraArgs));
+
+  return args;
+}
+
+function pushPermissionArgs(
+  args,
+  { approveEach, readOnly, permissionMode, skipDefaultSafetyFlags }
+) {
   if (approveEach) {
     // Per-command approval: ask before each tool use via the stream-json
     // can_use_tool control protocol. `default` keeps Claude's own prompting
@@ -179,12 +189,25 @@ export function buildArgs(options) {
     // Permission bypass - enabled by default for autonomous execution
     args.push('--dangerously-skip-permissions');
   }
+}
 
+function pushLaunchOptionArgs(
+  args,
+  {
+    additionalDirectories,
+    mcpConfig,
+    strictMcpConfig,
+    reasoningEffort,
+    jsonSchema,
+  }
+) {
   // Variadic flags (`--add-dir`, `--mcp-config`) come before the typed flags
   // so a following option always ends their value list.
-  for (const dir of normalizeAdditionalDirectories(additionalDirectories)) {
-    args.push('--add-dir', dir);
-  }
+  pushRepeatedFlag(
+    args,
+    '--add-dir',
+    normalizeAdditionalDirectories(additionalDirectories)
+  );
 
   if (mcpConfig !== undefined && mcpConfig !== null) {
     args.push('--mcp-config', mcpConfigArg(mcpConfig));
@@ -201,31 +224,21 @@ export function buildArgs(options) {
   if (jsonSchema !== undefined && jsonSchema !== null) {
     args.push('--json-schema', jsonSchemaArg(jsonSchema));
   }
+}
 
-  if (model) {
-    args.push('--model', modelArg({ model }));
+// A file flag wins over its inline text counterpart.
+function pushFileOrText(args, { file, fileFlag, text, textFlag }) {
+  if (file) {
+    args.push(fileFlag, file);
+  } else if (text) {
+    args.push(textFlag, text);
   }
+}
 
-  if (fallbackModel) {
-    args.push('--fallback-model', modelArg({ model: fallbackModel }));
-  }
-
-  if (prompt) {
-    args.push('-p', prompt);
-  }
-
-  if (systemPromptFile) {
-    args.push('--system-prompt-file', systemPromptFile);
-  } else if (systemPrompt) {
-    args.push('--system-prompt', systemPrompt);
-  }
-
-  if (appendSystemPromptFile) {
-    args.push('--append-system-prompt-file', appendSystemPromptFile);
-  } else if (appendSystemPrompt) {
-    args.push('--append-system-prompt', appendSystemPrompt);
-  }
-
+function pushStreamArgs(
+  args,
+  { prompt, print, verbose, json, jsonInput, replayUserMessages }
+) {
   if (verbose || json) {
     args.push('--verbose');
   }
@@ -248,23 +261,6 @@ export function buildArgs(options) {
   if (replayUserMessages) {
     args.push('--replay-user-messages');
   }
-
-  // Session management
-  if (sessionId) {
-    args.push('--session-id', sessionId);
-  }
-
-  if (resume) {
-    args.push('--resume', resume);
-  }
-
-  if (forkSession) {
-    args.push('--fork-session');
-  }
-
-  args.push(...normalizeExtraArgs(extraArgs));
-
-  return args;
 }
 
 /**

@@ -74,45 +74,30 @@ export function buildAgentCommand(options) {
     requested: toolOptions,
   });
 
-  if (toolConfig) {
-    if (readOnlyRequested && !toolConfig.supportsReadOnly) {
-      throw new Error(readOnlyUnsupportedError(tool));
-    }
-    if (approveEach && !toolConfig.supportsAsk) {
-      throw new Error(askUnsupportedError({ tool }));
-    }
-    if (toolConfig.buildCommand) {
-      // Use tool-specific command builder
-      baseCommand = toolConfig.buildCommand({
-        workingDirectory,
-        prompt,
-        promptFile,
-        systemPrompt,
-        model,
-        json,
-        resume,
-        readOnly: readOnlyRequested,
-        planOnly,
-        approveEach,
-        ...toolOptions,
-      });
-    } else {
-      // Fall back to generic command builder
-      baseCommand = buildToolCommand({
-        tool,
-        workingDirectory,
-        prompt,
-        systemPrompt,
-      });
-    }
+  assertPermissionModesSupported({
+    tool,
+    toolConfig,
+    readOnly: readOnlyRequested,
+    approveEach,
+  });
+
+  if (toolConfig?.buildCommand) {
+    // Use tool-specific command builder
+    baseCommand = toolConfig.buildCommand({
+      workingDirectory,
+      prompt,
+      promptFile,
+      systemPrompt,
+      model,
+      json,
+      resume,
+      readOnly: readOnlyRequested,
+      planOnly,
+      approveEach,
+      ...toolOptions,
+    });
   } else {
-    if (readOnlyRequested) {
-      throw new Error(readOnlyUnsupportedError(tool));
-    }
-    if (approveEach) {
-      throw new Error(askUnsupportedError({ tool }));
-    }
-    // Unknown tool, use generic command builder
+    // Unknown tool or no tool-specific builder: use generic command builder
     baseCommand = buildToolCommand({
       tool,
       workingDirectory,
@@ -122,17 +107,66 @@ export function buildAgentCommand(options) {
   }
 
   // Wrap in bash -c with working directory change
-  let fullCommand = `bash -c "cd ${escapeForBashC(escapeArg(workingDirectory))} && ${escapeForBashC(baseCommand)}"`;
+  const fullCommand = `bash -c "cd ${escapeForBashC(escapeArg(workingDirectory))} && ${escapeForBashC(baseCommand)}"`;
 
-  // Apply isolation wrapper
+  return applyIsolation(fullCommand, {
+    isolation,
+    screenName,
+    containerName,
+    workingDirectory,
+    detached,
+    toolOptions,
+  });
+}
+
+/**
+ * Reject read-only or ask mode for tools that cannot enforce it.
+ * @param {Object} options - Options
+ * @param {string} options.tool - Tool name
+ * @param {Object|null} options.toolConfig - Resolved tool configuration
+ * @param {boolean} options.readOnly - Read-only (or planning) requested
+ * @param {boolean} options.approveEach - Ask mode requested
+ */
+function assertPermissionModesSupported({
+  tool,
+  toolConfig,
+  readOnly,
+  approveEach,
+}) {
+  if (readOnly && !toolConfig?.supportsReadOnly) {
+    throw new Error(readOnlyUnsupportedError(tool));
+  }
+  if (approveEach && !toolConfig?.supportsAsk) {
+    throw new Error(askUnsupportedError({ tool }));
+  }
+}
+
+/**
+ * Wrap a command in the requested isolation (screen or docker).
+ * @param {string} fullCommand - Command to wrap
+ * @param {Object} options - Isolation options
+ * @returns {string} Wrapped command
+ */
+function applyIsolation(
+  fullCommand,
+  {
+    isolation,
+    screenName,
+    containerName,
+    workingDirectory,
+    detached,
+    toolOptions,
+  }
+) {
   if (isolation === 'screen') {
-    fullCommand = buildScreenCommand({
+    return buildScreenCommand({
       baseCommand: fullCommand,
       screenName,
       detached,
     });
-  } else if (isolation === 'docker') {
-    fullCommand = buildDockerCommand({
+  }
+  if (isolation === 'docker') {
+    return buildDockerCommand({
       baseCommand: fullCommand,
       envNames: dockerEnvNames(toolOptions),
       containerName,
@@ -140,7 +174,6 @@ export function buildAgentCommand(options) {
       detached,
     });
   }
-
   return fullCommand;
 }
 

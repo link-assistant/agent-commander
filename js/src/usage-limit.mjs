@@ -156,6 +156,11 @@ export function extractTimezone(text, resetTime = null) {
   if (iana && TIMEZONE_PATTERN.test(iana)) {
     return iana;
   }
+  return fallbackTimezone(text, resetTime);
+}
+
+// A zone abbreviation in parentheses, in the reset time, or after "timezone".
+function fallbackTimezone(text, resetTime) {
   return (
     text.match(/\(([^)]+)\)/)?.[1]?.match(TIMEZONE_PATTERN)?.[0] ||
     resetTime?.match(TIMEZONE_PATTERN)?.[0] ||
@@ -219,6 +224,38 @@ export function classifyRateLimitEvent(info) {
   return { reached: false, throttled: !hasReset && info.status === 'rejected' };
 }
 
+// The usage-limit verdict of a finished 429 debug block, or null.
+function debugBlockVerdict(block) {
+  const resetsAt = Number(block.headers?.['anthropic-ratelimit-unified-reset']);
+  if (
+    block.status === 429 &&
+    block.headers['anthropic-ratelimit-unified-status'] === 'rejected' &&
+    Number.isFinite(resetsAt) &&
+    resetsAt > 0
+  ) {
+    return {
+      ...epochVerdict(
+        resetsAt,
+        block.headers['anthropic-ratelimit-unified-representative-claim']
+      ),
+      throttled: false,
+    };
+  }
+  return null;
+}
+
+// Record the status and rate-limit headers of a debug response block.
+function readDebugBlockLine(block, line) {
+  const status = line.match(/^\s*status:\s*(\d{3}),?\s*$/);
+  if (status) {
+    block.status = Number(status[1]);
+  }
+  const header = line.match(HEADER_LINE);
+  if (header && /^(anthropic-ratelimit-|retry-after$)/i.test(header[1])) {
+    block.headers[header[1].toLowerCase()] = header[2].trim();
+  }
+}
+
 /**
  * Read `ANTHROPIC_LOG=debug` output lines: which lines are debug output, and
  * the 429 `anthropic-ratelimit-unified-*` verdict (hive-mind#3570)
@@ -235,33 +272,10 @@ export function classifyDebugLines(lines) {
     if (block) {
       debugLines.add(index);
       if (/^}\s*$/.test(line)) {
-        const resetsAt = Number(
-          block.headers?.['anthropic-ratelimit-unified-reset']
-        );
-        if (
-          block.status === 429 &&
-          block.headers['anthropic-ratelimit-unified-status'] === 'rejected' &&
-          Number.isFinite(resetsAt) &&
-          resetsAt > 0
-        ) {
-          verdict = {
-            ...epochVerdict(
-              resetsAt,
-              block.headers['anthropic-ratelimit-unified-representative-claim']
-            ),
-            throttled: false,
-          };
-        }
+        verdict = debugBlockVerdict(block) || verdict;
         block = null;
       } else if (!block.skip) {
-        const status = line.match(/^\s*status:\s*(\d{3}),?\s*$/);
-        if (status) {
-          block.status = Number(status[1]);
-        }
-        const header = line.match(HEADER_LINE);
-        if (header && /^(anthropic-ratelimit-|retry-after$)/i.test(header[1])) {
-          block.headers[header[1].toLowerCase()] = header[2].trim();
-        }
+        readDebugBlockLine(block, line);
       }
       return;
     }
@@ -408,7 +422,11 @@ export function detectUsageLimitSources({ plainOutput = '', messages = [] }) {
       window: null,
     };
   }
+  return reachedVerdict(text, structured);
+}
 
+// The verdict of a reached limit; a structured (epoch) source wins over text.
+function reachedVerdict(text, structured) {
   // An epoch is exact; "resets 11am" lacks the date of a weekly window.
   const resetTime = structured?.resetTime || extractResetTime(text);
   const rawReset = RAW_RESET_TIME_PATTERNS.map((pattern) =>

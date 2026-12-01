@@ -68,6 +68,11 @@ function stringifyValue(value, depth) {
       .join(': ');
   }
 
+  return stringifyObject(value, depth);
+}
+
+// Render a plain object through its first readable nested field.
+function stringifyObject(value, depth) {
   const name =
     typeof value.name === 'string' && value.name.trim()
       ? value.name.trim()

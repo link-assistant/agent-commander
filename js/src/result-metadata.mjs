@@ -85,39 +85,42 @@ function textFromValue(value) {
   return null;
 }
 
-function extractResultSummary({ messages, plainOutput }) {
-  const keys = [
-    'result',
-    'response',
-    'summary',
-    'result_summary',
-    'resultSummary',
-    'final_answer',
-    'finalAnswer',
-    'text',
-    'content',
-    'message',
-  ];
+const RESULT_SUMMARY_KEYS = [
+  'result',
+  'response',
+  'summary',
+  'result_summary',
+  'resultSummary',
+  'final_answer',
+  'finalAnswer',
+  'text',
+  'content',
+  'message',
+];
 
+function messageSummaryText(message) {
+  for (const key of RESULT_SUMMARY_KEYS) {
+    const text = textFromValue(message[key]);
+    if (text) {
+      return text;
+    }
+  }
+  return (
+    textFromValue(message.part?.text) ||
+    textFromValue(message.item?.content) ||
+    textFromValue(message.item?.text) ||
+    textFromValue(message.delta?.text)
+  );
+}
+
+function extractResultSummary({ messages, plainOutput }) {
   for (const message of [...messages].reverse()) {
     if (!message || typeof message !== 'object') {
       continue;
     }
-
-    for (const key of keys) {
-      const text = textFromValue(message[key]);
-      if (text) {
-        return text;
-      }
-    }
-
-    const nestedText =
-      textFromValue(message.part?.text) ||
-      textFromValue(message.item?.content) ||
-      textFromValue(message.item?.text) ||
-      textFromValue(message.delta?.text);
-    if (nestedText) {
-      return nestedText;
+    const text = messageSummaryText(message);
+    if (text) {
+      return text;
     }
   }
 
@@ -142,19 +145,32 @@ function firstNumber(messages, keys) {
   return null;
 }
 
+function directModelUsage(message) {
+  return (
+    message.resultModelUsage ||
+    message.result_model_usage ||
+    message.modelUsage ||
+    message.model_usage ||
+    message.usage_by_model ||
+    message.stats?.models
+  );
+}
+
+function addMessageUsage(usageByModel, message) {
+  const model = message.model || message.message?.model || message.part?.model;
+  const usage = message.usage || message.message?.usage || message.part?.tokens;
+  if (isRealModelId(model) && usage && typeof usage === 'object') {
+    usageByModel[model] = usageByModel[model] || [];
+    usageByModel[model].push(usage);
+  }
+}
+
 function extractResultModelUsage(messages) {
   for (const message of [...messages].reverse()) {
     if (!message || typeof message !== 'object') {
       continue;
     }
-
-    const direct =
-      message.resultModelUsage ||
-      message.result_model_usage ||
-      message.modelUsage ||
-      message.model_usage ||
-      message.usage_by_model ||
-      message.stats?.models;
+    const direct = directModelUsage(message);
     if (direct && typeof direct === 'object') {
       return direct;
     }
@@ -162,21 +178,60 @@ function extractResultModelUsage(messages) {
 
   const usageByModel = {};
   for (const message of messages) {
-    if (!message || typeof message !== 'object') {
-      continue;
-    }
-
-    const model =
-      message.model || message.message?.model || message.part?.model;
-    const usage =
-      message.usage || message.message?.usage || message.part?.tokens;
-    if (isRealModelId(model) && usage && typeof usage === 'object') {
-      usageByModel[model] = usageByModel[model] || [];
-      usageByModel[model].push(usage);
+    if (message && typeof message === 'object') {
+      addMessageUsage(usageByModel, message);
     }
   }
 
   return Object.keys(usageByModel).length > 0 ? usageByModel : null;
+}
+
+function directSubAgentCalls(message) {
+  return (
+    message.subAgentCalls ||
+    message.sub_agent_calls ||
+    message.subAgents ||
+    message.sub_agents
+  );
+}
+
+// Claude `Task`/`Agent` tool_use blocks that start a sub-agent.
+function taskToolCalls(message) {
+  const content = Array.isArray(message.message?.content)
+    ? message.message.content
+    : [];
+  return content
+    .filter(
+      (block) =>
+        block.type === 'tool_use' && ['Task', 'Agent'].includes(block.name)
+    )
+    .map((block) => ({
+      type: 'tool_use',
+      id: block.id || null,
+      name: block.name,
+      status: 'started',
+      summary: block.input?.description || null,
+    }));
+}
+
+// The first truthy value, or null.
+function firstTruthy(...values) {
+  return values.find(Boolean) || null;
+}
+
+// A sub-agent or collab item event, or null.
+function subAgentItemCall(message) {
+  const type = message.item?.type || message.item_type || message.type;
+  if (typeof type !== 'string' || !/(?:sub[_-]?agent|collab)/i.test(type)) {
+    return null;
+  }
+  return {
+    type,
+    id: firstTruthy(message.id, message.call_id, message.item?.id),
+    name: firstTruthy(message.name, message.tool, message.item?.name),
+    status: firstTruthy(message.item?.status, message.status, message.state),
+    summary: extractResultSummary({ messages: [message], plainOutput: '' }),
+  };
 }
 
 function extractSubAgentCalls(messages) {
@@ -187,39 +242,16 @@ function extractSubAgentCalls(messages) {
       continue;
     }
 
-    const direct =
-      message.subAgentCalls ||
-      message.sub_agent_calls ||
-      message.subAgents ||
-      message.sub_agents;
+    const direct = directSubAgentCalls(message);
     if (Array.isArray(direct)) {
       calls.push(...direct);
       continue;
     }
 
-    for (const block of Array.isArray(message.message?.content)
-      ? message.message.content
-      : []) {
-      if (block.type === 'tool_use' && ['Task', 'Agent'].includes(block.name)) {
-        calls.push({
-          type: 'tool_use',
-          id: block.id || null,
-          name: block.name,
-          status: 'started',
-          summary: block.input?.description || null,
-        });
-      }
-    }
-
-    const type = message.item?.type || message.item_type || message.type;
-    if (typeof type === 'string' && /(?:sub[_-]?agent|collab)/i.test(type)) {
-      calls.push({
-        type,
-        id: message.id || message.call_id || message.item?.id || null,
-        name: message.name || message.tool || message.item?.name || null,
-        status: message.item?.status || message.status || message.state || null,
-        summary: extractResultSummary({ messages: [message], plainOutput: '' }),
-      });
+    calls.push(...taskToolCalls(message));
+    const itemCall = subAgentItemCall(message);
+    if (itemCall) {
+      calls.push(itemCall);
     }
   }
 
@@ -240,6 +272,52 @@ function apiErrorCode(messages) {
   return message?.error || null;
 }
 
+const ERROR_MESSAGE_TYPES = new Set(['error', 'step_error', 'turn.failed']);
+
+function isErrorMessage(message, messageType) {
+  return Boolean(
+    message.is_error === true ||
+    message.error ||
+    ERROR_MESSAGE_TYPES.has(messageType) ||
+    message.status === 'error' ||
+    message.subtype?.startsWith('error')
+  );
+}
+
+function objectErrorOf(message) {
+  const error = message.error;
+  return error && typeof error === 'object' ? error : null;
+}
+
+function stringErrorOf(message) {
+  return typeof message.error === 'string' && message.error;
+}
+
+function messageErrorType(message, messageType, code) {
+  const objectError = objectErrorOf(message);
+  return (
+    (objectError &&
+      (objectError.type || objectError.code || objectError.name)) ||
+    stringErrorOf(message) ||
+    message.errorType ||
+    message.error_type ||
+    (messageType === 'result' && (message.api_error || code)) ||
+    messageType ||
+    'execution_error'
+  );
+}
+
+function messageErrorText(message) {
+  const objectError = objectErrorOf(message);
+  return (
+    (objectError && firstErrorText([objectError])) ||
+    textFromValue(message.message) ||
+    textFromValue(message.result) ||
+    stringErrorOf(message) ||
+    'Execution failed'
+  );
+}
+
 function extractErrorFromMessages(messages) {
   const code = apiErrorCode(messages);
   for (const message of [...messages].reverse()) {
@@ -252,34 +330,12 @@ function extractErrorFromMessages(messages) {
     }
 
     const messageType = message.type || message.subtype || message.item?.type;
-    if (
-      message.is_error === true ||
-      message.error ||
-      messageType === 'error' ||
-      messageType === 'step_error' ||
-      messageType === 'turn.failed' ||
-      message.status === 'error' ||
-      message.subtype?.startsWith('error')
-    ) {
-      const error = message.error;
-      const objectError = error && typeof error === 'object' ? error : null;
-      const errorType =
-        (objectError &&
-          (objectError.type || objectError.code || objectError.name)) ||
-        (typeof error === 'string' && error) ||
-        message.errorType ||
-        message.error_type ||
-        (messageType === 'result' && (message.api_error || code)) ||
-        messageType ||
-        'execution_error';
-      const errorMessage =
-        (objectError && firstErrorText([objectError])) ||
-        textFromValue(message.message) ||
-        textFromValue(message.result) ||
-        (typeof error === 'string' && error) ||
-        'Execution failed';
-
-      return { hasError: true, errorType, message: errorMessage };
+    if (isErrorMessage(message, messageType)) {
+      return {
+        hasError: true,
+        errorType: messageErrorType(message, messageType, code),
+        message: messageErrorText(message),
+      };
     }
   }
 
@@ -460,6 +516,42 @@ function publicPricingEstimate({ tool, usage }) {
   return tool === 'agent' || tool === 'opencode' ? cost : null;
 }
 
+function pricingInfoFor(tool, estimate) {
+  return estimate === null
+    ? null
+    : {
+        totalCostUSD: estimate,
+        source: `${tool}-stream-usage`,
+      };
+}
+
+// Explain a run that exited cleanly but did not finish, and classify the
+// error once every source has been considered.
+function refineRunError(
+  error,
+  { streamIncomplete, background, authRefusal, throttled }
+) {
+  if (!error.hasError && streamIncomplete) {
+    Object.assign(error, {
+      hasError: true,
+      errorType: 'incomplete_stream',
+      message: 'Process exited before the native completion event',
+    });
+  }
+  if (!error.hasError && background.incomplete) {
+    Object.assign(error, {
+      hasError: true,
+      errorType: 'background_tasks_stopped',
+      message: background.cause,
+    });
+  }
+  applyAuthRefusal(error, authRefusal);
+  // A server-side throttle is transient: callers retry instead of waiting for a reset.
+  if (error.hasError && throttled) {
+    error.errorType = 'rate_limited';
+  }
+}
+
 /**
  * Build stable, caller-facing metadata from tool-specific agent output.
  * @param {Object} options - Metadata inputs
@@ -512,30 +604,17 @@ export function buildNormalizedResultMetadata(options) {
     messages: outcomeMessages(tool, messages),
     toolConfig,
   });
-  if (!error.hasError && completionState(tool, messages) === 'incomplete') {
-    Object.assign(error, {
-      hasError: true,
-      errorType: 'incomplete_stream',
-      message: 'Process exited before the native completion event',
-    });
-  }
   const background = assessBackgroundTasks({
     messages: allMessages,
     output: plainOutput,
     terminatedAfterResult,
   });
-  if (!error.hasError && background.incomplete) {
-    Object.assign(error, {
-      hasError: true,
-      errorType: 'background_tasks_stopped',
-      message: background.cause,
-    });
-  }
-  applyAuthRefusal(error, authRefusal);
-  // A server-side throttle is transient: callers retry instead of waiting for a reset.
-  if (error.hasError && usageLimit.throttled) {
-    error.errorType = 'rate_limited';
-  }
+  refineRunError(error, {
+    streamIncomplete: completionState(tool, messages) === 'incomplete',
+    background,
+    authRefusal,
+    throttled: usageLimit.throttled,
+  });
   const anthropicTotalCostUSD = firstNumber(messages, [
     'total_cost_usd',
     'totalCostUsd',
@@ -565,13 +644,7 @@ export function buildNormalizedResultMetadata(options) {
     contextUsage: extractContextUsage(allMessages),
     anthropicTotalCostUSD,
     publicPricingEstimate: estimate,
-    pricingInfo:
-      estimate === null
-        ? null
-        : {
-            totalCostUSD: estimate,
-            source: `${tool}-stream-usage`,
-          },
+    pricingInfo: pricingInfoFor(tool, estimate),
     resultSummary: extractResultSummary({ messages, plainOutput }),
     structuredOutput: extractStructuredOutput({
       tool,

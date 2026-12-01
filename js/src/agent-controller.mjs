@@ -1,0 +1,1016 @@
+/**
+ * The run state and operations behind the controller returned by `agent()`.
+ */
+
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  buildAgentCommand,
+  buildScreenStopCommand,
+  buildDockerStopCommand,
+} from './command-builder.mjs';
+import {
+  executeCommand,
+  executeDetached,
+  setupSignalHandler,
+  startCommand,
+} from './executor.mjs';
+import { isToolSupported, resolveToolConfig, tools } from './tools/index.mjs';
+import { buildChildEnvironment } from './tools/shell.mjs';
+import {
+  assertLaunchOptionsSupported,
+  definedLaunchOptions,
+  jsonSchemaArg,
+  normalizeGateway,
+} from './tools/launch-options.mjs';
+import { createOutputStream } from './streaming/index.mjs';
+import { stringifyNdjsonLine } from './streaming/ndjson.mjs';
+import { parseJsonRecords } from './streaming/json-records.mjs';
+import { buildNormalizedResultMetadata } from './result-metadata.mjs';
+import {
+  applyCodexRolloutUsageLimit,
+  applyCodexRolloutContextUsage,
+  applyCodexRolloutUsageWindows,
+} from './codex-rollout.mjs';
+import { applyClaudeTranscriptUsageLimit } from './claude-transcript.mjs';
+import { requireCompletedResult } from './completion.mjs';
+import { authRefusalStatus } from './api-status.mjs';
+import {
+  createStdoutMessageReader,
+  hasFinalResult,
+  waitForExitAfterResult,
+} from './result-close.mjs';
+import { PermissionRelay, askUnsupportedError } from './permissions/index.mjs';
+import {
+  buildInterruptFrame,
+  buildUserInputFrame,
+  liveInputUnsupportedError,
+  supportsLiveInput,
+} from './live-input.mjs';
+
+const PROMPT_FILE_TOOLS = new Set([
+  'claude',
+  'codex',
+  'opencode',
+  'agent',
+  'qwen',
+  'gemini',
+]);
+
+/** Tools whose structured-output schema `agent()` passes through a file. */
+const SCHEMA_FILE_TOOLS = new Set(['claude', 'codex', 'qwen']);
+
+/**
+ * Copy `values`, filling in a default for every key that is `undefined`
+ * (the semantics of destructuring defaults).
+ * @param {Object} values - Values
+ * @param {Object} defaults - Default values
+ * @returns {Object} Values with defaults applied
+ */
+function withDefaults(values, defaults) {
+  const result = { ...values };
+  for (const [key, value] of Object.entries(defaults)) {
+    if (result[key] === undefined) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+/**
+ * Determine whether the tool can read prompt input from stdin.
+ * @param {string} toolName - Tool name
+ * @returns {boolean} True when prompt files can be piped into the tool
+ */
+function supportsPromptFileInput(toolName) {
+  return PROMPT_FILE_TOOLS.has(toolName);
+}
+
+/**
+ * Build the prompt content to write to a temporary stdin file.
+ * @param {Object} options - Options
+ * @param {string} options.toolName - Tool name
+ * @param {string} [options.prompt] - User prompt
+ * @param {string} [options.systemPrompt] - System prompt
+ * @returns {string} Prompt file content
+ */
+function buildPromptFileContent(options) {
+  const { toolName, prompt, systemPrompt } = options;
+
+  if (toolName === 'claude') {
+    return prompt || '';
+  }
+
+  return systemPrompt ? `${systemPrompt}\n\n${prompt || ''}` : prompt || '';
+}
+
+/**
+ * Return true when a temporary prompt file should replace inline shell input.
+ * @param {Object} options - Options
+ * @param {string} options.toolName - Tool name
+ * @param {string} [options.prompt] - User prompt
+ * @param {string} [options.systemPrompt] - System prompt
+ * @param {string} [options.promptFile] - Existing prompt file
+ * @param {boolean} [options.dryRun] - Dry-run mode
+ * @returns {boolean} True when a temporary prompt file should be created
+ */
+function shouldCreatePromptFile(options) {
+  const { toolName, prompt, systemPrompt, promptFile, dryRun } = options;
+
+  if (dryRun || promptFile || !supportsPromptFileInput(toolName)) {
+    return false;
+  }
+
+  if (toolName === 'claude') {
+    return Boolean(prompt);
+  }
+
+  return Boolean(prompt || systemPrompt);
+}
+
+/**
+ * Parse JSON messages from output if the tool supports it
+ * @param {Object} options - Options
+ * @param {string} options.output - Raw output to parse
+ * @param {Object} [options.toolConfig] - Tool configuration with an optional parser
+ * @returns {Array|null} Array of parsed JSON messages or null if parsing fails
+ */
+function parseJsonMessages(options) {
+  const { output, toolConfig } = options;
+
+  // If we have a tool-specific parser, use it
+  if (toolConfig?.parseOutput) {
+    return toolConfig.parseOutput({ output });
+  }
+
+  // Default parsing logic: NDJSON, pretty-printed, or concatenated records
+  const messages = parseJsonRecords(output).flatMap((value) =>
+    Array.isArray(value) ? value : [value]
+  );
+  return messages.length > 0 ? messages : null;
+}
+
+/**
+ * Throw when required `agent()` options are missing.
+ * @param {Object} options - Agent options
+ */
+function validateAgentOptions(options) {
+  const { tool, workingDirectory, isolation = 'none' } = options;
+  if (!tool) {
+    throw new Error('tool is required');
+  }
+  if (!workingDirectory) {
+    throw new Error('workingDirectory is required');
+  }
+  if (isolation === 'screen' && !options.screenName) {
+    throw new Error('screenName is required for screen isolation');
+  }
+  if (isolation === 'docker' && !options.containerName) {
+    throw new Error('containerName is required for docker isolation');
+  }
+}
+
+/**
+ * The variable holding the gateway token, or null without a gateway.
+ * @param {*} gateway - Gateway option
+ * @param {string} tool - Tool name
+ * @returns {string|null} Token variable name
+ */
+function gatewayTokenEnvFor(gateway, tool) {
+  return gateway !== undefined && gateway !== null && gateway !== false
+    ? normalizeGateway(gateway, tool).tokenEnv
+    : null;
+}
+
+/**
+ * The command that stops a screen session or docker container.
+ * @param {Object} options - Agent options
+ * @returns {string} Stop command
+ */
+function buildIsolationStopCommand({ isolation, screenName, containerName }) {
+  if (isolation === 'screen') {
+    if (!screenName) {
+      throw new Error('screenName is required to stop screen session');
+    }
+    return buildScreenStopCommand(screenName);
+  }
+  if (!containerName) {
+    throw new Error('containerName is required to stop docker container');
+  }
+  return buildDockerStopCommand(containerName);
+}
+
+/**
+ * The result of an isolation stop command (it produces no parsed output).
+ * @param {Object} options - Options
+ * @returns {Object} Result with exitCode, output, and metadata
+ */
+function stopCommandResult({ tool, toolConfig, exitCode, stdout }) {
+  const metadata = buildNormalizedResultMetadata({
+    tool,
+    exitCode,
+    plainOutput: stdout,
+    parsedOutput: null,
+    sessionId: null,
+    usage: null,
+    toolConfig,
+  });
+  return {
+    exitCode,
+    output: {
+      plain: stdout,
+      parsed: null, // Stop commands don't produce parsed output
+    },
+    metadata,
+  };
+}
+
+/**
+ * Log the dry-run command.
+ * @param {string} command - Command that would be executed
+ */
+function logDryRun(command) {
+  console.log('Dry run - command that would be executed:');
+  console.log(command);
+}
+
+/**
+ * Run state and operations of one `agent()` controller.
+ */
+export class AgentController {
+  /**
+   * @param {Object} options - Agent configuration (see `agent()`)
+   */
+  constructor(options) {
+    validateAgentOptions(options);
+    const config = withDefaults(options, {
+      isolation: 'none',
+      json: false,
+      readOnly: false,
+      planOnly: false,
+      approveEach: false,
+      strictMcpConfig: false,
+      liveInput: false,
+      handleSignals: true,
+      toolOptions: {},
+    });
+    this.config = config;
+    const { tool, toolOptions } = config;
+
+    // Get tool configuration if available
+    this.toolConfig =
+      resolveToolConfig({
+        toolName: tool,
+        toolOverrides: config.toolOverrides,
+      }) ?? null;
+
+    // Live per-command approval relay is active only when ask mode is
+    // requested, a decision callback is supplied, and the tool exposes a
+    // relayable protocol.
+    this.relayActive = Boolean(
+      config.approveEach &&
+      typeof config.onPermissionRequest === 'function' &&
+      this.toolConfig &&
+      this.toolConfig.supportsAsk
+    );
+
+    // Both the relay and live input write NDJSON frames to the child's stdin.
+    this.streamingInput = this.relayActive || config.liveInput;
+
+    this.processHandle = null;
+    this.inputOpen = false;
+    this.messagesAtLastInput = 0;
+    this.removeSignalHandler = null;
+    this.command = null;
+    this.outputStream = null;
+    this.permissionRelay = null;
+    this.sessionId = null;
+    this.promptTempDir = null;
+    this.readStdoutMessages = null;
+    // Child environment: `extraEnv`, `env` and `inheritEnv` configure the
+    // spawn, not the tool's command line.
+    // The gateway token variable is always inherited (issue #65), so a host
+    // that narrows `inheritEnv` does not have to list it again.
+    this.gateway = toolOptions.gateway ?? config.gateway;
+    this.gatewayTokenEnv = gatewayTokenEnvFor(this.gateway, tool);
+    // A gateway token is fixed for the run, so a 401/403 cannot recover
+    // (issue #69).
+    this.failFastOnAuthError =
+      typeof config.failFastOnAuthError === 'boolean'
+        ? config.failFastOnAuthError
+        : this.gatewayTokenEnv !== null;
+    // The `api_retry` event on which the run was stopped
+    this.authRefusal = null;
+    this.structuredOutputRequested =
+      (config.jsonSchema ?? toolOptions.jsonSchema ?? null) !== null;
+    this.childEnvOptions = {
+      extraEnv: toolOptions.extraEnv,
+      env: toolOptions.env,
+      inheritEnv: toolOptions.inheritEnv,
+      passEnv: this.gatewayTokenEnv ? [this.gatewayTokenEnv] : [],
+    };
+    // Validate early: a bad env option fails before anything is spawned.
+    buildChildEnvironment(this.childEnvOptions);
+  }
+
+  async ensurePromptTempDir() {
+    if (!this.promptTempDir) {
+      this.promptTempDir = await mkdtemp(join(tmpdir(), 'agent-commander-'));
+    }
+    return this.promptTempDir;
+  }
+
+  async writePrivateFile(name, content) {
+    const file = join(await this.ensurePromptTempDir(), name);
+    await writeFile(file, content, { mode: 0o600 });
+    return file;
+  }
+
+  /**
+   * Move a Claude system prompt option into a private file option.
+   * @param {Object} commandOptions - Options for `buildAgentCommand`
+   * @param {string} key - Inline option name
+   * @param {string} fileName - Name of the private file
+   */
+  async moveSystemPromptToFile(commandOptions, key, fileName) {
+    const fileKey = `${key}File`;
+    if (commandOptions[key] && !commandOptions[fileKey]) {
+      commandOptions[fileKey] = await this.writePrivateFile(
+        fileName,
+        commandOptions[key]
+      );
+      delete commandOptions[key];
+    }
+  }
+
+  /**
+   * Move private or large values off the `bash -c` command line into 0600
+   * files in the run's temporary directory (issue #60): the Claude system
+   * prompts become `--system-prompt-file` / `--append-system-prompt-file`,
+   * and the structured-output schema is read from a file. Custom
+   * `toolOverrides.buildCommand` builders keep the inline values.
+   * @param {Object} commandOptions - Options for `buildAgentCommand`
+   */
+  async moveInlineValuesToFiles(commandOptions) {
+    const { tool, toolOverrides } = this.config;
+    if (toolOverrides?.buildCommand) {
+      return;
+    }
+    if (tool === 'claude') {
+      await this.moveSystemPromptToFile(
+        commandOptions,
+        'systemPrompt',
+        'system-prompt.txt'
+      );
+      await this.moveSystemPromptToFile(
+        commandOptions,
+        'appendSystemPrompt',
+        'append-system-prompt.txt'
+      );
+    }
+    if (
+      SCHEMA_FILE_TOOLS.has(tool) &&
+      commandOptions.jsonSchema !== undefined &&
+      commandOptions.jsonSchema !== null
+    ) {
+      commandOptions.jsonSchemaFile = await this.writePrivateFile(
+        'schema.json',
+        jsonSchemaArg(commandOptions.jsonSchema)
+      );
+      delete commandOptions.jsonSchema;
+    }
+  }
+
+  async cleanupPromptTempDir() {
+    if (!this.promptTempDir) {
+      return;
+    }
+
+    const dir = this.promptTempDir;
+    this.promptTempDir = null;
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  /**
+   * The prompt file to pipe to the tool: the caller's, a new private file,
+   * or none.
+   * @param {boolean} dryRun - Dry-run mode
+   * @returns {string|undefined|Promise<string>} Prompt file path
+   */
+  preparePromptFile(dryRun) {
+    const { tool, prompt, systemPrompt, promptFile } = this.config;
+    if (
+      !shouldCreatePromptFile({
+        toolName: tool,
+        prompt,
+        systemPrompt,
+        promptFile,
+        dryRun,
+      })
+    ) {
+      return promptFile;
+    }
+
+    return this.writePrivateFile(
+      'prompt.txt',
+      buildPromptFileContent({ toolName: tool, prompt, systemPrompt })
+    );
+  }
+
+  /**
+   * First-class launch options merged with the tool-specific `toolOptions`.
+   * @returns {Object} Launch options
+   */
+  launchOptions() {
+    const { config } = this;
+    return {
+      ...definedLaunchOptions({
+        reasoningEffort: config.reasoningEffort,
+        mcpConfig: config.mcpConfig,
+        strictMcpConfig: config.strictMcpConfig,
+        additionalDirectories: config.additionalDirectories,
+        attachments: config.attachments,
+        jsonSchema: config.jsonSchema,
+        gateway: this.gateway,
+      }),
+      maxOutputTokens: config.maxOutputTokens,
+      temperature: config.temperature,
+      ...config.toolOptions,
+    };
+  }
+
+  /**
+   * Fail before any side effect when the run cannot be started as requested.
+   * @param {Object} launchOptions - Launch options
+   * @param {Object} run - Start options with defaults applied
+   */
+  assertStartSupported(launchOptions, { dryRun, detached }) {
+    const { tool, approveEach, liveInput, isolation } = this.config;
+    const { toolConfig, gatewayTokenEnv } = this;
+    assertLaunchOptionsSupported({
+      tool,
+      toolConfig,
+      tools,
+      requested: {
+        maxOutputTokens: launchOptions.maxOutputTokens,
+        temperature: launchOptions.temperature,
+        gateway: launchOptions.gateway,
+      },
+    });
+    // The token is read by the tool from its environment; fail before any
+    // side effect when the host did not provide it.
+    if (
+      gatewayTokenEnv &&
+      !dryRun &&
+      !buildChildEnvironment(this.childEnvOptions)[gatewayTokenEnv]
+    ) {
+      throw new Error(
+        `gateway.tokenEnv: environment variable ${gatewayTokenEnv} is not set or empty`
+      );
+    }
+
+    // Fail clearly (before any filesystem side effects such as writing the
+    // temporary prompt file) when ask mode is requested for a tool that has
+    // no drivable per-command approval protocol — same pattern as
+    // `--read-only`.
+    if (approveEach && !(toolConfig && toolConfig.supportsAsk)) {
+      throw new Error(askUnsupportedError({ tool }));
+    }
+    if (liveInput && !supportsLiveInput(toolConfig)) {
+      throw new Error(liveInputUnsupportedError({ tool }));
+    }
+    if (liveInput && !dryRun && (detached || isolation !== 'none')) {
+      throw new Error(
+        'liveInput needs an attached run without isolation (stdin is piped to the tool).'
+      );
+    }
+  }
+
+  /**
+   * Create the output stream for JSON parsing in JSON mode, when callbacks
+   * are provided, or when a live permission relay is active (the relay
+   * inspects every parsed message looking for native permission requests).
+   * @param {Function} [onMessage] - Callback for JSON messages
+   */
+  createOutputStream(onMessage) {
+    if (!(this.config.json || onMessage || this.streamingInput)) {
+      return;
+    }
+    this.outputStream = createOutputStream({
+      onMessage: (data) => {
+        if (onMessage) {
+          onMessage(data.message);
+        }
+        this.watchAuthRefusal(data.message);
+        if (this.permissionRelay) {
+          // Relay native permission requests to the consumer and forward the
+          // decision to the tool's stdin. Errors must not break the stream.
+          Promise.resolve(
+            this.permissionRelay.handleMessage({ message: data.message })
+          ).catch(() => {});
+        }
+      },
+    });
+  }
+
+  /**
+   * Options for `buildAgentCommand`, with the prompt file prepared.
+   * @param {Object} launchOptions - Launch options
+   * @param {Object} run - Start options with defaults applied
+   * @returns {Promise<Object>} Command options
+   */
+  async buildCommandOptions(launchOptions, { dryRun, detached }) {
+    const { config, toolConfig } = this;
+    const { tool, prompt, systemPrompt } = config;
+    // In relay mode the prompt is delivered as the initial NDJSON user frame
+    // over stdin, so no temporary prompt file is created or piped.
+    const preparedPromptFile = this.streamingInput
+      ? undefined
+      : await this.preparePromptFile(dryRun);
+    const promptHandledByTempFile = preparedPromptFile && !config.promptFile;
+
+    // Build the command with tool-specific options
+    const commandOptions = {
+      tool,
+      workingDirectory: config.workingDirectory,
+      prompt: promptHandledByTempFile ? undefined : prompt,
+      promptFile: preparedPromptFile,
+      systemPrompt:
+        promptHandledByTempFile && tool !== 'claude' ? undefined : systemPrompt,
+      isolation: config.isolation,
+      screenName: config.screenName,
+      containerName: config.containerName,
+      detached,
+      readOnly: config.readOnly,
+      planOnly: config.planOnly,
+      approveEach: config.approveEach,
+      toolOverrides: config.toolOverrides,
+    };
+
+    // Add tool-specific options if tool is known
+    if (toolConfig) {
+      commandOptions.model = config.model;
+      commandOptions.json = config.json;
+      commandOptions.resume = config.resume;
+      Object.assign(commandOptions, launchOptions);
+    }
+
+    // When relaying per-command approvals or accepting live input, force a
+    // streaming JSON channel in both directions: the tool emits events (and
+    // permission requests) on stdout and reads the prompt, follow-up
+    // messages and decisions as NDJSON frames on stdin.
+    if (this.streamingInput) {
+      commandOptions.json = true;
+      commandOptions.jsonInput = true;
+      commandOptions.streamInput = true;
+    }
+    return commandOptions;
+  }
+
+  /**
+   * Start the agent (non-blocking); see `agent().start`.
+   * @param {Object} [startOptions] - Start options
+   * @returns {Promise<void>} Resolves when process is started (not when it exits)
+   */
+  async start(startOptions = {}) {
+    const run = withDefaults(startOptions, {
+      dryRun: false,
+      detached: false,
+      attached: true,
+      signalHandlers: this.config.handleSignals,
+    });
+
+    const launchOptions = this.launchOptions();
+    this.assertStartSupported(launchOptions, run);
+    this.createOutputStream(run.onMessage);
+
+    try {
+      const commandOptions = await this.buildCommandOptions(launchOptions, run);
+      if (!run.dryRun) {
+        await this.moveInlineValuesToFiles(commandOptions);
+      }
+
+      this.command = buildAgentCommand(commandOptions);
+      // Variable values reach the child through the spawn environment, never
+      // through the command line (issue #60).
+      const env = buildChildEnvironment(this.childEnvOptions);
+
+      if (run.dryRun) {
+        logDryRun(this.command);
+        return;
+      }
+
+      this.installSignalHandler(run);
+      if (run.detached) {
+        await this.startDetached(env);
+      } else {
+        await this.startAttached(env, run);
+      }
+    } catch (error) {
+      await this.cleanupPromptTempDir();
+      throw error;
+    }
+  }
+
+  /**
+   * Setup signal handler for graceful shutdown
+   * @param {Object} run - Start options with defaults applied
+   */
+  installSignalHandler({ signalHandlers, detached }) {
+    if (signalHandlers && !detached && this.config.isolation === 'none') {
+      this.removeSignalHandler = setupSignalHandler(async () => {
+        this.processHandle?.terminate();
+        if (this.processHandle?.waitForExit) {
+          await this.processHandle.waitForExit();
+        }
+        await this.cleanupPromptTempDir();
+      });
+    }
+  }
+
+  /**
+   * Start in detached mode.
+   * @param {Object} env - Child environment
+   */
+  async startDetached(env) {
+    const { isolation, screenName, containerName } = this.config;
+    this.processHandle = await executeDetached(this.command, { env });
+    console.log(`Agent started in detached mode`);
+    if (isolation === 'screen') {
+      console.log(`Screen session: ${screenName}`);
+    } else if (isolation === 'docker') {
+      console.log(`Container: ${containerName}`);
+    }
+  }
+
+  /**
+   * Output handlers of an attached run.
+   * @param {Function} [onOutput] - Callback for raw output chunks
+   * @returns {Object} `onStdout` / `onStderr` options
+   */
+  outputHandlers(onOutput) {
+    const { outputStream } = this;
+    if (onOutput) {
+      return {
+        onStdout: (chunk) => {
+          onOutput({ type: 'stdout', data: chunk });
+          if (outputStream) {
+            outputStream.process({ chunk });
+          }
+        },
+        onStderr: (chunk) => {
+          onOutput({ type: 'stderr', data: chunk });
+        },
+      };
+    }
+    if (outputStream) {
+      return {
+        onStdout: (chunk) => {
+          outputStream.process({ chunk });
+        },
+      };
+    }
+    return {};
+  }
+
+  /**
+   * Start an attached run without waiting for it to exit.
+   * @param {Object} env - Child environment
+   * @param {Object} run - Start options with defaults applied
+   */
+  async startAttached(env, { attached, onOutput }) {
+    const { tool, prompt, systemPrompt } = this.config;
+    this.processHandle = await startCommand(this.command, {
+      attached,
+      pipeStdin: this.streamingInput,
+      env,
+      ...this.outputHandlers(onOutput),
+    });
+    // A refusal parsed before the handle was assigned stops it now.
+    this.authRefusal && this.processHandle.terminate?.();
+
+    // Establish the live permission relay: it writes normalized decisions
+    // to the child's stdin as NDJSON frames.
+    if (this.relayActive) {
+      this.permissionRelay = new PermissionRelay({
+        tool,
+        onRequest: this.config.onPermissionRequest,
+        write: (line) => this.processHandle.writeStdin(line),
+      });
+    }
+
+    // Kick off the turn by sending the user prompt as the first frame.
+    if (this.streamingInput) {
+      this.inputOpen = true;
+      this.writeInputFrame(
+        buildUserInputFrame({ tool, content: prompt, systemPrompt })
+      );
+    }
+  }
+
+  /**
+   * Stop a run whose credential the endpoint refuses (issue #69): the tool
+   * would retry the same 401/403 until the caller's own timeout.
+   * @param {Object} event - The `api_retry` event carrying the status
+   */
+  watchAuthRefusal(event) {
+    if (
+      this.failFastOnAuthError &&
+      !this.authRefusal &&
+      authRefusalStatus(event)
+    ) {
+      this.authRefusal = event;
+      this.endInput();
+      this.processHandle?.terminate?.();
+    }
+  }
+
+  writeInputFrame(frame) {
+    if (!this.inputOpen || !this.processHandle?.writeStdin) {
+      throw new Error(
+        this.config.liveInput || this.relayActive
+          ? 'Agent input is closed (not started, ended, or stopped)'
+          : 'Agent was not started with liveInput'
+      );
+    }
+    this.messagesAtLastInput = this.currentMessages().length;
+    return this.processHandle.writeStdin(stringifyNdjsonLine({ value: frame }));
+  }
+
+  sendMessage(content) {
+    return this.writeInputFrame(
+      buildUserInputFrame({ tool: this.config.tool, content })
+    );
+  }
+
+  interrupt() {
+    return this.writeInputFrame(
+      buildInterruptFrame({ tool: this.config.tool })
+    );
+  }
+
+  endInput() {
+    if (this.inputOpen) {
+      this.inputOpen = false;
+      this.processHandle?.endStdin?.();
+    }
+  }
+
+  // A relay still has to answer permission requests of the last turn, so it
+  // keeps stdin open until that turn reports its final result.
+  async endInputAfterLastTurn() {
+    if (!this.inputOpen) {
+      return;
+    }
+    if (this.relayActive) {
+      while (
+        this.processHandle.getOutput?.().hasExited !== true &&
+        !hasFinalResult(
+          this.config.tool,
+          this.currentMessages().slice(this.messagesAtLastInput)
+        )
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    this.endInput();
+  }
+
+  /**
+   * Stop the agent and collect output; see `agent().stop`.
+   * @param {Object} [stopOptions] - Stop options
+   * @returns {Promise<Object>} Result with exitCode, output, session info, usage, and metadata
+   */
+  async stop(stopOptions = {}) {
+    const { isolation } = this.config;
+
+    // For isolation modes, send stop command
+    if (isolation === 'screen' || isolation === 'docker') {
+      return await this.stopIsolated(stopOptions);
+    }
+
+    // For no isolation, wait for process to complete and collect output
+    if (isolation === 'none') {
+      return await this.collectResult(stopOptions);
+    }
+
+    throw new Error(`Unsupported isolation mode: ${isolation}`);
+  }
+
+  /**
+   * Stop a screen session or docker container.
+   * @param {Object} stopOptions - Stop options
+   * @returns {Promise<Object>} Result of the stop command
+   */
+  async stopIsolated({ dryRun = false }) {
+    const { tool } = this.config;
+    const { toolConfig } = this;
+    const stopCommand = buildIsolationStopCommand(this.config);
+
+    if (dryRun) {
+      logDryRun(stopCommand);
+      return stopCommandResult({ tool, toolConfig, exitCode: 0, stdout: '' });
+    }
+
+    try {
+      const result = await executeCommand(stopCommand, {
+        dryRun,
+        attached: true,
+      });
+      return stopCommandResult({
+        tool,
+        toolConfig,
+        exitCode: result.exitCode,
+        stdout: result.stdout,
+      });
+    } finally {
+      await this.cleanupPromptTempDir();
+    }
+  }
+
+  /**
+   * Parse JSON messages (use output stream messages if available, otherwise
+   * parse). A caller's parser replaces the streamed messages too.
+   * @param {string} stdout - Standard output
+   * @returns {Array|null} Parsed output
+   */
+  parsedOutput(stdout) {
+    const { toolOverrides } = this.config;
+    const { outputStream, toolConfig } = this;
+    if (toolOverrides?.parseOutput) {
+      return toolOverrides.parseOutput({ output: stdout });
+    }
+    if (outputStream && outputStream.getMessages().length > 0) {
+      return outputStream.getMessages();
+    }
+    return parseJsonMessages({ output: stdout, toolConfig });
+  }
+
+  clearSignalHandler() {
+    this.removeSignalHandler?.();
+    this.removeSignalHandler = null;
+  }
+
+  /**
+   * Wait for the process to exit, closing it when it outlives its result.
+   * @param {Object} stopOptions - Stop options
+   * @returns {Promise<Object>} Exit code and whether it was closed after its result
+   */
+  async waitForExit({
+    closeTimeoutMs,
+    backgroundWaitMs,
+    terminatedAfterResult,
+  }) {
+    const { processHandle } = this;
+    const waited = await waitForExitAfterResult({
+      tool: this.config.tool,
+      waitForExit: () => processHandle.waitForExit(),
+      terminate: () => processHandle.terminate(),
+      readMessages: () => this.currentMessages(),
+      closeTimeoutMs,
+      backgroundWaitMs,
+    });
+    return {
+      exitCode: waited.exitCode,
+      terminatedAfterResult:
+        terminatedAfterResult === true || waited.terminatedAfterResult,
+    };
+  }
+
+  /**
+   * Wait for an unisolated run to complete and collect its output.
+   * @param {Object} stopOptions - Stop options
+   * @returns {Promise<Object>} Result with exitCode, output, session info, usage, and metadata
+   */
+  async collectResult(stopOptions) {
+    if (!this.processHandle) {
+      throw new Error('Agent not started or already stopped');
+    }
+    const { tool } = this.config;
+    const { toolConfig } = this;
+
+    try {
+      await this.endInputAfterLastTurn();
+      const { exitCode, terminatedAfterResult } =
+        await this.waitForExit(stopOptions);
+      const { stdout, stderr, signal } = this.processHandle.getOutput();
+
+      // Combine stdout and stderr for plain output
+      const plainOutput = stdout + (stderr ? `\n${stderr}` : '');
+
+      // Flush output stream if we have one
+      this.outputStream?.flush();
+
+      const parsedOutput = this.parsedOutput(stdout);
+
+      // Extract session ID if tool supports it
+      if (toolConfig?.extractSessionId) {
+        this.sessionId = toolConfig.extractSessionId({ output: stdout });
+      }
+
+      // Extract usage if tool supports it
+      const usage = toolConfig?.extractUsage
+        ? toolConfig.extractUsage({ output: stdout })
+        : null;
+
+      this.clearSignalHandler();
+
+      const metadata = buildNormalizedResultMetadata({
+        tool,
+        exitCode,
+        signal,
+        plainOutput,
+        parsedOutput,
+        sessionId: this.sessionId,
+        usage,
+        toolConfig,
+        terminatedAfterResult,
+        structuredOutputRequested: this.structuredOutputRequested,
+        authRefusal: this.authRefusal,
+      });
+      await this.applySessionFileFacts(metadata, parsedOutput);
+
+      return {
+        exitCode,
+        output: {
+          plain: plainOutput,
+          parsed: parsedOutput,
+        },
+        sessionId: this.sessionId,
+        usage,
+        metadata,
+      };
+    } finally {
+      this.clearSignalHandler();
+      await this.cleanupPromptTempDir();
+    }
+  }
+
+  /**
+   * Codex and Claude can leave a usage limit only in their session files
+   * (hive-mind#3570); only variables set via env / extraEnv count.
+   * @param {Object} metadata - Result metadata to update
+   * @param {Array|null} parsedOutput - Parsed output
+   */
+  async applySessionFileFacts(metadata, parsedOutput) {
+    const { tool, json, workingDirectory } = this.config;
+    const runEnv = buildChildEnvironment({
+      ...this.childEnvOptions,
+      inheritEnv: false,
+    });
+    const rolloutOptions = runEnv.CODEX_HOME
+      ? { codexHome: runEnv.CODEX_HOME }
+      : {};
+    await applyCodexRolloutUsageLimit(metadata, rolloutOptions);
+    await applyCodexRolloutUsageWindows(metadata, rolloutOptions);
+    await applyCodexRolloutContextUsage(metadata, rolloutOptions);
+    if ((json || tool === 'agent') && isToolSupported({ toolName: tool })) {
+      requireCompletedResult(metadata, tool, parsedOutput || []);
+    }
+    await applyClaudeTranscriptUsageLimit(metadata, {
+      workingDirectory,
+      ...(runEnv.CLAUDE_CONFIG_DIR
+        ? { claudeConfigDir: runEnv.CLAUDE_CONFIG_DIR }
+        : {}),
+    });
+  }
+
+  // Events seen so far, from the output stream or from the raw stdout
+  currentMessages() {
+    if (this.outputStream) {
+      return this.outputStream.getMessages();
+    }
+    if (!this.processHandle?.getOutput) {
+      return [];
+    }
+    this.readStdoutMessages ??= createStdoutMessageReader(
+      () => this.processHandle.getOutput().stdout
+    );
+    return this.readStdoutMessages();
+  }
+
+  getMessages() {
+    if (this.outputStream) {
+      return this.outputStream.getMessages();
+    }
+    return [];
+  }
+
+  /**
+   * Stop the agent now and collect output; see `agent().cancel`.
+   * @returns {Promise<Object>} Same result as stop()
+   */
+  async cancel() {
+    let terminatedAfterResult = false;
+    const { processHandle } = this;
+    if (this.config.isolation === 'none' && processHandle) {
+      terminatedAfterResult =
+        processHandle.getOutput?.().hasExited !== true &&
+        hasFinalResult(this.config.tool, this.currentMessages());
+      this.endInput();
+      processHandle.terminate?.();
+    }
+    return await this.stop({ terminatedAfterResult });
+  }
+}

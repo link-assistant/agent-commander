@@ -47,39 +47,42 @@ export function contextReadingFromMessage(message) {
     return null;
   }
   if (message.type === 'assistant' && message.message?.usage) {
-    const usedTokens = claudeRequestContextTokens(message.message.usage);
-    return usedTokens > 0
-      ? { usedTokens, maxTokens: null, model: message.message.model || null }
-      : null;
+    return contextReading(
+      claudeRequestContextTokens(message.message.usage),
+      null,
+      message.message.model || null
+    );
   }
-  const info =
-    message.type === 'token_count'
-      ? message.info
-      : message.payload?.type === 'token_count'
-        ? message.payload.info
-        : null;
+  const info = tokenCountInfo(message);
   if (info) {
-    const usedTokens = count(info.last_token_usage?.total_tokens);
-    return usedTokens > 0
-      ? {
-          usedTokens,
-          maxTokens: positive(info.model_context_window),
-          model: null,
-        }
-      : null;
+    return contextReading(
+      count(info.last_token_usage?.total_tokens),
+      positive(info.model_context_window),
+      null
+    );
   }
   const tokenUsage = message.params?.tokenUsage ?? message.tokenUsage;
   if (tokenUsage?.last) {
-    const usedTokens = count(tokenUsage.last.totalTokens);
-    return usedTokens > 0
-      ? {
-          usedTokens,
-          maxTokens: positive(tokenUsage.modelContextWindow),
-          model: null,
-        }
-      : null;
+    return contextReading(
+      count(tokenUsage.last.totalTokens),
+      positive(tokenUsage.modelContextWindow),
+      null
+    );
   }
   return null;
+}
+
+// A reading only counts when the request used tokens.
+function contextReading(usedTokens, maxTokens, model) {
+  return usedTokens > 0 ? { usedTokens, maxTokens, model } : null;
+}
+
+// Codex `token_count` info, bare (stream) or wrapped in a rollout payload.
+function tokenCountInfo(message) {
+  if (message.type === 'token_count') {
+    return message.info;
+  }
+  return message.payload?.type === 'token_count' ? message.payload.info : null;
 }
 
 // `modelUsage` entry for a model id; Claude may key it with a suffix.

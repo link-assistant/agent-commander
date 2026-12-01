@@ -220,7 +220,8 @@ export function codexMcpServersOverride(mcpConfig) {
     if (!server || typeof server !== 'object' || Array.isArray(server)) {
       throw new Error(`MCP server "${name}" must be an object`);
     }
-    const { type: _type, headers, ...rest } = server;
+    const { headers, ...rest } = server;
+    delete rest.type;
     table[name] = headers ? { ...rest, http_headers: headers } : rest;
   }
   return `mcp_servers=${toTomlValue(table)}`;

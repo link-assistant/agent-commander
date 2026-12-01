@@ -27,46 +27,62 @@ const isMainThread = (event) =>
     event.parent_tool_use_id.length > 0
   );
 
+function applyTaskStarted(state, id, event) {
+  if (event.description) {
+    state.descriptions.set(id, event.description);
+  }
+  if (event.is_backgrounded === true) {
+    state.add(id, event.task_type, event.description);
+  }
+}
+
+function applyBackgroundTasksChanged(state, tasks) {
+  state.tasks = new Map();
+  for (const task of tasks) {
+    if (task?.task_id) {
+      state.add(task.task_id, task.task_type, task.description);
+    }
+  }
+}
+
+function applyTaskUpdated(state, id, event) {
+  const patch = event.patch || {};
+  if (TERMINAL_TASK_STATUSES.has(patch.status)) {
+    state.tasks.delete(id);
+  } else if (patch.is_backgrounded === true) {
+    state.add(id, null, null);
+  }
+}
+
+function applyTaskNotification(state, id, event) {
+  if (id) {
+    state.tasks.delete(id);
+  }
+  if (event.status === 'stopped') {
+    const stoppedId =
+      id || event.tool_use_id || `stopped-${state.stopped.size + 1}`;
+    state.stopped.set(stoppedId, {
+      id: stoppedId,
+      summary: event.summary || null,
+      outputFile: event.output_file || null,
+    });
+  }
+}
+
 // Apply one `system` task event to the tracker state.
 function applyTaskEvent(state, event) {
   const id = event.task_id;
   if (event.subtype === 'task_started' && id) {
-    if (event.description) {
-      state.descriptions.set(id, event.description);
-    }
-    if (event.is_backgrounded === true) {
-      state.add(id, event.task_type, event.description);
-    }
+    applyTaskStarted(state, id, event);
   } else if (
     event.subtype === 'background_tasks_changed' &&
     Array.isArray(event.tasks)
   ) {
-    state.tasks = new Map();
-    for (const task of event.tasks) {
-      if (task?.task_id) {
-        state.add(task.task_id, task.task_type, task.description);
-      }
-    }
+    applyBackgroundTasksChanged(state, event.tasks);
   } else if (event.subtype === 'task_updated' && id) {
-    const patch = event.patch || {};
-    if (TERMINAL_TASK_STATUSES.has(patch.status)) {
-      state.tasks.delete(id);
-    } else if (patch.is_backgrounded === true) {
-      state.add(id, null, null);
-    }
+    applyTaskUpdated(state, id, event);
   } else if (event.subtype === 'task_notification') {
-    if (id) {
-      state.tasks.delete(id);
-    }
-    if (event.status === 'stopped') {
-      const stoppedId =
-        id || event.tool_use_id || `stopped-${state.stopped.size + 1}`;
-      state.stopped.set(stoppedId, {
-        id: stoppedId,
-        summary: event.summary || null,
-        outputFile: event.output_file || null,
-      });
-    }
+    applyTaskNotification(state, id, event);
   }
 }
 
@@ -139,6 +155,22 @@ export function printWaitCeilingSeconds(text) {
   return match ? Number(match[1]) : null;
 }
 
+function turnEndedSuccessfully(state) {
+  const result = state.resultEvent;
+  return (
+    !state.turnOpen && result?.subtype === 'success' && result.is_error !== true
+  );
+}
+
+function incompleteCause(ceilingSeconds, cancelledByCaller) {
+  if (ceilingSeconds !== null) {
+    return `Claude Code stopped background tasks after its ${ceilingSeconds}s print-mode wait ceiling (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS)`;
+  }
+  return cancelledByCaller > 0
+    ? 'The process was stopped after its result while background tasks were still running'
+    : 'Claude Code stopped background tasks when print mode exited';
+}
+
 /**
  * Decide whether a print-mode turn ended with background work unfinished.
  * @param {Object} options - Inputs
@@ -165,21 +197,10 @@ export function assessBackgroundTasks({
     cancelledByCaller,
     ceilingSeconds === null ? 0 : 1
   );
-  const result = state.resultEvent;
-  const incomplete =
-    !state.turnOpen &&
-    result?.subtype === 'success' &&
-    result.is_error !== true &&
-    backgroundTasksStopped > 0;
-  let cause = null;
-  if (incomplete) {
-    cause =
-      ceilingSeconds !== null
-        ? `Claude Code stopped background tasks after its ${ceilingSeconds}s print-mode wait ceiling (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS)`
-        : cancelledByCaller > 0
-          ? 'The process was stopped after its result while background tasks were still running'
-          : 'Claude Code stopped background tasks when print mode exited';
-  }
+  const incomplete = backgroundTasksStopped > 0 && turnEndedSuccessfully(state);
+  const cause = incomplete
+    ? incompleteCause(ceilingSeconds, cancelledByCaller)
+    : null;
   return {
     runningBackgroundTasks: state.running,
     backgroundTasksStopped,

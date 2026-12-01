@@ -19,6 +19,7 @@ import {
   mcpConfigArg,
   normalizeAdditionalDirectories,
 } from './launch-options.mjs';
+import { planOrYoloArgs, pushRepeatedFlag } from './cli-args.mjs';
 
 /**
  * Available Qwen Code model configurations
@@ -67,25 +68,7 @@ export const mapModelToId = createModelMapper(modelMap);
  * @returns {string[]} Array of CLI arguments
  */
 export function buildArgs(options) {
-  const {
-    prompt,
-    model,
-    json = false,
-    streamJson = true,
-    includePartialMessages = false,
-    yolo = true,
-    readOnly = false,
-    resume,
-    continueSession = false,
-    allFiles = false,
-    includeDirectories,
-    extraArgs = [],
-    skipDefaultSafetyFlags = false,
-    additionalDirectories,
-    mcpConfig,
-    jsonInput = false,
-    jsonSchema,
-  } = options;
+  const { prompt, model, mcpConfig, jsonSchema } = options;
 
   const args = [];
 
@@ -100,6 +83,46 @@ export function buildArgs(options) {
     args.push('--model', mappedModel);
   }
 
+  pushStreamArgs(args, options);
+
+  // Auto-approve all actions for autonomous execution
+  args.push(...planOrYoloArgs(options));
+
+  // Session management
+  if (options.resume) {
+    args.push('--resume', options.resume);
+  } else if (options.continueSession) {
+    args.push('--continue');
+  }
+
+  // Context options
+  if (options.allFiles) {
+    args.push('--all-files');
+  }
+
+  pushRepeatedFlag(args, '--include-directories', [
+    ...normalizeAdditionalDirectories(options.includeDirectories),
+    ...normalizeAdditionalDirectories(options.additionalDirectories),
+  ]);
+
+  if (mcpConfig !== undefined && mcpConfig !== null) {
+    args.push('--mcp-config', mcpConfigArg(mcpConfig));
+  }
+
+  // A JSON literal; qwen reads a value starting with `@` as a file path.
+  if (jsonSchema !== undefined && jsonSchema !== null) {
+    args.push('--json-schema', jsonSchemaArg(jsonSchema));
+  }
+
+  args.push(...normalizeExtraArgs(options.extraArgs));
+
+  return args;
+}
+
+function pushStreamArgs(
+  args,
+  { json, streamJson = true, includePartialMessages, jsonInput }
+) {
   // Output format - prefer stream-json for real-time streaming
   if (streamJson) {
     args.push('--output-format', 'stream-json');
@@ -117,45 +140,6 @@ export function buildArgs(options) {
   if (includePartialMessages && streamJson) {
     args.push('--include-partial-messages');
   }
-
-  if (readOnly) {
-    args.push('--approval-mode', 'plan');
-  } else if (yolo && !skipDefaultSafetyFlags) {
-    // Auto-approve all actions for autonomous execution
-    args.push('--yolo');
-  }
-
-  // Session management
-  if (resume) {
-    args.push('--resume', resume);
-  } else if (continueSession) {
-    args.push('--continue');
-  }
-
-  // Context options
-  if (allFiles) {
-    args.push('--all-files');
-  }
-
-  for (const dir of [
-    ...normalizeAdditionalDirectories(includeDirectories),
-    ...normalizeAdditionalDirectories(additionalDirectories),
-  ]) {
-    args.push('--include-directories', dir);
-  }
-
-  if (mcpConfig !== undefined && mcpConfig !== null) {
-    args.push('--mcp-config', mcpConfigArg(mcpConfig));
-  }
-
-  // A JSON literal; qwen reads a value starting with `@` as a file path.
-  if (jsonSchema !== undefined && jsonSchema !== null) {
-    args.push('--json-schema', jsonSchemaArg(jsonSchema));
-  }
-
-  args.push(...normalizeExtraArgs(extraArgs));
-
-  return args;
 }
 
 /**
