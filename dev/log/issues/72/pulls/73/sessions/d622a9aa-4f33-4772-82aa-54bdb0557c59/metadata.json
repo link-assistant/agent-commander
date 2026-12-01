@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 3,
+  "collectedAt": "2026-12-01T07:58:12.283Z",
+  "issueNumber": 72,
+  "prNumber": "73",
+  "branchName": "issue-72-d883d09ce2b8",
+  "tool": "claude",
+  "sessionId": "d622a9aa-4f33-4772-82aa-54bdb0557c59",
+  "rawCommand": "/home/box/.nvm/versions/node/v26.13.1/bin/node /home/box/.bun/install/global/node_modules/@link-assistant/hive-mind/src/solve.mjs https://github.com/link-assistant/agent-commander/issues/72 --development-log --deep-analysis --auto-merge --think medium --attach-logs --verbose --no-tool-check --disable-report-issue --language en",
+  "developmentLogDirectory": "./dev/log/issues/72/pulls/73",
+  "caseStudyDirectory": "./docs/case-studies/issue-72",
+  "artifacts": {
+    "solveLog": "./dev/log/issues/72/pulls/73/sessions/d622a9aa-4f33-4772-82aa-54bdb0557c59/solve.log",
+    "solveLogRange": {
+      "startByte": 0,
+      "endByte": 9140519
+    },
+    "sessionFiles": [
+      "./dev/log/issues/72/pulls/73/sessions/d622a9aa-4f33-4772-82aa-54bdb0557c59/claude-d622a9aa-4f33-4772-82aa-54bdb0557c59.jsonl"
+    ]
+  }
+}
