@@ -143,37 +143,41 @@ const FIELDS = {
   totalTokens: ['total_tokens', 'totalTokens', 'total', 'totalTokenCount'],
 };
 
-export function nativeUsage(tool, messages) {
+const reportsTotalTokens = (tool) => tool === 'qwen' || tool === 'gemini';
+
+function emptyUsage(tool) {
   const usage = { inputTokens: 0, outputTokens: 0 };
   if (tool === 'claude') {
     Object.assign(usage, { cacheCreationTokens: 0, cacheReadTokens: 0 });
   }
-  if (tool === 'qwen' || tool === 'gemini') {
+  if (reportsTotalTokens(tool)) {
     usage.totalTokens = 0;
   }
-  for (const record of recordsFor(
-    tool,
-    messages.filter((event) => event && typeof event === 'object')
-  )) {
-    for (const [field, paths] of Object.entries(FIELDS)) {
-      const count = number(record, paths);
-      if (count || Object.hasOwn(usage, field)) {
-        usage[field] = (usage[field] || 0) + count;
-      }
-    }
-    // Codex reports inclusive input; Hive Mind's normalized input excludes reads.
-    if (tool === 'codex') {
-      usage.inputTokens -= Math.min(
-        number(record, FIELDS.inputTokens),
-        number(record, FIELDS.cacheReadTokens)
-      );
-    }
-    if (record.step) {
-      usage.stepCount = (usage.stepCount || 0) + 1;
-      usage.totalCost = (usage.totalCost || 0) + number(record, ['cost']);
+  return usage;
+}
+
+function addRecordUsage(usage, tool, record) {
+  for (const [field, paths] of Object.entries(FIELDS)) {
+    const count = number(record, paths);
+    if (count || Object.hasOwn(usage, field)) {
+      usage[field] = (usage[field] || 0) + count;
     }
   }
-  if ((tool === 'qwen' || tool === 'gemini') && !usage.totalTokens) {
+  // Codex reports inclusive input; Hive Mind's normalized input excludes reads.
+  if (tool === 'codex') {
+    usage.inputTokens -= Math.min(
+      number(record, FIELDS.inputTokens),
+      number(record, FIELDS.cacheReadTokens)
+    );
+  }
+  if (record.step) {
+    usage.stepCount = (usage.stepCount || 0) + 1;
+    usage.totalCost = (usage.totalCost || 0) + number(record, ['cost']);
+  }
+}
+
+function finishUsage(usage, tool) {
+  if (reportsTotalTokens(tool) && !usage.totalTokens) {
     usage.totalTokens =
       usage.inputTokens +
       usage.outputTokens +
@@ -186,4 +190,15 @@ export function nativeUsage(tool, messages) {
     delete usage.cacheCreationTokens;
   }
   return usage;
+}
+
+export function nativeUsage(tool, messages) {
+  const usage = emptyUsage(tool);
+  for (const record of recordsFor(
+    tool,
+    messages.filter((event) => event && typeof event === 'object')
+  )) {
+    addRecordUsage(usage, tool, record);
+  }
+  return finishUsage(usage, tool);
 }

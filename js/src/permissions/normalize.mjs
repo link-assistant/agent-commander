@@ -114,61 +114,67 @@ export function normalizePermissionRequest(options) {
   if (!message || typeof message !== 'object') {
     return null;
   }
-
   if (tool === 'agent') {
-    if (message.type !== 'permission_request') {
-      return null;
-    }
-    const id = message.permissionID ?? message.permission_id ?? null;
-    const metadata =
-      message.metadata && typeof message.metadata === 'object'
-        ? message.metadata
-        : {};
-    return {
-      type: 'permission_request',
-      tool: 'agent',
-      id,
-      sessionId: message.sessionID ?? message.session_id ?? null,
-      callId: message.callID ?? message.call_id ?? null,
-      toolName: message.tool ?? null,
-      title: message.title ?? null,
-      command: metadata.command ?? message.title ?? null,
-      pattern: message.pattern ?? metadata.patterns ?? null,
-      scope: ASK_SCOPE.agent,
-      input: null,
-      raw: message,
-    };
+    return normalizeAgentPermissionRequest(message);
   }
-
   if (tool === 'claude') {
-    if (
-      message.type !== 'control_request' ||
-      !message.request ||
-      message.request.subtype !== 'can_use_tool'
-    ) {
-      return null;
-    }
-    const request = message.request;
-    const toolName = request.tool_name ?? null;
-    const input =
-      request.input && typeof request.input === 'object' ? request.input : null;
-    return {
-      type: 'permission_request',
-      tool: 'claude',
-      id: message.request_id ?? null,
-      sessionId: message.session_id ?? null,
-      callId: request.tool_use_id ?? null,
-      toolName,
-      title: toolName,
-      command: deriveClaudeCommand({ toolName, input }),
-      pattern: null,
-      scope: ASK_SCOPE.claude,
-      input,
-      raw: message,
-    };
+    return normalizeClaudePermissionRequest(message);
   }
-
   return null;
+}
+
+function objectOrEmpty(value) {
+  return value && typeof value === 'object' ? value : {};
+}
+
+function normalizeAgentPermissionRequest(message) {
+  if (message.type !== 'permission_request') {
+    return null;
+  }
+  const id = message.permissionID ?? message.permission_id ?? null;
+  const metadata = objectOrEmpty(message.metadata);
+  return {
+    type: 'permission_request',
+    tool: 'agent',
+    id,
+    sessionId: message.sessionID ?? message.session_id ?? null,
+    callId: message.callID ?? message.call_id ?? null,
+    toolName: message.tool ?? null,
+    title: message.title ?? null,
+    command: metadata.command ?? message.title ?? null,
+    pattern: message.pattern ?? metadata.patterns ?? null,
+    scope: ASK_SCOPE.agent,
+    input: null,
+    raw: message,
+  };
+}
+
+function normalizeClaudePermissionRequest(message) {
+  if (
+    message.type !== 'control_request' ||
+    !message.request ||
+    message.request.subtype !== 'can_use_tool'
+  ) {
+    return null;
+  }
+  const request = message.request;
+  const toolName = request.tool_name ?? null;
+  const input =
+    request.input && typeof request.input === 'object' ? request.input : null;
+  return {
+    type: 'permission_request',
+    tool: 'claude',
+    id: message.request_id ?? null,
+    sessionId: message.session_id ?? null,
+    callId: request.tool_use_id ?? null,
+    toolName,
+    title: toolName,
+    command: deriveClaudeCommand({ toolName, input }),
+    pattern: null,
+    scope: ASK_SCOPE.claude,
+    input,
+    raw: message,
+  };
 }
 
 /**

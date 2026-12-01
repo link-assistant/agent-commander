@@ -1,3 +1,65 @@
+function geminiTurnState(event, type) {
+  if (!type && event?.stats && (event.response !== undefined || event.error)) {
+    return event.error ? 'failed' : 'completed';
+  }
+  return null;
+}
+
+function codexTurnState(type) {
+  if (type === 'thread.started' || type === 'turn.started') {
+    return 'incomplete';
+  }
+  if (type === 'turn.completed') {
+    return 'completed';
+  }
+  if (type === 'turn.failed') {
+    return 'failed';
+  }
+  return null;
+}
+
+function stepTurnState(event, type) {
+  if (type === 'step_start') {
+    return 'incomplete';
+  }
+  if (type !== 'step_finish') {
+    return null;
+  }
+  // A step that ended on a provider error is not a completed turn (hive-mind#3570).
+  if (event.part?.reason === 'tool-calls') {
+    return 'incomplete';
+  }
+  return event.part?.reason === 'error' ? 'failed' : 'completed';
+}
+
+function resultTurnState(event, type) {
+  if (
+    type === 'init' ||
+    (type === 'system' && event.subtype === 'init') ||
+    type === 'assistant'
+  ) {
+    return 'incomplete';
+  }
+  if (type !== 'result') {
+    return null;
+  }
+  return event.is_error === true ||
+    event.status === 'error' ||
+    event.subtype?.startsWith('error')
+    ? 'failed'
+    : 'completed';
+}
+
+function toolTurnState(tool, event, type) {
+  if (tool === 'codex') {
+    return codexTurnState(type);
+  }
+  if (tool === 'opencode' || tool === 'agent') {
+    return stepTurnState(event, type);
+  }
+  return resultTurnState(event, type);
+}
+
 /** Track the last native turn; an OS exit code alone cannot prove completion. */
 export function completionState(tool, messages) {
   let state = null;
@@ -6,54 +68,10 @@ export function completionState(tool, messages) {
       continue;
     }
     const type = event?.type;
-    if (
-      tool === 'gemini' &&
-      !type &&
-      event?.stats &&
-      (event.response !== undefined || event.error)
-    ) {
-      state = event.error ? 'failed' : 'completed';
+    if (tool === 'gemini') {
+      state = geminiTurnState(event, type) ?? state;
     }
-    if (tool === 'codex') {
-      if (type === 'thread.started' || type === 'turn.started') {
-        state = 'incomplete';
-      }
-      if (type === 'turn.completed') {
-        state = 'completed';
-      }
-      if (type === 'turn.failed') {
-        state = 'failed';
-      }
-    } else if (tool === 'opencode' || tool === 'agent') {
-      if (type === 'step_start') {
-        state = 'incomplete';
-      }
-      if (type === 'step_finish') {
-        // A step that ended on a provider error is not a completed turn (hive-mind#3570).
-        state =
-          event.part?.reason === 'tool-calls'
-            ? 'incomplete'
-            : event.part?.reason === 'error'
-              ? 'failed'
-              : 'completed';
-      }
-    } else {
-      if (
-        type === 'init' ||
-        (type === 'system' && event.subtype === 'init') ||
-        type === 'assistant'
-      ) {
-        state = 'incomplete';
-      }
-      if (type === 'result') {
-        state =
-          event.is_error === true ||
-          event.status === 'error' ||
-          event.subtype?.startsWith('error')
-            ? 'failed'
-            : 'completed';
-      }
-    }
+    state = toolTurnState(tool, event, type) ?? state;
   }
   return state;
 }

@@ -18,6 +18,7 @@ import {
 } from './shell.mjs';
 import { firstErrorText, stringifyErrorValue } from '../error-text.mjs';
 import { validateTemperature } from './launch-options.mjs';
+import { pushFlags } from './cli-args.mjs';
 
 /**
  * Available Agent model configurations
@@ -54,40 +55,14 @@ export const mapModelToId = createModelMapper(modelMap);
  * @returns {string[]} Array of CLI arguments
  */
 export function buildArgs(options) {
-  const {
-    model,
-    temperature,
-    resume,
-    compactJson = false,
-    useExistingClaudeOAuth = false,
-    readOnly = false,
-    planOnly = false,
-    approveEach = false,
-    permissionMode,
-    permission,
-    jsonInput = false,
-    extraArgs = [],
-  } = options;
+  const { model, temperature, resume, permission, jsonInput = false } = options;
 
   const args = [];
   if (resume) {
     args.push('--resume', resume, '--no-fork');
   }
 
-  // Native, enforceable permission system (agent v0.24.0, PR #272).
-  // --plan-only maps to `plan`, --read-only maps to the harder `readonly`,
-  // --approve-each maps to `ask` (per-command approval relayed over JSON),
-  // matching agent's own distinction between the modes. An explicit
-  // permissionMode always wins.
-  const resolvedPermissionMode =
-    permissionMode ||
-    (approveEach
-      ? 'ask'
-      : planOnly
-        ? 'plan'
-        : readOnly
-          ? 'readonly'
-          : undefined);
+  const resolvedPermissionMode = resolvePermissionMode(options);
   if (resolvedPermissionMode) {
     args.push('--permission-mode', resolvedPermissionMode);
   }
@@ -113,17 +88,41 @@ export function buildArgs(options) {
     args.push('--temperature', String(temperature));
   }
 
-  if (compactJson) {
-    args.push('--compact-json');
-  }
+  pushFlags(args, options, [
+    ['compactJson', '--compact-json'],
+    ['useExistingClaudeOAuth', '--use-existing-claude-oauth'],
+  ]);
 
-  if (useExistingClaudeOAuth) {
-    args.push('--use-existing-claude-oauth');
-  }
-
-  args.push(...normalizeExtraArgs(extraArgs));
+  args.push(...normalizeExtraArgs(options.extraArgs));
 
   return args;
+}
+
+/**
+ * Native, enforceable permission system (agent v0.24.0, PR #272).
+ * --plan-only maps to `plan`, --read-only maps to the harder `readonly`,
+ * --approve-each maps to `ask` (per-command approval relayed over JSON),
+ * matching agent's own distinction between the modes. An explicit
+ * permissionMode always wins.
+ * @param {Object} options - buildArgs options
+ * @returns {string|undefined} Permission mode
+ */
+function resolvePermissionMode({
+  permissionMode,
+  approveEach = false,
+  planOnly = false,
+  readOnly = false,
+}) {
+  if (permissionMode) {
+    return permissionMode;
+  }
+  if (approveEach) {
+    return 'ask';
+  }
+  if (planOnly) {
+    return 'plan';
+  }
+  return readOnly ? 'readonly' : undefined;
 }
 
 /**

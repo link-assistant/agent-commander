@@ -22,7 +22,7 @@
     "test:node": "node ../scripts/js/run-node-tests.mjs",
     "test:bun": "bun test",
     "test:deno": "deno test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -77,5 +77,11 @@
       "prettier --write",
       "prettier --check"
     ]
+  },
+  "allowScripts": {
+    "node-pty@1.1.0": true
+  },
+  "overrides": {
+    "cross-spawn@7.0.6": "^7.1.2"
   }
 }

@@ -113,6 +113,20 @@ function parseGatewayOption(parsed) {
 }
 
 /**
+ * Collect the read-only, plan-only and approve-each permission flags.
+ * @param {Object} parsed - Parsed options
+ * @returns {{readOnly: boolean, planOnly: boolean, approveEach: boolean}}
+ */
+function parsePermissionFlags(parsed) {
+  return {
+    readOnly: parsed['read-only'] || parsed['plan-only'] || false,
+    planOnly: parsed['plan-only'] || false,
+    approveEach:
+      parsed['approve-each'] || parsed['permission-mode'] === 'ask' || false,
+  };
+}
+
+/**
  * Parse start-agent CLI arguments
  * @param {string[]} args - Process arguments
  * @returns {Object} Parsed configuration
@@ -143,10 +157,7 @@ export function parseStartAgentArgs(args) {
     gateway: parseGatewayOption(parsed),
     verbose: parsed.verbose || false,
     replayUserMessages: parsed['replay-user-messages'] || false,
-    readOnly: parsed['read-only'] || parsed['plan-only'] || false,
-    planOnly: parsed['plan-only'] || false,
-    approveEach:
-      parsed['approve-each'] || parsed['permission-mode'] === 'ask' || false,
+    ...parsePermissionFlags(parsed),
     resume: parsed.resume,
     sessionId: parsed['session-id'],
     forkSession: parsed['fork-session'] || false,

@@ -9,6 +9,7 @@ import { createModelMapper, parseJsonLines } from './json-lines.mjs';
 
 import { buildCommandHead, escapeArg, normalizeExtraArgs } from './shell.mjs';
 import { normalizeAdditionalDirectories } from './launch-options.mjs';
+import { planOrYoloArgs, pushFlags, pushRepeatedFlag } from './cli-args.mjs';
 
 /**
  * Available Gemini model configurations
@@ -45,21 +46,7 @@ export const mapModelToId = createModelMapper(modelMap);
  * @returns {string[]} Array of CLI arguments
  */
 export function buildArgs(options) {
-  const {
-    prompt,
-    model,
-    resume,
-    json = false,
-    yolo = true, // Enable autonomous mode by default for agent use
-    readOnly = false,
-    sandbox = false,
-    debug = false,
-    checkpointing = false,
-    interactive = false,
-    extraArgs = [],
-    skipDefaultSafetyFlags = false,
-    additionalDirectories,
-  } = options;
+  const { prompt, model, resume, interactive = false } = options;
 
   const args = [];
 
@@ -68,51 +55,38 @@ export function buildArgs(options) {
     args.push('-m', mappedModel);
   }
 
-  if (readOnly) {
-    args.push('--approval-mode', 'plan');
-  } else if (yolo && !skipDefaultSafetyFlags) {
-    // Enable yolo mode for autonomous execution (auto-approve all tool calls)
-    args.push('--yolo');
-  }
+  args.push(...planOrYoloArgs(options));
 
   if (resume) {
     args.push('--resume', resume);
   }
 
-  for (const dir of normalizeAdditionalDirectories(additionalDirectories)) {
-    args.push('--include-directories', dir);
-  }
+  pushRepeatedFlag(
+    args,
+    '--include-directories',
+    normalizeAdditionalDirectories(options.additionalDirectories)
+  );
 
-  // Sandbox mode for secure execution
-  if (sandbox) {
-    args.push('--sandbox');
-  }
-
-  // Debug output
-  if (debug) {
-    args.push('-d');
-  }
-
-  // Checkpointing for file modifications
-  if (checkpointing) {
-    args.push('--checkpointing');
-  }
+  pushFlags(args, options, [
+    // Sandbox mode for secure execution
+    ['sandbox', '--sandbox'],
+    // Debug output
+    ['debug', '-d'],
+    // Checkpointing for file modifications
+    ['checkpointing', '--checkpointing'],
+  ]);
 
   // JSON output mode - use stream-json for streaming events
-  if (json) {
+  if (options.json) {
     args.push('--output-format', 'stream-json');
   }
 
   // Add prompt for non-interactive mode
   if (prompt) {
-    if (interactive) {
-      args.push('-i', prompt);
-    } else {
-      args.push('-p', prompt);
-    }
+    args.push(interactive ? '-i' : '-p', prompt);
   }
 
-  args.push(...normalizeExtraArgs(extraArgs));
+  args.push(...normalizeExtraArgs(options.extraArgs));
 
   return args;
 }

@@ -1,0 +1,8 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+ INFO audit: zizmor: 🌈 completed .github/workflows/e2e-gemini.yml
+ INFO audit: zizmor: 🌈 completed .github/workflows/e2e-qwen.yml
+ INFO audit: zizmor: 🌈 completed .github/workflows/js.yml
+ INFO audit: zizmor: 🌈 completed .github/workflows/rerun-unacquired.yml
+ INFO audit: zizmor: 🌈 completed .github/workflows/rust.yml
+ INFO audit: zizmor: 🌈 completed .github/workflows/workflows.yml
+No findings to report. Good job! (5 ignored, 27 suppressed)

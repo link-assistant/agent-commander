@@ -27,12 +27,33 @@ concurrency:
   group: e2e-qwen-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege: this job only reads the repository.
+permissions:
+  contents: read
+
+# Provide Git config to actions/checkout itself: checkout runs `git init`
+# before any step can configure Git, which printed the `hint: Using 'master'
+# as the name for the initial branch` warning in every job (issue #72).
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   e2e-qwen-test:
     name: Qwen Code E2E Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Inputs reach the shell through the environment, never through
+      # template expansion (issue #72).
+      WORK_DIR: ${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}
+      TEST_PROMPT: "${{ github.event.inputs.test_prompt || 'Hello, respond with a single word: working' }}"
+      TEST_MODEL: ${{ github.event.inputs.model || 'qwen3-coder' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -44,23 +65,23 @@ jobs:
         run: npm install
 
       - name: Install Qwen Code CLI
-        run: |
+        run: |  # zizmor: ignore[adhoc-packages] -- E2E runs deliberately test the latest official CLI release
           npm install -g @qwen-code/qwen-code@latest
           echo "Qwen Code CLI version:"
           qwen --version || echo "Version command not available"
 
       - name: Create test working directory
         run: |
-          mkdir -p ${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}
-          echo "# Test Project" > "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}/README.md"
-          echo "This is a test project for Qwen Code E2E testing." >> "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}/README.md"
+          mkdir -p "$WORK_DIR"
+          echo "# Test Project" > "$WORK_DIR/README.md"
+          echo "This is a test project for Qwen Code E2E testing." >> "$WORK_DIR/README.md"
 
       - name: Test Qwen Code CLI directly
         id: direct_test
         continue-on-error: true
         run: |
           echo "Testing Qwen Code CLI directly..."
-          cd "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}"
+          cd "$WORK_DIR"
 
           # Test with headless mode (-p flag)
           # Note: This requires authentication. In CI, we test that the CLI is installed
@@ -74,7 +95,7 @@ jobs:
           echo "=== Testing version ==="
           qwen --version || echo "Version command not available"
 
-          echo "direct_test_completed=true" >> $GITHUB_OUTPUT
+          echo "direct_test_completed=true" >> "$GITHUB_OUTPUT"
 
       - name: Test Qwen tool configuration
         run: |
@@ -211,9 +232,9 @@ jobs:
           # Test the CLI in dry-run mode
           node bin/start-agent.mjs \
             --tool qwen \
-            --working-directory "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}" \
-            --prompt "${{ github.event.inputs.test_prompt || 'Hello, respond with a single word: working' }}" \
-            --model "${{ github.event.inputs.model || 'qwen3-coder' }}" \
+            --working-directory "$WORK_DIR" \
+            --prompt "$TEST_PROMPT" \
+            --model "$TEST_MODEL" \
             --dry-run
 
       - name: E2E Test Summary

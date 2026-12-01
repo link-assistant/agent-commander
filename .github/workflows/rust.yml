@@ -37,12 +37,23 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-${{ github.event.action || 'run' }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && 'latest') || (github.event_name == 'push' && github.sha) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
+# Least privilege: jobs that push or publish ask for more below.
+permissions:
+  contents: read
+
+# Provide Git config to actions/checkout itself: checkout runs `git init`
+# before any step can configure Git, which printed the `hint: Using 'master'
+# as the name for the initial branch` warning in every job (issue #72).
 env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
 jobs:
   detect-changes:
     name: Detect Changes
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     if: github.event_name != 'workflow_dispatch'
     outputs:
@@ -54,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Setup Node.js
@@ -71,28 +83,37 @@ jobs:
 
   rust-changelog-check:
     name: Rust Changelog Check
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: github.event_name == 'pull_request' && needs.detect-changes.outputs.any-rust-code-changed == 'true'
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Check for changelog fragments
         working-directory: rust
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          FRAGMENTS=$(find changelog.d -name "*.md" ! -name "README.md" 2>/dev/null | wc -l)
-          CHANGED_FILES=$(git diff --name-only origin/${{ github.base_ref }}...HEAD)
+          # Count only fragments this pull request adds: a fragment left on
+          # main by an earlier pull request must not satisfy the check, and a
+          # missing fragment fails the job like the template does (issue #72).
+          CHANGED_FILES=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+          ADDED_FRAGMENTS=$(git diff --name-only --diff-filter=A "origin/${BASE_REF}...HEAD" -- changelog.d | grep -c '\.md$' || true)
           SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -cE "^rust/(src/|tests/|Cargo\.toml)" || true)
+          echo "Rust source files changed: $SOURCE_CHANGED; changelog fragments added: $ADDED_FRAGMENTS"
 
-          if [ "$SOURCE_CHANGED" -gt 0 ] && [ "$FRAGMENTS" -eq 0 ]; then
-            echo "::warning::No changelog fragment found. Please add a changelog entry in rust/changelog.d/"
+          if [ "$SOURCE_CHANGED" -gt 0 ] && [ "$ADDED_FRAGMENTS" -eq 0 ]; then
+            echo "::error::No changelog fragment added. Please add a changelog entry in rust/changelog.d/"
+            exit 1
           fi
-          echo "Found $FRAGMENTS changelog fragment(s)"
 
   rust-lint:
     name: Rust Lint
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
@@ -104,10 +125,13 @@ jobs:
       )
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
         with:
+          toolchain: stable
           components: rustfmt, clippy
 
       - name: Cache cargo registry
@@ -135,6 +159,7 @@ jobs:
 
   rust-test:
     name: Rust Test (${{ matrix.os }})
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     needs: [detect-changes, rust-changelog-check]
     if: |
@@ -149,12 +174,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-15, windows-2025]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
+        with:
+          toolchain: stable
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -177,14 +206,19 @@ jobs:
 
   rust-build:
     name: Rust Build
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     needs: [rust-lint, rust-test]
     if: ${{ !cancelled() && needs.rust-lint.result == 'success' && needs.rust-test.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
+        with:
+          toolchain: stable
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -207,6 +241,7 @@ jobs:
 
   rust-release:
     name: Rust Release
+    timeout-minutes: 30
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
@@ -223,11 +258,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The release commit and tag are pushed with this checkout token.
+          persist-credentials: true
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
+        with:
+          toolchain: stable
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -255,7 +294,9 @@ jobs:
         id: version
         if: steps.check.outputs.should_release == 'true' && steps.check.outputs.skip_bump != 'true'
         working-directory: rust
-        run: node ../scripts/rust/version-and-commit.mjs --bump-type "${{ steps.bump_type.outputs.bump_type }}"
+        env:
+          BUMP_TYPE: ${{ steps.bump_type.outputs.bump_type }}
+        run: node ../scripts/rust/version-and-commit.mjs --bump-type "$BUMP_TYPE"
 
       - name: Get current version
         id: current_version
@@ -317,20 +358,23 @@ jobs:
         if: steps.publish-crate.outputs.publish_result == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_VERSION: ${{ steps.version.outputs.new_version }}
+          CURRENT_VERSION: ${{ steps.current_version.outputs.version }}
         working-directory: rust
         run: |
           PACKAGE_NAME=$(grep '^name = ' Cargo.toml | head -1 | sed 's/name = "\(.*\)"/\1/')
-          RELEASE_VERSION="${{ steps.version.outputs.new_version }}"
+          RELEASE_VERSION="$NEW_VERSION"
           if [ -z "$RELEASE_VERSION" ]; then
-            RELEASE_VERSION="${{ steps.current_version.outputs.version }}"
+            RELEASE_VERSION="$CURRENT_VERSION"
           fi
           node ../scripts/rust/create-github-release.mjs \
             --release-version "$RELEASE_VERSION" \
-            --repository "${{ github.repository }}" \
+            --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
 
   manual-release:
     name: Rust Instant Release
+    timeout-minutes: 30
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
@@ -347,11 +391,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The release commit and tag are pushed with this checkout token.
+          persist-credentials: true
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
+        with:
+          toolchain: stable
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -366,7 +414,10 @@ jobs:
       - name: Version and commit
         id: version
         working-directory: rust
-        run: node ../scripts/rust/version-and-commit.mjs --bump-type "${{ github.event.inputs.bump_type }}" --description "${{ github.event.inputs.description }}"
+        env:
+          BUMP_TYPE: ${{ github.event.inputs.bump_type }}
+          DESCRIPTION: ${{ github.event.inputs.description }}
+        run: node ../scripts/rust/version-and-commit.mjs --bump-type "$BUMP_TYPE" --description "$DESCRIPTION"
 
       - name: Build release
         if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
@@ -420,16 +471,18 @@ jobs:
         if: steps.publish-crate.outputs.publish_result == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_VERSION: ${{ steps.version.outputs.new_version }}
         working-directory: rust
         run: |
           PACKAGE_NAME=$(grep '^name = ' Cargo.toml | head -1 | sed 's/name = "\(.*\)"/\1/')
           node ../scripts/rust/create-github-release.mjs \
-            --release-version "${{ steps.version.outputs.new_version }}" \
-            --repository "${{ github.repository }}" \
+            --release-version "$NEW_VERSION" \
+            --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
 
   changelog-pr:
     name: Create Rust Changelog PR
+    timeout-minutes: 10
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
@@ -441,13 +494,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Create changelog fragment
         working-directory: rust
+        env:
+          BUMP_TYPE: ${{ github.event.inputs.bump_type }}
+          DESCRIPTION: ${{ github.event.inputs.description }}
         run: |
-          BUMP_TYPE="${{ github.event.inputs.bump_type }}"
-          DESCRIPTION="${{ github.event.inputs.description }}"
           TIMESTAMP=$(date +%Y%m%d%H%M%S)
           FRAGMENT_FILE="changelog.d/${TIMESTAMP}-manual-${BUMP_TYPE}.md"
 
@@ -482,7 +537,7 @@ jobs:
           echo "Created changelog fragment: $FRAGMENT_FILE"
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: add changelog for manual ${{ github.event.inputs.bump_type }} release"

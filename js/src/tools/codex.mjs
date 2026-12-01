@@ -22,6 +22,7 @@ import {
   normalizeReasoningEffort,
   resolveGateway,
 } from './launch-options.mjs';
+import { pushRepeatedFlag } from './cli-args.mjs';
 
 /**
  * Documented `model_reasoning_effort` values (Codex config reference).
@@ -87,13 +88,9 @@ export function buildArgs(options) {
     readOnly = false,
     sandboxMode,
     approvalMode,
-    extraArgs = [],
     skipDefaultSafetyFlags = false,
-    reasoningEffort,
-    mcpConfig,
     additionalDirectories,
     attachments,
-    gateway,
   } = options;
 
   const args = ['exec'];
@@ -106,9 +103,11 @@ export function buildArgs(options) {
     args.push('--sandbox', sandboxMode);
   }
 
-  for (const dir of normalizeAdditionalDirectories(additionalDirectories)) {
-    args.push('--add-dir', dir);
-  }
+  pushRepeatedFlag(
+    args,
+    '--add-dir',
+    normalizeAdditionalDirectories(additionalDirectories)
+  );
 
   if (resume) {
     args.push('resume', resume);
@@ -116,28 +115,9 @@ export function buildArgs(options) {
 
   // `exec` and `exec resume` both take `--image <FILE>`; the flag is
   // variadic, so each path gets its own flag and a flag always follows.
-  for (const file of normalizeAttachments(attachments)) {
-    args.push('--image', file);
-  }
+  pushRepeatedFlag(args, '--image', normalizeAttachments(attachments));
 
-  if (reasoningEffort) {
-    args.push(
-      '-c',
-      `model_reasoning_effort=${normalizeReasoningEffort(reasoningEffort)}`
-    );
-  }
-
-  if (mcpConfig !== undefined && mcpConfig !== null) {
-    args.push('-c', codexMcpServersOverride(mcpConfig));
-  }
-
-  if (gateway) {
-    for (const override of codexGatewayOverrides(
-      resolveGateway(gateway, 'codex')
-    )) {
-      args.push('-c', override);
-    }
-  }
+  pushRepeatedFlag(args, '-c', configOverrides(options));
 
   if (model) {
     const mappedModel = mapModelToId({ model });
@@ -155,9 +135,32 @@ export function buildArgs(options) {
     args.push('--dangerously-bypass-approvals-and-sandbox');
   }
 
-  args.push(...normalizeExtraArgs(extraArgs));
+  args.push(...normalizeExtraArgs(options.extraArgs));
 
   return args;
+}
+
+/**
+ * `-c key=value` overrides for reasoning effort, MCP servers and the gateway.
+ * @param {Object} options - buildArgs options
+ * @returns {string[]} Override values, in flag order
+ */
+function configOverrides({ reasoningEffort, mcpConfig, gateway }) {
+  const overrides = [];
+  if (reasoningEffort) {
+    overrides.push(
+      `model_reasoning_effort=${normalizeReasoningEffort(reasoningEffort)}`
+    );
+  }
+
+  if (mcpConfig !== undefined && mcpConfig !== null) {
+    overrides.push(codexMcpServersOverride(mcpConfig));
+  }
+
+  if (gateway) {
+    overrides.push(...codexGatewayOverrides(resolveGateway(gateway, 'codex')));
+  }
+  return overrides;
 }
 
 /**

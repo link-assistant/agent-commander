@@ -40,43 +40,59 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege: these jobs only read the repository.
+permissions:
+  contents: read
+
+# Provide Git config to actions/checkout itself: checkout runs `git init`
+# before any step can configure Git, which printed the `hint: Using 'master'
+# as the name for the initial branch` warning in every job (issue #72).
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   # === VERIFY GEMINI CLI INSTALLATION ===
   verify-gemini-cli:
     name: Verify Gemini CLI
-    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
     outputs:
       gemini_installed: ${{ steps.check.outputs.installed }}
     steps:
       - name: Check Gemini CLI installation
         id: check
-        run: |
+        run: |  # zizmor: ignore[adhoc-packages] -- E2E runs deliberately test the latest official CLI release
           if command -v gemini &> /dev/null; then
             echo "Gemini CLI is installed"
             gemini --version || echo "Version check failed"
-            echo "installed=true" >> $GITHUB_OUTPUT
+            echo "installed=true" >> "$GITHUB_OUTPUT"
           else
             echo "Gemini CLI is not installed, attempting installation..."
             # Install Gemini CLI using npm
-            npm install -g @anthropic-ai/gemini-cli || npm install -g gemini-cli || {
+            # Only the official package: an unscoped `gemini-cli` fallback would
+            # install an unrelated third-party package (issue #72).
+            npm install -g @google/gemini-cli || {
               echo "::warning::Could not install Gemini CLI via npm"
-              echo "installed=false" >> $GITHUB_OUTPUT
+              echo "installed=false" >> "$GITHUB_OUTPUT"
               exit 0
             }
             if command -v gemini &> /dev/null; then
               echo "Gemini CLI installed successfully"
               gemini --version || echo "Version check failed"
-              echo "installed=true" >> $GITHUB_OUTPUT
+              echo "installed=true" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::Gemini CLI installation failed"
-              echo "installed=false" >> $GITHUB_OUTPUT
+              echo "installed=false" >> "$GITHUB_OUTPUT"
             fi
           fi
 
   # === JAVASCRIPT E2E TESTS ===
   js-e2e-gemini:
     name: JS E2E Gemini Test
-    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
     needs: [verify-gemini-cli]
     if: github.event.inputs.run_js_tests == 'true'
     env:
@@ -84,6 +100,8 @@ jobs:
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -95,10 +113,10 @@ jobs:
         run: npm install
 
       - name: Install Gemini CLI
-        run: |
-          # Try multiple installation methods
-          npm install -g @google/gemini-cli 2>/dev/null || \
-          npm install -g gemini-cli 2>/dev/null || \
+        run: |  # zizmor: ignore[adhoc-packages] -- E2E runs deliberately test the latest official CLI release
+          # Only the official package: an unscoped `gemini-cli` fallback would
+          # install an unrelated third-party package (issue #72).
+          npm install -g @google/gemini-cli || \
           echo "::warning::Gemini CLI npm package not found, using npx if available"
 
       - name: Check API key availability
@@ -106,11 +124,11 @@ jobs:
         run: |
           if [ -n "$GEMINI_API_KEY" ] || [ -n "$GOOGLE_API_KEY" ]; then
             echo "API key is available"
-            echo "has_api_key=true" >> $GITHUB_OUTPUT
+            echo "has_api_key=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::No GEMINI_API_KEY or GOOGLE_API_KEY secret configured"
             echo "::warning::E2E tests will be skipped - configure secrets to enable E2E testing"
-            echo "has_api_key=false" >> $GITHUB_OUTPUT
+            echo "has_api_key=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Create E2E test script
@@ -268,7 +286,8 @@ jobs:
   # === RUST E2E TESTS ===
   rust-e2e-gemini:
     name: Rust E2E Gemini Test
-    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
     needs: [verify-gemini-cli]
     if: github.event.inputs.run_rust_tests == 'true'
     env:
@@ -276,9 +295,13 @@ jobs:
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
+        with:
+          toolchain: stable
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -292,9 +315,8 @@ jobs:
             ${{ runner.os }}-cargo-e2e-
 
       - name: Install Gemini CLI
-        run: |
-          npm install -g @google/gemini-cli 2>/dev/null || \
-          npm install -g gemini-cli 2>/dev/null || \
+        run: |  # zizmor: ignore[adhoc-packages] -- E2E runs deliberately test the latest official CLI release
+          npm install -g @google/gemini-cli || \
           echo "::warning::Gemini CLI npm package not found"
 
       - name: Check API key availability
@@ -302,11 +324,11 @@ jobs:
         run: |
           if [ -n "$GEMINI_API_KEY" ] || [ -n "$GOOGLE_API_KEY" ]; then
             echo "API key is available"
-            echo "has_api_key=true" >> $GITHUB_OUTPUT
+            echo "has_api_key=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::No GEMINI_API_KEY or GOOGLE_API_KEY secret configured"
             echo "::warning::E2E tests will be skipped - configure secrets to enable E2E testing"
-            echo "has_api_key=false" >> $GITHUB_OUTPUT
+            echo "has_api_key=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Run Rust unit tests for Gemini
@@ -406,26 +428,36 @@ jobs:
   # === SUMMARY ===
   e2e-summary:
     name: E2E Test Summary
-    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
     needs: [verify-gemini-cli, js-e2e-gemini, rust-e2e-gemini]
     if: always()
     steps:
       - name: Summary
+        env:
+          VERIFY_RESULT: ${{ needs.verify-gemini-cli.result }}
+          JS_RESULT: ${{ needs.js-e2e-gemini.result }}
+          RUST_RESULT: ${{ needs.rust-e2e-gemini.result }}
+          TEST_MODEL: ${{ github.event.inputs.model }}
+          TEST_PROMPT: ${{ github.event.inputs.test_prompt }}
+          VERBOSE: ${{ github.event.inputs.verbose }}
         run: |
-          echo "## E2E Gemini CLI Test Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Gemini CLI Verification | ${{ needs.verify-gemini-cli.result }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| JavaScript E2E | ${{ needs.js-e2e-gemini.result }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Rust E2E | ${{ needs.rust-e2e-gemini.result }} |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Test Configuration" >> $GITHUB_STEP_SUMMARY
-          echo "- **Model:** ${{ github.event.inputs.model }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Prompt:** ${{ github.event.inputs.test_prompt }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Verbose:** ${{ github.event.inputs.verbose }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Notes" >> $GITHUB_STEP_SUMMARY
-          echo "- E2E tests require GEMINI_API_KEY or GOOGLE_API_KEY secrets to be configured" >> $GITHUB_STEP_SUMMARY
-          echo "- Tests gracefully skip if Gemini CLI is not available or not authenticated" >> $GITHUB_STEP_SUMMARY
-          echo "- Unit tests always run to verify implementation correctness" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## E2E Gemini CLI Test Summary"
+            echo ""
+            echo "| Component | Status |"
+            echo "|-----------|--------|"
+            echo "| Gemini CLI Verification | $VERIFY_RESULT |"
+            echo "| JavaScript E2E | $JS_RESULT |"
+            echo "| Rust E2E | $RUST_RESULT |"
+            echo ""
+            echo "### Test Configuration"
+            echo "- **Model:** $TEST_MODEL"
+            echo "- **Prompt:** $TEST_PROMPT"
+            echo "- **Verbose:** $VERBOSE"
+            echo ""
+            echo "### Notes"
+            echo "- E2E tests require GEMINI_API_KEY or GOOGLE_API_KEY secrets to be configured"
+            echo "- Tests gracefully skip if Gemini CLI is not available or not authenticated"
+            echo "- Unit tests always run to verify implementation correctness"
+          } >> "$GITHUB_STEP_SUMMARY"

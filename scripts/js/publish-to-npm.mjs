@@ -15,6 +15,8 @@ import { readFileSync, appendFileSync } from 'fs';
 
 const PACKAGE_NAME = 'agent-commander';
 
+import { checked } from '../shared/checked-command.mjs';
+
 // Load use-m dynamically
 const { use } = eval(
   await (await fetch('https://unpkg.com/use-m/use.js')).text()
@@ -62,7 +64,7 @@ async function main() {
   try {
     if (shouldPull) {
       // Pull the latest changes we just pushed
-      await $`git pull origin main`;
+      await checked($`git pull origin main`, 'git pull origin main');
     }
 
     // Get current version
@@ -98,7 +100,7 @@ async function main() {
     for (let i = 1; i <= MAX_RETRIES; i++) {
       console.log(`Publish attempt ${i} of ${MAX_RETRIES}...`);
       try {
-        await $`npm run changeset:publish`;
+        await checked($`npm run changeset:publish`, 'npm run changeset:publish');
         setOutput('published', 'true');
         setOutput('published_version', currentVersion);
         console.log(

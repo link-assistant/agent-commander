@@ -58,7 +58,8 @@ function createStdioApprovalBridge() {
       pending.set(request.id, resolve);
       // `raw` carries the unnormalized native frame; omit it from the relayed
       // event so the consumer sees a clean, tool-agnostic request.
-      const { raw: _raw, ...relayed } = request;
+      const relayed = { ...request };
+      delete relayed.raw;
       process.stdout.write(stringifyNdjsonLine({ value: relayed }));
     });
 }

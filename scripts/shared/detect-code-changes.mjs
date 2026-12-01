@@ -54,13 +54,10 @@ import { appendFileSync } from "fs";
  * @returns {string} - The trimmed command output
  */
 function exec(command) {
-  try {
-    return execSync(command, { encoding: "utf-8" }).trim();
-  } catch (error) {
-    console.error(`Error executing command: ${command}`);
-    console.error(error.message);
-    return "";
-  }
+  // Let failures propagate: returning "" here made a failed `git diff` look
+  // like "no files changed", which skipped every job (issue #72), and kept the
+  // HEAD^ fallback below from ever running.
+  return execSync(command, { encoding: "utf-8" }).trim();
 }
 
 /**

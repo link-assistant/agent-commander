@@ -10,6 +10,8 @@
  * - command-stream: Modern shell command execution with streaming support
  */
 
+import { checked } from '../shared/checked-command.mjs';
+
 // Load use-m dynamically
 const { use } = eval(
   await (await fetch('https://unpkg.com/use-m/use.js')).text()
@@ -25,7 +27,7 @@ try {
   console.log(`Current npm version: ${currentVersion}`);
 
   // Update npm to latest
-  await $`npm install -g npm@latest`;
+  await checked($`npm install -g npm@latest`, 'npm install -g npm@latest');
 
   // Get updated npm version
   const updatedResult = await $`npm --version`.run({ capture: true });

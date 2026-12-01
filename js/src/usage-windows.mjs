@@ -125,27 +125,26 @@ export function codexRateLimitWindows(snapshot) {
     ['primary', monthlyPlan ? MONTH_MINS : SESSION_MINS],
     ['secondary', WEEK_MINS],
   ];
-  const windows = [];
-  for (const [id, fallbackMins] of positions) {
-    const window = snapshot[id];
-    const usedPercent = finite(window?.used_percent ?? window?.usedPercent);
-    if (usedPercent === null) {
-      continue;
-    }
-    const mins =
-      finite(window.window_minutes ?? window.windowDurationMins) ??
-      fallbackMins;
-    windows.push(
-      makeWindow({
-        id,
-        kind: kindForMinutes(mins),
-        usedPercent,
-        resetsAt: window.resets_at ?? window.resetsAt,
-        mins,
-      })
-    );
+  return positions
+    .map(([id, fallbackMins]) => codexWindow(id, snapshot[id], fallbackMins))
+    .filter(Boolean);
+}
+
+// One Codex `primary` / `secondary` position as a window, or null.
+function codexWindow(id, window, fallbackMins) {
+  const usedPercent = finite(window?.used_percent ?? window?.usedPercent);
+  if (usedPercent === null) {
+    return null;
   }
-  return windows;
+  const mins =
+    finite(window.window_minutes ?? window.windowDurationMins) ?? fallbackMins;
+  return makeWindow({
+    id,
+    kind: kindForMinutes(mins),
+    usedPercent,
+    resetsAt: window.resets_at ?? window.resetsAt,
+    mins,
+  });
 }
 
 /**

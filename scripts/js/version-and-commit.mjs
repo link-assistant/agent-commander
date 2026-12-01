@@ -14,6 +14,8 @@
 
 import { readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync } from 'fs';
 
+import { checked } from '../shared/checked-command.mjs';
+
 // Load use-m dynamically
 const { use } = eval(
   await (await fetch('https://unpkg.com/use-m/use.js')).text()
@@ -126,9 +128,10 @@ function countChangesets() {
  */
 async function getVersion(source = 'local') {
   if (source === 'remote') {
-    const result = await $`git show origin/main:js/package.json`.run({
-      capture: true,
-    });
+    const result = await checked(
+      $`git show origin/main:js/package.json`.run({ capture: true }),
+      'git show origin/main:js/package.json'
+    );
     return JSON.parse(result.stdout).version;
   }
   return JSON.parse(readFileSync('./package.json', 'utf8')).version;
@@ -159,19 +162,23 @@ function syncRootPackageVersion(version) {
 async function main() {
   try {
     // Configure git
-    await $`git config user.name "github-actions[bot]"`;
-    await $`git config user.email "github-actions[bot]@users.noreply.github.com"`;
+    await checked($`git config user.name "github-actions[bot]"`, 'git config user.name');
+    await checked($`git config user.email "github-actions[bot]@users.noreply.github.com"`, 'git config user.email');
 
     // Check if remote main has advanced (handles re-runs after partial success)
     console.log('Checking for remote changes...');
-    await $`git fetch origin main`;
+    await checked($`git fetch origin main`, 'git fetch origin main');
 
-    const localHeadResult = await $`git rev-parse HEAD`.run({ capture: true });
+    const localHeadResult = await checked(
+      $`git rev-parse HEAD`.run({ capture: true }),
+      'git rev-parse HEAD'
+    );
     const localHead = localHeadResult.stdout.trim();
 
-    const remoteHeadResult = await $`git rev-parse origin/main`.run({
-      capture: true,
-    });
+    const remoteHeadResult = await checked(
+      $`git rev-parse origin/main`.run({ capture: true }),
+      'git rev-parse origin/main'
+    );
     const remoteHead = remoteHeadResult.stdout.trim();
 
     if (localHead !== remoteHead) {
@@ -198,7 +205,7 @@ async function main() {
         return;
       } else {
         console.log('Rebasing on remote main to incorporate changes...');
-        await $`git rebase origin/main`;
+        await checked($`git rebase origin/main`, 'git rebase origin/main');
       }
     }
 
@@ -211,14 +218,14 @@ async function main() {
       // Run instant version bump script
       // Rely on command-stream's auto-quoting for proper argument handling
       if (description) {
-        await $`node scripts/instant-version-bump.mjs --bump-type ${bumpType} --description ${description}`;
+        await checked($`node ../scripts/js/instant-version-bump.mjs --bump-type ${bumpType} --description ${description}`, 'instant version bump');
       } else {
-        await $`node scripts/instant-version-bump.mjs --bump-type ${bumpType}`;
+        await checked($`node ../scripts/js/instant-version-bump.mjs --bump-type ${bumpType}`, 'instant version bump');
       }
     } else {
       console.log('Running changeset version...');
       // Run changeset version to bump versions and update CHANGELOG
-      await $`npm run changeset:version`;
+      await checked($`npm run changeset:version`, 'npm run changeset:version');
     }
 
     // Get new version after bump
@@ -228,22 +235,25 @@ async function main() {
     setOutput('new_version', newVersion);
 
     // Check if there are changes to commit
-    const statusResult = await $`git status --porcelain`.run({ capture: true });
+    const statusResult = await checked(
+      $`git status --porcelain`.run({ capture: true }),
+      'git status --porcelain'
+    );
     const status = statusResult.stdout.trim();
 
     if (status) {
       console.log('Changes detected, committing...');
 
       // Stage all changes (package.json, package-lock.json, CHANGELOG.md, deleted changesets)
-      await $`git add -A`;
+      await checked($`git add -A`, 'git add -A');
 
       // Commit with version number as message
       const commitMessage = newVersion;
       const escapedMessage = commitMessage.replace(/"/g, '\\"');
-      await $`git commit -m "${escapedMessage}"`;
+      await checked($`git commit -m "${escapedMessage}"`, 'git commit -m');
 
       // Push directly to main
-      await $`git push origin main`;
+      await checked($`git push origin main`, 'git push origin main');
 
       console.log('\u2705 Version bump committed and pushed to main');
       setOutput('version_committed', 'true');
