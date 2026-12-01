@@ -11,6 +11,11 @@ import {
 
 const VALUE_OPTION_KEYS = new Set(['tool-arg']);
 const NUMERIC_OPTION_KEYS = new Set(['max-output-tokens', 'temperature']);
+// Flags that never take a value, so they do not swallow the next argument.
+const FLAG_OPTION_KEYS = new Set([
+  'gateway-standalone-web-search',
+  'no-gateway-standalone-web-search',
+]);
 
 /**
  * Parse command line arguments
@@ -36,6 +41,7 @@ export function parseArgs(args) {
       // Check if it's a flag (boolean) or has a value
       if (
         nextArg &&
+        !FLAG_OPTION_KEYS.has(key) &&
         (!nextArg.startsWith('--') || VALUE_OPTION_KEYS.has(key))
       ) {
         setOptionValue(options, key, nextArg);
@@ -98,18 +104,47 @@ function parseNumberOption(value, pattern) {
 }
 
 /**
+ * Read `--gateway-standalone-web-search` / `--no-gateway-standalone-web-search`;
+ * the last one given wins.
+ * @param {string[]} args - Process arguments
+ * @returns {boolean|undefined} The requested value, or undefined for the default
+ */
+function parseStandaloneWebSearchFlag(args) {
+  let value;
+  for (const arg of args) {
+    if (arg === '--gateway-standalone-web-search') {
+      value = true;
+    } else if (arg === '--no-gateway-standalone-web-search') {
+      value = false;
+    }
+  }
+  return value;
+}
+
+/**
  * Collect the `--gateway-*` flags into a `gateway` launch option.
  * @param {Object} parsed - Parsed options
- * @returns {Object|undefined} `{ baseUrl, router, tokenEnv }` when any flag is set
+ * @param {string[]} args - Process arguments (flag order decides the search flag)
+ * @returns {Object|undefined} `{ baseUrl, router, tokenEnv, standaloneWebSearch }` when any flag is set
  */
-function parseGatewayOption(parsed) {
+function parseGatewayOption(parsed, args) {
   const baseUrl = parsed['gateway-base-url'];
   const router = parsed['gateway-router'];
   const tokenEnv = parsed['gateway-token-env'];
-  if (baseUrl === undefined && router === undefined && tokenEnv === undefined) {
+  const standaloneWebSearch = parseStandaloneWebSearchFlag(args);
+  if (
+    baseUrl === undefined &&
+    router === undefined &&
+    tokenEnv === undefined &&
+    standaloneWebSearch === undefined
+  ) {
     return undefined;
   }
-  return { baseUrl, router, tokenEnv };
+  const gateway = { baseUrl, router, tokenEnv };
+  if (standaloneWebSearch !== undefined) {
+    gateway.standaloneWebSearch = standaloneWebSearch;
+  }
+  return gateway;
 }
 
 /**
@@ -154,7 +189,7 @@ export function parseStartAgentArgs(args) {
     additionalDirectories: getOptionValues(parsed, 'add-dir'),
     attachments: getOptionValues(parsed, 'attach'),
     jsonSchema: parsed['json-schema'],
-    gateway: parseGatewayOption(parsed),
+    gateway: parseGatewayOption(parsed, args),
     verbose: parsed.verbose || false,
     replayUserMessages: parsed['replay-user-messages'] || false,
     ...parsePermissionFlags(parsed),
@@ -226,6 +261,9 @@ Options:
                                    path is appended (claude, codex)
   --gateway-token-env <name>       Variable holding the gateway token; inherited by
                                    the tool, its value never reaches the command line
+  --[no-]gateway-standalone-web-search
+                                   The gateway serves Codex standalone web search
+                                   (alpha/search); default on with --gateway-router
   --verbose                        Enable verbose mode
   --read-only                      Enforce native read-only mode (agent: --permission-mode readonly)
   --plan-only                      Enforce native planning mode (agent: --permission-mode plan)

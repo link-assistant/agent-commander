@@ -217,7 +217,8 @@ pub fn build_args(options: &CodexBuildOptions) -> Vec<String> {
     if let Some(ref gateway) = launch.gateway {
         let (base_url, token_env) =
             resolve_gateway(gateway, "codex").unwrap_or_else(|error| panic!("{error}"));
-        for value in codex_gateway_overrides(&base_url, &token_env) {
+        let search = gateway.serves_standalone_web_search();
+        for value in codex_gateway_overrides(&base_url, &token_env, search) {
             args.push("-c".to_string());
             args.push(value);
         }

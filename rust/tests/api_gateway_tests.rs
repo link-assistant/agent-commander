@@ -11,13 +11,18 @@ use agent_commander::{
 };
 use std::process::Command;
 
-const CODEX_ROUTER_OVERRIDES: [&str; 5] = [
+const CODEX_ROUTER_OVERRIDES: [&str; 6] = [
     r#"model_provider="agent_commander_gateway""#,
     r#"model_providers.agent_commander_gateway.name="agent-commander gateway""#,
     r#"model_providers.agent_commander_gateway.base_url="https://router.example/api/services/codex/v1""#,
     r#"model_providers.agent_commander_gateway.env_key="ROUTER_TOKEN""#,
     r#"model_providers.agent_commander_gateway.wire_api="responses""#,
+    // link-assistant/router serves POST <base_url>/alpha/search (issue #74).
+    STANDALONE_SEARCH,
 ];
+
+const STANDALONE_SEARCH: &str =
+    "model_providers.agent_commander_gateway.supports_standalone_web_search=true";
 
 fn router() -> GatewayOptions {
     GatewayOptions::with_router("https://router.example/", "ROUTER_TOKEN")
@@ -80,25 +85,58 @@ fn claude_maps_the_gateway_to_base_url_and_api_key_helper() {
     );
 }
 
-#[test]
-fn codex_maps_the_gateway_to_a_custom_model_provider() {
+fn codex_overrides(gateway: GatewayOptions) -> Vec<String> {
     let args = codex::build_args(&codex::CodexBuildOptions {
         prompt: Some("hi".into()),
         launch: LaunchOptions {
-            gateway: Some(router()),
+            gateway: Some(gateway),
             ..Default::default()
         },
         ..Default::default()
     });
-    let overrides: Vec<&str> = args
-        .windows(2)
+    args.windows(2)
         .filter(|pair| pair[0] == "-c")
-        .map(|pair| pair[1].as_str())
-        .collect();
-    assert_eq!(overrides, CODEX_ROUTER_OVERRIDES);
+        .map(|pair| pair[1].clone())
+        .collect()
+}
+
+#[test]
+fn codex_maps_the_gateway_to_a_custom_model_provider() {
+    assert_eq!(codex_overrides(router()), CODEX_ROUTER_OVERRIDES);
     assert_eq!(
-        codex_gateway_overrides("http://127.0.0.1:8080/v1", "GW_TOKEN")[2],
+        codex_gateway_overrides("http://127.0.0.1:8080/v1", "GW_TOKEN", false)[2],
         r#"model_providers.agent_commander_gateway.base_url="http://127.0.0.1:8080/v1""#
+    );
+}
+
+#[test]
+fn codex_gateway_declares_standalone_web_search_for_the_router() {
+    // Issue #74: Codex 0.172 sends no hosted web_search tool to a Responses
+    // Lite model and installs web.run only for a provider declaring
+    // standalone search.
+    let has_search = |gateway| {
+        codex_overrides(gateway)
+            .iter()
+            .any(|o| o == STANDALONE_SEARCH)
+    };
+    assert!(has_search(router()));
+    assert!(!has_search(router().with_standalone_web_search(false)));
+    // A plain base URL may not serve alpha/search, so it is opt-in there.
+    let base_url = GatewayOptions::with_base_url("https://gw.example/v1", "T");
+    assert!(!codex_overrides(base_url.clone())
+        .iter()
+        .any(|o| o.contains("supports_standalone_web_search")));
+    assert!(has_search(base_url.with_standalone_web_search(true)));
+    assert!(!codex_gateway_overrides("https://gw", "T", false)
+        .iter()
+        .any(|o| o == STANDALONE_SEARCH));
+    // Claude has no such provider setting; the option changes nothing there.
+    assert_eq!(
+        build_agent_command(&command("claude", router())),
+        build_agent_command(&command(
+            "claude",
+            router().with_standalone_web_search(false)
+        ))
     );
 }
 
@@ -168,6 +206,7 @@ fn gateway_validation_rejects_malformed_options() {
         base_url: base_url.map(Into::into),
         router: router.map(Into::into),
         token_env: token_env.into(),
+        standalone_web_search: None,
     };
     for (gateway, expected) in [
         (gateway(None, None, "T"), "exactly one of baseUrl"),
@@ -205,6 +244,7 @@ fn gateway_validation_rejects_malformed_options() {
             base_url: None,
             router: Some("https://router.example".into()),
             token_env: "ROUTER_TOKEN".into(),
+            standalone_web_search: Some(true),
         }
     );
 }
@@ -296,19 +336,52 @@ fn start_agent_parses_and_validates_the_gateway_flags() {
         errors.iter().any(|e| e.contains("--gateway-token-env")),
         "{errors:?}"
     );
+    let gateway_args = [
+        "--gateway-base-url",
+        "https://gw/v1",
+        "--gateway-token-env",
+        "T",
+    ];
+    let search = |extra: &[&str]| {
+        let all: Vec<&str> = gateway_args.iter().chain(extra).copied().collect();
+        parse_start_agent_args(&args(&all))
+            .gateway
+            .unwrap()
+            .standalone_web_search
+    };
+    assert_eq!(search(&[]), None);
+    assert_eq!(
+        search(&["--gateway-standalone-web-search", "positional"]),
+        Some(true)
+    );
+    assert_eq!(
+        search(&[
+            "--gateway-standalone-web-search",
+            "--no-gateway-standalone-web-search"
+        ]),
+        Some(false)
+    );
+    let only_flag = parse_start_agent_args(&args(&["--gateway-standalone-web-search"]));
+    let errors = validate_start_agent_options(&only_flag).errors;
+    assert!(
+        errors.iter().any(|e| e.contains("exactly one of baseUrl")),
+        "{errors:?}"
+    );
 }
 
 #[test]
 fn start_agent_dry_run_prints_the_gateway_mapping() {
-    let run = |tool: &str| {
+    let run_with = |tool: &str, extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_start-agent"))
             .args(["--working-directory", ".", "--prompt", "hi", "--dry-run"])
             .args(["--gateway-router", "https://router.example"])
             .args(["--gateway-token-env", "ROUTER_TOKEN", "--tool", tool])
+            .args(extra)
             .env("ROUTER_TOKEN", "sk-cli")
             .output()
             .unwrap()
     };
+    let run = |tool: &str| run_with(tool, &[]);
     let codex = run("codex");
     let stdout = String::from_utf8_lossy(&codex.stdout);
     assert!(codex.status.success(), "{codex:?}");
@@ -316,6 +389,13 @@ fn start_agent_dry_run_prints_the_gateway_mapping() {
         stdout.contains("agent_commander_gateway.env_key"),
         "{stdout}"
     );
+    assert!(
+        stdout.contains("supports_standalone_web_search=true"),
+        "{stdout}"
+    );
+    let no_search = run_with("codex", &["--no-gateway-standalone-web-search"]);
+    assert!(no_search.status.success(), "{no_search:?}");
+    assert!(!String::from_utf8_lossy(&no_search.stdout).contains("supports_standalone_web_search"));
     assert!(stdout.contains("router.example/api/services/codex/v1"));
     assert!(!stdout.contains("sk-cli"));
     let claude = run("claude");

@@ -43,6 +43,8 @@ const CODEX_ROUTER_OVERRIDES = [
   'model_providers.agent_commander_gateway.base_url="https://router.example/api/services/codex/v1"',
   'model_providers.agent_commander_gateway.env_key="ROUTER_TOKEN"',
   'model_providers.agent_commander_gateway.wire_api="responses"',
+  // link-assistant/router serves POST <base_url>/alpha/search (issue #74).
+  'model_providers.agent_commander_gateway.supports_standalone_web_search=true',
 ];
 
 test('gateway capability is reported for claude and codex only', () => {
@@ -113,10 +115,11 @@ test('router preset derives each tool path and strips trailing slashes', () => {
   assert.deepStrictEqual(resolveGateway(ROUTER, 'claude'), {
     baseUrl: 'https://router.example/api/services/anthropic',
     tokenEnv: 'ROUTER_TOKEN',
+    standaloneWebSearch: true,
   });
   assert.deepStrictEqual(
     resolveGateway({ baseUrl: 'http://gw:8080/v1//', tokenEnv: 'T' }, 'codex'),
-    { baseUrl: 'http://gw:8080/v1', tokenEnv: 'T' }
+    { baseUrl: 'http://gw:8080/v1', tokenEnv: 'T', standaloneWebSearch: false }
   );
   assert.throws(
     () => resolveGateway(ROUTER, 'gemini'),
@@ -154,6 +157,10 @@ test('gateway validation rejects malformed options', () => {
     [{ router: 'https://a/#x', tokenEnv: 'T' }, /router.*fragment/],
     [{ baseUrl: 'https://a b', tokenEnv: 'T' }, /http\(s\) URL/],
     [{ baseUrl: 'https:///path', tokenEnv: 'T' }, /http\(s\) URL/],
+    [
+      { ...ROUTER, standaloneWebSearch: 'yes' },
+      /standaloneWebSearch.*must be a boolean/,
+    ],
   ]) {
     assert.throws(() => normalizeGateway(gateway), pattern);
     assert.throws(
@@ -165,7 +172,61 @@ test('gateway validation rejects malformed options', () => {
     baseUrl: null,
     router: 'https://router.example',
     tokenEnv: 'ROUTER_TOKEN',
+    standaloneWebSearch: true,
   });
+});
+
+/**
+ * The `-c` override values of a codex command.
+ * @param {Object} gateway - Gateway option
+ * @returns {string[]} Override values
+ */
+function codexOverrides(gateway) {
+  const args = getTool({ toolName: 'codex' }).buildArgs({
+    prompt: 'hi',
+    gateway,
+  });
+  return args.filter((_, index) => args[index - 1] === '-c');
+}
+
+const STANDALONE_SEARCH =
+  'model_providers.agent_commander_gateway.supports_standalone_web_search=true';
+
+test('codex gateway declares standalone web search for the router (issue #74)', () => {
+  // Codex 0.172 sends no hosted web_search tool to a Responses Lite model and
+  // installs web.run only for a provider declaring standalone search.
+  assert.ok(codexOverrides(ROUTER).includes(STANDALONE_SEARCH));
+  // A plain base URL may not serve alpha/search, so it is opt-in there.
+  const baseUrl = { baseUrl: 'https://gw.example/v1', tokenEnv: 'T' };
+  assert.ok(
+    !codexOverrides(baseUrl).some((value) =>
+      value.includes('supports_standalone_web_search')
+    )
+  );
+  assert.ok(
+    codexOverrides({ ...baseUrl, standaloneWebSearch: true }).includes(
+      STANDALONE_SEARCH
+    )
+  );
+  assert.ok(
+    !codexOverrides({ ...ROUTER, standaloneWebSearch: false }).includes(
+      STANDALONE_SEARCH
+    )
+  );
+  assert.ok(
+    !codexGatewayOverrides({ baseUrl: 'https://gw', tokenEnv: 'T' }).includes(
+      STANDALONE_SEARCH
+    )
+  );
+  // Claude has no such provider setting; the option changes nothing there.
+  assert.strictEqual(
+    buildAgentCommand({
+      ...base,
+      tool: 'claude',
+      gateway: { ...ROUTER, standaloneWebSearch: false },
+    }),
+    buildAgentCommand({ ...base, tool: 'claude', gateway: ROUTER })
+  );
 });
 
 test('docker isolation forwards only the token variable name', () => {
@@ -247,6 +308,43 @@ test('start-agent parses and validates the gateway flags', () => {
     validateStartAgentOptions(missingToken).errors.join('\n'),
     /--gateway-token-env/
   );
+  const gatewayArgs = [
+    '--gateway-base-url',
+    'https://gw.example/v1',
+    '--gateway-token-env',
+    'T',
+  ];
+  assert.strictEqual(
+    parseStartAgentArgs([
+      '--gateway-standalone-web-search',
+      'positional',
+      ...gatewayArgs,
+    ]).gateway.standaloneWebSearch,
+    true
+  );
+  assert.strictEqual(
+    parseStartAgentArgs([
+      ...gatewayArgs,
+      '--gateway-standalone-web-search',
+      '--no-gateway-standalone-web-search',
+    ]).gateway.standaloneWebSearch,
+    false
+  );
+  assert.ok(
+    !('standaloneWebSearch' in parseStartAgentArgs(gatewayArgs).gateway)
+  );
+  assert.match(
+    validateStartAgentOptions(
+      parseStartAgentArgs([
+        '--tool',
+        'codex',
+        '--working-directory',
+        '/tmp',
+        '--gateway-standalone-web-search',
+      ])
+    ).errors.join('\n'),
+    /exactly one of baseUrl/
+  );
 });
 
 test('start-agent --dry-run prints the gateway mapping', () => {
@@ -281,6 +379,10 @@ test('start-agent --dry-run prints the gateway mapping', () => {
   const codex = run('--tool', 'codex');
   assert.strictEqual(codex.status, 0, codex.stderr);
   assert.match(codex.stdout, /agent_commander_gateway\.env_key/);
+  assert.match(codex.stdout, /supports_standalone_web_search=true/);
+  const noSearch = run('--tool', 'codex', '--no-gateway-standalone-web-search');
+  assert.strictEqual(noSearch.status, 0, noSearch.stderr);
+  assert.doesNotMatch(noSearch.stdout, /supports_standalone_web_search/);
   assert.match(codex.stdout, /router\.example\/api\/services\/codex\/v1/);
   assert.doesNotMatch(codex.stdout, /sk-cli/);
   const claude = run('--tool', 'claude');

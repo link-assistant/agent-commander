@@ -10,6 +10,11 @@ use crate::tools::launch_options::{
 
 const VALUE_OPTION_KEYS: &[&str] = &["tool-arg"];
 const GENERATION_OPTION_KEYS: &[&str] = &["max-output-tokens", "temperature"];
+/// Flags that never take a value, so they do not swallow the next argument.
+const FLAG_OPTION_KEYS: &[&str] = &[
+    "gateway-standalone-web-search",
+    "no-gateway-standalone-web-search",
+];
 
 /// Parsed command line arguments
 #[derive(Debug, Clone, Default)]
@@ -73,7 +78,7 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
             let next_arg = args.get(i + 1);
 
             // Check if it's a flag (boolean) or has a value
-            if let Some(next) = next_arg {
+            if let Some(next) = next_arg.filter(|_| !FLAG_OPTION_KEYS.contains(&key.as_str())) {
                 if !next.starts_with("--") || VALUE_OPTION_KEYS.contains(&key.as_str()) {
                     parsed.options.entry(key).or_default().push(next.clone());
                     i += 1; // Skip next arg as it's the value
@@ -234,13 +239,28 @@ fn parse_gateway_option(parsed: &ParsedArgs) -> Option<GatewayOptions> {
     let base_url = parsed.get("gateway-base-url").cloned();
     let router = parsed.get("gateway-router").cloned();
     let token_env = parsed.get("gateway-token-env").cloned();
-    if base_url.is_none() && router.is_none() && token_env.is_none() {
+    // The last of --gateway-standalone-web-search / --no-... wins.
+    let standalone_web_search = parsed
+        .flags
+        .iter()
+        .rev()
+        .find_map(|flag| match flag.as_str() {
+            "gateway-standalone-web-search" => Some(true),
+            "no-gateway-standalone-web-search" => Some(false),
+            _ => None,
+        });
+    if base_url.is_none()
+        && router.is_none()
+        && token_env.is_none()
+        && standalone_web_search.is_none()
+    {
         return None;
     }
     Some(GatewayOptions {
         base_url,
         router,
         token_env: token_env.unwrap_or_default(),
+        standalone_web_search,
     })
 }
 
@@ -315,6 +335,9 @@ Options:
                                    path is appended (claude, codex)
   --gateway-token-env <name>       Variable holding the gateway token; inherited by
                                    the tool, its value never reaches the command line
+  --[no-]gateway-standalone-web-search
+                                   The gateway serves Codex standalone web search
+                                   (alpha/search); default on with --gateway-router
   --verbose                        Enable verbose mode
   --read-only                      Enforce native read-only mode (agent: --permission-mode readonly)
   --plan-only                      Enforce native planning mode (agent: --permission-mode plan)

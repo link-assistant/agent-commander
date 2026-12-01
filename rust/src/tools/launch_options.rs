@@ -46,11 +46,17 @@ pub struct LaunchOptions {
 /// variable holding the token. Only the
 /// variable name reaches the command line; the tool reads the value from its
 /// environment, which always inherits `token_env`.
+///
+/// `standalone_web_search` says the gateway serves Codex's standalone search
+/// route (`POST <base_url>/alpha/search`, issue #74); `None` means `true`
+/// with `router` (link-assistant/router serves it) and `false` with
+/// `base_url`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GatewayOptions {
     pub base_url: Option<String>,
     pub router: Option<String>,
     pub token_env: String,
+    pub standalone_web_search: Option<bool>,
 }
 
 impl GatewayOptions {
@@ -60,6 +66,7 @@ impl GatewayOptions {
             base_url: Some(base_url.into()),
             router: None,
             token_env: token_env.into(),
+            standalone_web_search: None,
         }
     }
 
@@ -69,7 +76,22 @@ impl GatewayOptions {
             base_url: None,
             router: Some(router.into()),
             token_env: token_env.into(),
+            standalone_web_search: None,
         }
+    }
+
+    /// Declare whether the gateway serves Codex's standalone search route.
+    #[must_use]
+    pub fn with_standalone_web_search(mut self, enabled: bool) -> Self {
+        self.standalone_web_search = Some(enabled);
+        self
+    }
+
+    /// Whether the gateway serves Codex's standalone search route: the
+    /// explicit setting, else `true` for a router origin.
+    pub fn serves_standalone_web_search(&self) -> bool {
+        self.standalone_web_search
+            .unwrap_or_else(|| self.router.is_some())
     }
 }
 
@@ -160,6 +182,7 @@ pub fn normalize_gateway(
         base_url,
         router,
         token_env: gateway.token_env.clone(),
+        standalone_web_search: Some(gateway.serves_standalone_web_search()),
     })
 }
 
@@ -210,16 +233,31 @@ pub fn claude_gateway_settings(token_env: &str) -> String {
 
 /// Codex `-c` overrides defining and selecting a custom provider whose
 /// bearer token Codex reads from `env_key`.
-pub fn codex_gateway_overrides(base_url: &str, token_env: &str) -> Vec<String> {
+///
+/// With `standalone_web_search`, the provider also declares
+/// `supports_standalone_web_search = true` (issue #74). Codex sends no hosted
+/// `web_search` tool to a Responses Lite model; it installs the standalone
+/// `web.run` tool (`POST <base_url>/alpha/search`) only for the built-in
+/// OpenAI provider or a provider with that flag (openai/codex rust-v0.172.0
+/// `core/src/tools/spec_plan.rs`, `ext/web-search/src/extension.rs`).
+pub fn codex_gateway_overrides(
+    base_url: &str,
+    token_env: &str,
+    standalone_web_search: bool,
+) -> Vec<String> {
     let prefix = format!("model_providers.{CODEX_GATEWAY_PROVIDER_ID}");
     let toml = |value: &str| Value::String(value.to_string()).to_string();
-    vec![
+    let mut overrides = vec![
         format!("model_provider={}", toml(CODEX_GATEWAY_PROVIDER_ID)),
         format!("{prefix}.name={}", toml("agent-commander gateway")),
         format!("{prefix}.base_url={}", toml(base_url)),
         format!("{prefix}.env_key={}", toml(token_env)),
         format!("{prefix}.wire_api={}", toml("responses")),
-    ]
+    ];
+    if standalone_web_search {
+        overrides.push(format!("{prefix}.supports_standalone_web_search=true"));
+    }
+    overrides
 }
 
 impl PartialEq for LaunchOptions {

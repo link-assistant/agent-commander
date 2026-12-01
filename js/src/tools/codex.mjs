@@ -75,9 +75,11 @@ export const mapModelToId = createModelMapper(modelMap);
  * @param {string|Object} [options.mcpConfig] - `{mcpServers}` object or inline JSON, sent as `-c mcp_servers={...}`
  * @param {string[]} [options.additionalDirectories] - Extra writable directories (`--add-dir`)
  * @param {string[]} [options.attachments] - Images attached to the prompt (`--image`)
- * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] -
+ * @param {{baseUrl?: string, router?: string, tokenEnv: string, standaloneWebSearch?: boolean}} [options.gateway] -
  *   API gateway: `-c` overrides selecting a custom provider whose bearer
- *   token Codex reads from `tokenEnv` (`env_key`)
+ *   token Codex reads from `tokenEnv` (`env_key`); with `standaloneWebSearch`
+ *   (default for `router`) the provider declares
+ *   `supports_standalone_web_search`
  * @returns {string[]} Array of CLI arguments (`jsonSchema` is added by `buildCommand`)
  */
 export function buildArgs(options) {
