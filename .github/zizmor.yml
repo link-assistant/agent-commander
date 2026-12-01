@@ -1,0 +1,13 @@
+# zizmor configuration — https://docs.zizmor.sh/configuration/
+# Same policy as link-foundation/js-ai-driven-development-pipeline-template.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # These publishers are trusted at tag granularity; every other
+        # action must be pinned to a full commit hash.
+        actions/*: ref-pin
+        github/*: ref-pin
+        docker/*: ref-pin
+        zizmorcore/*: ref-pin
+        '*': hash-pin
