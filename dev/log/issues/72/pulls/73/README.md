@@ -9,7 +9,7 @@ Pull request: https://github.com/link-assistant/agent-commander/pull/73
 | ----------------------------- | ------------------------------------------------------------------------------------- |
 | `issue-72.json`, `pr-73.json` | Issue and pull request as fetched with `gh` at the start of the work                  |
 | `runs.json`                   | The recent workflow runs of the repository (all branches)                             |
-| `ci-logs/run-*.log`           | Full logs of every failed run and of both runs of the release push `4961ca2`          |
+| `ci-logs/run-*.log.gz`        | Full logs of every failed run and of both runs of the release push `4961ca2`          |
 | `ci-logs/jobs-*.json`         | Job lists of the same runs (`runner_name`, `steps`, `conclusion`)                     |
 | `annotations-summary.txt`     | Every check annotation of the runs, counted                                           |
 | `*-before.txt`                | actionlint, zizmor and ESLint on `main` (`6ebe4a2`) before this PR                    |
@@ -39,7 +39,7 @@ Pull request: https://github.com/link-assistant/agent-commander/pull/73
   - Both real failures are true positives and were fixed on that branch.
 - 2026-11-30 18:41: push `4961ca2` (merge of PR #71) to `main`.
   - **Rust CI/CD 46487138734 fails.** `Rust Test (macos-latest)` was not acquired: "The job was not acquired by Runner of type hosted even after multiple attempts". Nothing reran it, so `Rust Build`, `Rust Release` and `Rust Instant Release` were skipped and the Rust release of that push never happened.
-  - **JavaScript CI/CD 46487138748 "succeeds".** In `JS Release`, `changeset version` died with `Error: spawn deno ENOENT` (`ci-logs/run-46487138748.log` line 9024). The script carried on regardless and committed a half-applied version bump. That is a false negative.
+  - **JavaScript CI/CD 46487138748 "succeeds".** In `JS Release`, `changeset version` died with `Error: spawn deno ENOENT` (`ci-logs/run-46487138748.log.gz` line 9024, read with `zcat`). The script carried on regardless and committed a half-applied version bump. That is a false negative.
 - 2026-12-01 06:59: issue #72 is opened.
 
 ## Root causes

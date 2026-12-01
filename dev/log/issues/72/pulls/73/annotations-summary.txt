@@ -6,8 +6,8 @@
       1 warning | Function 'completionState' has a complexity of 34. Maximum allowed is 15
       1 warning | Function 'buildAgentCommand' has a complexity of 17. Maximum allowed is 15
       1 warning | Function 'assessBackgroundTasks' has a complexity of 18. Maximum allowed is 15
-      1 warning | Function 'applyTaskEvent' has a complexity of 22. Maximum allowed is 15       
-      1 warning | Function 'agent' has too many lines (558). Maximum allowed is 150    
-      1 warning | Function 'agent' has a complexity of 29. Maximum allowed is 15       
+      1 warning | Function 'applyTaskEvent' has a complexity of 22. Maximum allowed is 15
+      1 warning | Function 'agent' has too many lines (558). Maximum allowed is 150
+      1 warning | Function 'agent' has a complexity of 29. Maximum allowed is 15
       1 warning | '_raw' is assigned a value but never used
       1 failure | The job was not acquired by Runner of type hosted even after multiple attempts
