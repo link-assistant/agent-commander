@@ -1,0 +1,95 @@
+name: Workflows
+
+# Lints the workflows themselves (issue #72). actionlint with its bundled
+# shellcheck caught 27 problems in `run:` blocks and zizmor 141 security
+# findings that no other check reported. Same jobs as
+# link-foundation/js-ai-driven-development-pipeline-template.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/**'
+      - '**.sh'
+      - 'scripts/shared/rerun-unacquired.mjs'
+      - 'scripts/shared/github-api.mjs'
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/**'
+      - '**.sh'
+      - 'scripts/shared/rerun-unacquired.mjs'
+      - 'scripts/shared/github-api.mjs'
+  workflow_dispatch:
+
+# Least-privilege default; these jobs only need to read the checked-out tree.
+permissions:
+  contents: read
+
+# Provide Git config to actions/checkout itself; checkout runs git init before
+# any workflow step can configure Git.
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+concurrency:
+  group: workflows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The Docker image bundles shellcheck, so this also lints every `run:`
+      # block; a native actionlint binary without shellcheck on PATH silently
+      # skips the shell checks. Pinned by digest because a mutable tag of a
+      # repository we do not control is arbitrary code execution. Re-resolve
+      # when bumping:
+      #   docker pull rhysd/actionlint:<tag> &&
+      #   docker inspect --format='{{index .RepoDigests 0}}' rhysd/actionlint:<tag>
+      - uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # v1.7.12
+        with:
+          args: -color
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check standalone shell scripts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/shellcheck-venv"
+          "$RUNNER_TEMP/shellcheck-venv/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.11.0.1
+          git ls-files -z '*.sh' | xargs -0 --no-run-if-empty "$RUNNER_TEMP/shellcheck-venv/bin/shellcheck"
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Annotations instead of SARIF, so the job fails loudly without code
+      # scanning. Low confidence, because artipacked (a checkout that forgets
+      # persist-credentials: false) reports at Low confidence. Reproduce with:
+      #   pipx run zizmor==1.30.1 --config .github/zizmor.yml --min-confidence low .
+      - uses: zizmorcore/zizmor-action@v0.6.4
+        with:
+          advanced-security: false
+          annotations: true
+          config: .github/zizmor.yml
+          min-confidence: low
+          version: 1.30.1
