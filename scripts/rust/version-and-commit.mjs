@@ -27,6 +27,8 @@ import {
 } from "./release-registry.mjs";
 import { hasStagedChanges } from "./staged-changes.mjs";
 
+import { checked } from "../shared/checked-command.mjs";
+
 // Load use-m dynamically
 const { use } = eval(
   await (await fetch("https://unpkg.com/use-m/use.js")).text(),
@@ -152,7 +154,10 @@ function updateCargoToml(newVersion) {
  * @returns {Promise<string[]>}
  */
 async function listRustReleaseTags() {
-  const result = await $`git tag --list "rust_*"`.run({ capture: true });
+  const result = await checked(
+    $`git tag --list "rust_*"`.run({ capture: true }),
+    "git tag --list",
+  );
   return result.stdout
     .split(/\r?\n/)
     .map((tag) => tag.trim())
@@ -268,14 +273,20 @@ ${newEntry}
 async function main() {
   try {
     // Configure git
-    await $`git config user.name "github-actions[bot]"`;
-    await $`git config user.email "github-actions[bot]@users.noreply.github.com"`;
+    await checked(
+      $`git config user.name "github-actions[bot]"`,
+      "git config user.name",
+    );
+    await checked(
+      $`git config user.email "github-actions[bot]@users.noreply.github.com"`,
+      "git config user.email",
+    );
 
     const current = getCurrentVersion();
     const packageName = getPackageName();
 
     try {
-      await $`git fetch --tags origin`;
+      await checked($`git fetch --tags origin`, "git fetch --tags");
     } catch (error) {
       console.warn(`Warning: Could not fetch remote tags: ${error.message}`);
     }
@@ -304,7 +315,7 @@ async function main() {
     collectChangelog(newVersion);
 
     // Stage Cargo.toml, collected changelog, and removed fragments
-    await $`git add Cargo.toml CHANGELOG.md changelog.d`;
+    await checked($`git add Cargo.toml CHANGELOG.md changelog.d`, "git add");
 
     // command-stream returns non-zero exit codes instead of throwing. Exit 1
     // from `git diff --quiet` means that the staged release commit is needed.
@@ -319,19 +330,19 @@ async function main() {
     const commitMsg = description
       ? `chore: release v${newVersion}\n\n${description}`
       : `chore: release v${newVersion}`;
-    await $`git commit -m ${commitMsg}`;
+    await checked($`git commit -m ${commitMsg}`, "git commit");
     console.log(`Committed version ${newVersion}`);
 
     // Create tag
     const tagMsg = description
       ? `[Rust] v${newVersion}\n\n${description}`
       : `[Rust] v${newVersion}`;
-    await $`git tag -a ${tag} -m ${tagMsg}`;
+    await checked($`git tag -a ${tag} -m ${tagMsg}`, "git tag");
     console.log(`Created tag ${tag}`);
 
     // Push changes and tag
-    await $`git push`;
-    await $`git push --tags`;
+    await checked($`git push`, "git push");
+    await checked($`git push --tags`, "git push --tags");
     console.log("Pushed changes and tags");
 
     setOutput("version_committed", "true");
