@@ -101,7 +101,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: npm install
+        run: npm ci
 
       - name: Check for changesets
         working-directory: js
@@ -149,7 +149,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: npm install
+        run: npm ci
 
       - name: Run ESLint
         working-directory: js
@@ -162,6 +162,13 @@ jobs:
       - name: Check code duplication
         working-directory: js
         run: npm run check:duplication
+
+      # The release log of run 46487138748 reported "9 vulnerabilities"
+      # (2 critical) without failing anything (issue #72). Fail on high and
+      # above; lower advisories are still printed in the log.
+      - name: Audit dependencies
+        working-directory: js
+        run: npm audit --audit-level=high
 
   js-test:
     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
@@ -197,7 +204,7 @@ jobs:
       - name: Install dependencies (Node.js)
         if: matrix.runtime == 'node'
         working-directory: js
-        run: npm install
+        run: npm ci
 
       - name: Run tests (Node.js)
         if: matrix.runtime == 'node'
@@ -267,7 +274,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: npm install
+        run: npm ci
 
       - name: Update npm for OIDC trusted publishing
         working-directory: js
@@ -334,7 +341,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: npm install
+        run: npm ci
 
       - name: Update npm for OIDC trusted publishing
         working-directory: js
