@@ -1,0 +1,1279 @@
+help[artipacked]: credential persistence through GitHub Actions artifacts
+  --> .github/workflows/e2e-gemini.yml:86:9
+   |
+86 |       - uses: actions/checkout@v7
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+   |
+   = note: audit confidence → Low
+   = note: this finding has an auto-fix
+   = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/e2e-gemini.yml:278:9
+    |
+278 |       - uses: actions/checkout@v7
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/e2e-gemini.yml:1:1
+    |
+  1 | / name: E2E Gemini CLI Test
+  2 | |
+  3 | | # Manual workflow for end-to-end testing with Gemini CLI
+  4 | | # This workflow tests the actual Gemini CLI integration using the free tier
+...   |
+430 | |           echo "- Tests gracefully skip if Gemini CLI is not available or not authenticated" >> $GITHUB_STEP_SUMMARY
+431 | |           echo "- Unit tests always run to verify implementation correctness" >> $GITHUB_STEP_SUMMARY
+    | |______________________________________________________________________________________________________^ default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+  --> .github/workflows/e2e-gemini.yml:45:3
+   |
+45 | /   verify-gemini-cli:
+46 | |     name: Verify Gemini CLI
+47 | |     runs-on: ubuntu-latest
+48 | |     outputs:
+...  |
+76 | |   # === JAVASCRIPT E2E TESTS ===
+   | |                                ^
+   | |                                |
+   | |________________________________this job
+   |                                  default permissions used due to no permissions: block
+   |
+   = note: audit confidence → Medium
+   = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/e2e-gemini.yml:77:3
+    |
+ 77 | /   js-e2e-gemini:
+ 78 | |     name: JS E2E Gemini Test
+ 79 | |     runs-on: ubuntu-latest
+ 80 | |     needs: [verify-gemini-cli]
+...   |
+268 | |   # === RUST E2E TESTS ===
+    | |                          ^
+    | |                          |
+    | |__________________________this job
+    |                            default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/e2e-gemini.yml:269:3
+    |
+269 | /   rust-e2e-gemini:
+270 | |     name: Rust E2E Gemini Test
+271 | |     runs-on: ubuntu-latest
+272 | |     needs: [verify-gemini-cli]
+...   |
+406 | |   # === SUMMARY ===
+    | |                   ^
+    | |                   |
+    | |___________________this job
+    |                     default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/e2e-gemini.yml:407:3
+    |
+407 | /   e2e-summary:
+408 | |     name: E2E Test Summary
+409 | |     runs-on: ubuntu-latest
+410 | |     needs: [verify-gemini-cli, js-e2e-gemini, rust-e2e-gemini]
+...   |
+430 | |           echo "- Tests gracefully skip if Gemini CLI is not available or not authenticated" >> $GITHUB_STEP_SUMMARY
+431 | |           echo "- Unit tests always run to verify implementation correctness" >> $GITHUB_STEP_SUMMARY
+    | |                                                                                                      ^
+    | |                                                                                                      |
+    | |______________________________________________________________________________________________________this job
+    |                                                                                                        default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/e2e-gemini.yml:424:34
+    |
+414 |         run: |
+    |         --- this run block
+...
+424 |           echo "- **Model:** ${{ github.event.inputs.model }}" >> $GITHUB_STEP_SUMMARY
+    |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/e2e-gemini.yml:425:35
+    |
+414 |         run: |
+    |         --- this run block
+...
+425 |           echo "- **Prompt:** ${{ github.event.inputs.test_prompt }}" >> $GITHUB_STEP_SUMMARY
+    |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/e2e-gemini.yml:426:36
+    |
+414 |         run: |
+    |         --- this run block
+...
+426 |           echo "- **Verbose:** ${{ github.event.inputs.verbose }}" >> $GITHUB_STEP_SUMMARY
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/e2e-gemini.yml:86:15
+   |
+86 |       - uses: actions/checkout@v7
+   |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/e2e-gemini.yml:89:15
+   |
+89 |         uses: actions/setup-node@v7
+   |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/e2e-gemini.yml:278:15
+    |
+278 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/e2e-gemini.yml:281:15
+    |
+281 |         uses: dtolnay/rust-toolchain@stable
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/e2e-gemini.yml:284:15
+    |
+284 |         uses: actions/cache@v6
+    |               ^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+help[adhoc-packages]: ad-hoc installation of packages
+  --> .github/workflows/e2e-gemini.yml:61:13
+   |
+53 |         run: |
+   |         --- this step
+...
+61 |             npm install -g @anthropic-ai/gemini-cli || npm install -g gemini-cli || {
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ installs a package outside of a lockfile
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#adhoc-packages
+
+help[adhoc-packages]: ad-hoc installation of packages
+  --> .github/workflows/e2e-gemini.yml:61:56
+   |
+53 |         run: |
+   |         --- this step
+...
+61 |             npm install -g @anthropic-ai/gemini-cli || npm install -g gemini-cli || {
+   |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^ installs a package outside of a lockfile
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#adhoc-packages
+
+help[adhoc-packages]: ad-hoc installation of packages
+   --> .github/workflows/e2e-gemini.yml:100:11
+    |
+ 98 |         run: |
+    |         --- this step
+ 99 |           # Try multiple installation methods
+100 |           npm install -g @google/gemini-cli 2>/dev/null || \
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ installs a package outside of a lockfile
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#adhoc-packages
+
+help[adhoc-packages]: ad-hoc installation of packages
+   --> .github/workflows/e2e-gemini.yml:101:11
+    |
+ 98 |         run: |
+    |         --- this step
+...
+101 |           npm install -g gemini-cli 2>/dev/null || \
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^ installs a package outside of a lockfile
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#adhoc-packages
+
+help[adhoc-packages]: ad-hoc installation of packages
+   --> .github/workflows/e2e-gemini.yml:296:11
+    |
+295 |         run: |
+    |         --- this step
+296 |           npm install -g @google/gemini-cli 2>/dev/null || \
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ installs a package outside of a lockfile
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#adhoc-packages
+
+help[adhoc-packages]: ad-hoc installation of packages
+   --> .github/workflows/e2e-gemini.yml:297:11
+    |
+295 |         run: |
+    |         --- this step
+296 |           npm install -g @google/gemini-cli 2>/dev/null || \
+297 |           npm install -g gemini-cli 2>/dev/null || \
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^ installs a package outside of a lockfile
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#adhoc-packages
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+  --> .github/workflows/e2e-qwen.yml:35:9
+   |
+35 |       - uses: actions/checkout@v7
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+   |
+   = note: audit confidence → Low
+   = note: this finding has an auto-fix
+   = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/e2e-qwen.yml:31:3
+    |
+ 31 | /   e2e-qwen-test:
+ 32 | |     name: Qwen Code E2E Test
+ 33 | |     runs-on: ubuntu-latest
+ 34 | |     steps:
+...   |
+230 | |           echo "  2. Authenticate: qwen then /auth"
+231 | |           echo "  3. Run: start-agent --tool qwen --working-directory ./project --prompt 'Your prompt'"
+    | |                                                                                                        ^
+    | |                                                                                                        |
+    | |________________________________________________________________________________________________________this job
+    |                                                                                                          default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+error[template-injection]: code injection via template expansion
+  --> .github/workflows/e2e-qwen.yml:54:24
+   |
+53 |         run: |
+   |         --- this run block
+54 |           mkdir -p ${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+  --> .github/workflows/e2e-qwen.yml:55:40
+   |
+53 |         run: |
+   |         --- this run block
+54 |           mkdir -p ${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}
+55 |           echo "# Test Project" > "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}/README.md"
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+  --> .github/workflows/e2e-qwen.yml:56:76
+   |
+53 |         run: |
+   |         --- this run block
+...
+56 |           echo "This is a test project for Qwen Code E2E testing." >> "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-t...
+   |                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+  --> .github/workflows/e2e-qwen.yml:63:19
+   |
+61 |         run: |
+   |         --- this run block
+62 |           echo "Testing Qwen Code CLI directly..."
+63 |           cd "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}"
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/e2e-qwen.yml:214:38
+    |
+207 |         run: |
+    |         --- this run block
+...
+214 |             --working-directory "${{ github.event.inputs.working_directory || '/tmp/qwen-e2e-test' }}" \
+    |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/e2e-qwen.yml:215:27
+    |
+207 |         run: |
+    |         --- this run block
+...
+215 |             --prompt "${{ github.event.inputs.test_prompt || 'Hello, respond with a single word: working' }}" \
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/e2e-qwen.yml:216:26
+    |
+207 |         run: |
+    |         --- this run block
+...
+216 |             --model "${{ github.event.inputs.model || 'qwen3-coder' }}" \
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/e2e-qwen.yml:35:15
+   |
+35 |       - uses: actions/checkout@v7
+   |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/e2e-qwen.yml:38:15
+   |
+38 |         uses: actions/setup-node@v7
+   |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+help[adhoc-packages]: ad-hoc installation of packages
+  --> .github/workflows/e2e-qwen.yml:48:11
+   |
+47 |         run: |
+   |         --- this step
+48 |           npm install -g @qwen-code/qwen-code@latest
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ installs a package outside of a lockfile
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#adhoc-packages
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+  --> .github/workflows/js.yml:54:9
+   |
+54 |         - uses: actions/checkout@v7
+   |  _________^
+55 | |         with:
+56 | |           fetch-depth: 0
+   | |________________________^ does not set persist-credentials: false
+   |
+   = note: audit confidence → Low
+   = note: this finding has an auto-fix
+   = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+  --> .github/workflows/js.yml:77:9
+   |
+77 |         - uses: actions/checkout@v7
+   |  _________^
+78 | |         with:
+79 | |           fetch-depth: 0
+   | |________________________^ does not set persist-credentials: false
+   |
+   = note: audit confidence → Low
+   = note: this finding has an auto-fix
+   = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/js.yml:119:9
+    |
+119 |       - uses: actions/checkout@v7
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/js.yml:162:9
+    |
+162 |       - uses: actions/checkout@v7
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/js.yml:228:9
+    |
+228 |         - uses: actions/checkout@v7
+    |  _________^
+229 | |         with:
+230 | |           fetch-depth: 0
+    | |________________________^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/js.yml:291:9
+    |
+291 |         - uses: actions/checkout@v7
+    |  _________^
+292 | |         with:
+293 | |           fetch-depth: 0
+    | |________________________^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/js.yml:338:9
+    |
+338 |         - uses: actions/checkout@v7
+    |  _________^
+339 | |         with:
+340 | |           fetch-depth: 0
+    | |________________________^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/js.yml:1:1
+    |
+  1 | / name: JavaScript CI/CD
+  2 | |
+  3 | | on:
+  4 | |   # Pull request branches are checked by the pull_request event only, so a
+...   |
+390 | |             2. Merge this PR to main
+391 | |             3. The automated JavaScript release workflow will publish to npm and create a GitHub release
+    | |_________________________________________________________________________________________________________^ default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+  --> .github/workflows/js.yml:41:3
+   |
+41 | /   detect-changes:
+42 | |     name: Detect Changes
+43 | |     runs-on: ubuntu-24.04
+44 | |     if: github.event_name != 'workflow_dispatch'
+...  |
+68 | |           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+69 | |         run: node scripts/shared/detect-code-changes.mjs
+   | |                                                        ^
+   | |                                                        |
+   | |________________________________________________________this job
+   |                                                          default permissions used due to no permissions: block
+   |
+   = note: audit confidence → Medium
+   = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/js.yml:71:3
+    |
+ 71 | /   js-changeset-check:
+ 72 | |     name: JS Changeset Check
+ 73 | |     runs-on: ubuntu-24.04
+ 74 | |     needs: [detect-changes]
+...   |
+103 | |           fi
+104 | |           echo "Found $CHANGESET_COUNT changeset file(s)"
+    | |                                                         ^
+    | |                                                         |
+    | |_________________________________________________________this job
+    |                                                           default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/js.yml:106:3
+    |
+106 | /   js-lint:
+107 | |     name: JS Lint
+108 | |     runs-on: ubuntu-24.04
+109 | |     needs: [detect-changes]
+...   |
+139 | |         working-directory: js
+140 | |         run: npm run check:duplication
+    | |                                      ^
+    | |                                      |
+    | |______________________________________this job
+    |                                        default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/js.yml:142:3
+    |
+142 | /   js-test:
+143 | |     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
+144 | |     runs-on: ${{ matrix.os }}
+145 | |     needs: [detect-changes, js-changeset-check, js-lint]
+...   |
+207 | |         # Execa's terminal color detection reads the OS release on Windows.
+208 | |         run: deno test --minimum-dependency-age=0 --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/**/*.test.mjs
+    | |                                                                                                                                                         ^
+    | |                                                                                                                                                         |
+    | |_________________________________________________________________________________________________________________________________________________________this job
+    |                                                                                                                                                           default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+info[template-injection]: code injection via template expansion
+   --> .github/workflows/js.yml:277:82
+    |
+277 |         run: node ../scripts/js/create-github-release.mjs --release-version "${{ steps.publish.outputs.published_version }}" --repo...
+    |         --- this run block                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/js.yml:312:88
+    |
+312 |         run: node ../scripts/js/version-and-commit.mjs --mode instant --bump-type "${{ github.event.inputs.bump_type }}" --descript...
+    |         --- this run block                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/js.yml:312:141
+    |
+312 | ...   run: node ../scripts/js/version-and-commit.mjs --mode instant --bump-type "${{ github.event.inputs.bump_type }}" --description "${{ github.event.inputs.description }}"
+    |       --- this run block                                                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+info[template-injection]: code injection via template expansion
+   --> .github/workflows/js.yml:325:82
+    |
+325 |         run: node ../scripts/js/create-github-release.mjs --release-version "${{ steps.publish.outputs.published_version }}" --repo...
+    |         --- this run block                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/js.yml:350:26
+    |
+349 |         run: |
+    |         --- this run block
+350 |           BUMP_TYPE="${{ github.event.inputs.bump_type }}"
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/js.yml:351:28
+    |
+349 |         run: |
+    |         --- this run block
+350 |           BUMP_TYPE="${{ github.event.inputs.bump_type }}"
+351 |           DESCRIPTION="${{ github.event.inputs.description }}"
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/js.yml:54:15
+   |
+54 |       - uses: actions/checkout@v7
+   |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/js.yml:59:15
+   |
+59 |         uses: actions/setup-node@v7
+   |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/js.yml:77:15
+   |
+77 |       - uses: actions/checkout@v7
+   |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/js.yml:82:15
+   |
+82 |         uses: actions/setup-node@v7
+   |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:119:15
+    |
+119 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:122:15
+    |
+122 |         uses: actions/setup-node@v7
+    |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:162:15
+    |
+162 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:166:15
+    |
+166 |         uses: actions/setup-node@v7
+    |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:182:15
+    |
+182 |         uses: oven-sh/setup-bun@v2
+    |               ^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:198:15
+    |
+198 |         uses: denoland/setup-deno@v2
+    |               ^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:228:15
+    |
+228 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:233:15
+    |
+233 |         uses: actions/setup-node@v7
+    |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:291:15
+    |
+291 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:296:15
+    |
+296 |         uses: actions/setup-node@v7
+    |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:338:15
+    |
+338 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:343:15
+    |
+343 |         uses: actions/setup-node@v7
+    |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/js.yml:372:15
+    |
+372 |         uses: peter-evans/create-pull-request@v8
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+  --> .github/workflows/rust.yml:55:9
+   |
+55 |         - uses: actions/checkout@v7
+   |  _________^
+56 | |         with:
+57 | |           fetch-depth: 0
+   | |________________________^ does not set persist-credentials: false
+   |
+   = note: audit confidence → Low
+   = note: this finding has an auto-fix
+   = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+  --> .github/workflows/rust.yml:78:9
+   |
+78 |         - uses: actions/checkout@v7
+   |  _________^
+79 | |         with:
+80 | |           fetch-depth: 0
+   | |________________________^ does not set persist-credentials: false
+   |
+   = note: audit confidence → Low
+   = note: this finding has an auto-fix
+   = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/rust.yml:106:9
+    |
+106 |       - uses: actions/checkout@v7
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/rust.yml:154:9
+    |
+154 |       - uses: actions/checkout@v7
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/rust.yml:184:9
+    |
+184 |       - uses: actions/checkout@v7
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/rust.yml:224:9
+    |
+224 |         - uses: actions/checkout@v7
+    |  _________^
+225 | |         with:
+226 | |           fetch-depth: 0
+227 | |           token: ${{ secrets.GITHUB_TOKEN }}
+    | |____________________________________________^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/rust.yml:348:9
+    |
+348 |         - uses: actions/checkout@v7
+    |  _________^
+349 | |         with:
+350 | |           fetch-depth: 0
+351 | |           token: ${{ secrets.GITHUB_TOKEN }}
+    | |____________________________________________^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+help[artipacked]: credential persistence through GitHub Actions artifacts
+   --> .github/workflows/rust.yml:442:9
+    |
+442 |         - uses: actions/checkout@v7
+    |  _________^
+443 | |         with:
+444 | |           fetch-depth: 0
+    | |________________________^ does not set persist-credentials: false
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#artipacked
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/rust.yml:1:1
+    |
+  1 | / name: Rust CI/CD
+  2 | |
+  3 | | on:
+  4 | |   # Pull request branches are checked by the pull_request event only, so a
+...   |
+503 | |             2. Merge this PR to main
+504 | |             3. The automated Rust release workflow will publish to crates.io and create a GitHub release
+    | |_________________________________________________________________________________________________________^ default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+  --> .github/workflows/rust.yml:44:3
+   |
+44 | /   detect-changes:
+45 | |     name: Detect Changes
+46 | |     runs-on: ubuntu-24.04
+47 | |     if: github.event_name != 'workflow_dispatch'
+...  |
+69 | |           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+70 | |         run: node scripts/shared/detect-code-changes.mjs
+   | |                                                        ^
+   | |                                                        |
+   | |________________________________________________________this job
+   |                                                          default permissions used due to no permissions: block
+   |
+   = note: audit confidence → Medium
+   = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+  --> .github/workflows/rust.yml:72:3
+   |
+72 | /   rust-changelog-check:
+73 | |     name: Rust Changelog Check
+74 | |     runs-on: ubuntu-24.04
+75 | |     needs: [detect-changes]
+...  |
+91 | |           fi
+92 | |           echo "Found $FRAGMENTS changelog fragment(s)"
+   | |                                                       ^
+   | |                                                       |
+   | |_______________________________________________________this job
+   |                                                         default permissions used due to no permissions: block
+   |
+   = note: audit confidence → Medium
+   = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/rust.yml:94:3
+    |
+ 94 | /   rust-lint:
+ 95 | |     name: Rust Lint
+ 96 | |     runs-on: ubuntu-24.04
+ 97 | |     needs: [detect-changes]
+...   |
+133 | |         working-directory: rust
+134 | |         run: node ../scripts/rust/check-file-size.mjs
+    | |                                                     ^
+    | |                                                     |
+    | |_____________________________________________________this job
+    |                                                       default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/rust.yml:136:3
+    |
+136 | /   rust-test:
+137 | |     name: Rust Test (${{ matrix.os }})
+138 | |     runs-on: ${{ matrix.os }}
+139 | |     needs: [detect-changes, rust-changelog-check]
+...   |
+175 | |         working-directory: rust
+176 | |         run: cargo test --doc --verbose
+    | |                                       ^
+    | |                                       |
+    | |_______________________________________this job
+    |                                         default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+warning[excessive-permissions]: overly broad permissions
+   --> .github/workflows/rust.yml:178:3
+    |
+178 | /   rust-build:
+179 | |     name: Rust Build
+180 | |     runs-on: ubuntu-24.04
+181 | |     needs: [rust-lint, rust-test]
+...   |
+205 | |         working-directory: rust
+206 | |         run: cargo package --list --allow-dirty
+    | |                                               ^
+    | |                                               |
+    | |_______________________________________________this job
+    |                                                 default permissions used due to no permissions: block
+    |
+    = note: audit confidence → Medium
+    = help: audit documentation → https://docs.zizmor.sh/audits/#excessive-permissions
+
+error[template-injection]: code injection via template expansion
+  --> .github/workflows/rust.yml:86:59
+   |
+84 |         run: |
+   |         --- this run block
+85 |           FRAGMENTS=$(find changelog.d -name "*.md" ! -name "README.md" 2>/dev/null | wc -l)
+86 |           CHANGED_FILES=$(git diff --name-only origin/${{ github.base_ref }}...HEAD)
+   |                                                           ^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+   |
+   = note: audit confidence → High
+   = note: this finding has an auto-fix
+   = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+info[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:258:75
+    |
+258 |         run: node ../scripts/rust/version-and-commit.mjs --bump-type "${{ steps.bump_type.outputs.bump_type }}"
+    |         --- this run block                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+info[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:323:32
+    |
+321 |         run: |
+    |         --- this run block
+322 |           PACKAGE_NAME=$(grep '^name = ' Cargo.toml | head -1 | sed 's/name = "\(.*\)"/\1/')
+323 |           RELEASE_VERSION="${{ steps.version.outputs.new_version }}"
+    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+info[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:325:34
+    |
+321 |         run: |
+    |         --- this run block
+...
+325 |             RELEASE_VERSION="${{ steps.current_version.outputs.version }}"
+    |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:369:75
+    |
+369 |         run: node ../scripts/rust/version-and-commit.mjs --bump-type "${{ github.event.inputs.bump_type }}" --description "${{ gith...
+    |         --- this run block                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:369:128
+    |
+369 | ...   run: node ../scripts/rust/version-and-commit.mjs --bump-type "${{ github.event.inputs.bump_type }}" --description "${{ github.event.inputs.description }}"
+    |       --- this run block                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+info[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:427:36
+    |
+424 |         run: |
+    |         --- this run block
+...
+427 |             --release-version "${{ steps.version.outputs.new_version }}" \
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → Low
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:449:26
+    |
+448 |         run: |
+    |         --- this run block
+449 |           BUMP_TYPE="${{ github.event.inputs.bump_type }}"
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[template-injection]: code injection via template expansion
+   --> .github/workflows/rust.yml:450:28
+    |
+448 |         run: |
+    |         --- this run block
+449 |           BUMP_TYPE="${{ github.event.inputs.bump_type }}"
+450 |           DESCRIPTION="${{ github.event.inputs.description }}"
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may expand into attacker-controllable code
+    |
+    = note: audit confidence → High
+    = note: this finding has an auto-fix
+    = help: audit documentation → https://docs.zizmor.sh/audits/#template-injection
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/rust.yml:55:15
+   |
+55 |       - uses: actions/checkout@v7
+   |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/rust.yml:60:15
+   |
+60 |         uses: actions/setup-node@v7
+   |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+  --> .github/workflows/rust.yml:78:15
+   |
+78 |       - uses: actions/checkout@v7
+   |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+   |
+   = note: audit confidence → High
+   = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:106:15
+    |
+106 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:109:15
+    |
+109 |         uses: dtolnay/rust-toolchain@stable
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:114:15
+    |
+114 |         uses: actions/cache@v6
+    |               ^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:154:15
+    |
+154 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:157:15
+    |
+157 |         uses: dtolnay/rust-toolchain@stable
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:160:15
+    |
+160 |         uses: actions/cache@v6
+    |               ^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:184:15
+    |
+184 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:187:15
+    |
+187 |         uses: dtolnay/rust-toolchain@stable
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:190:15
+    |
+190 |         uses: actions/cache@v6
+    |               ^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:224:15
+    |
+224 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:230:15
+    |
+230 |         uses: dtolnay/rust-toolchain@stable
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:233:15
+    |
+233 |         uses: actions/setup-node@v7
+    |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:348:15
+    |
+348 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:354:15
+    |
+354 |         uses: dtolnay/rust-toolchain@stable
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:357:15
+    |
+357 |         uses: actions/setup-node@v7
+    |               ^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:442:15
+    |
+442 |       - uses: actions/checkout@v7
+    |               ^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+error[unpinned-uses]: unpinned action reference
+   --> .github/workflows/rust.yml:485:15
+    |
+485 |         uses: peter-evans/create-pull-request@v8
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ action is not pinned to a hash (required by blanket policy)
+    |
+    = note: audit confidence → High
+    = help: audit documentation → https://docs.zizmor.sh/audits/#unpinned-uses
+
+141 findings (30 suppressed, 36 unsafe fixes): 6 informational, 25 low, 17 medium, 63 high
