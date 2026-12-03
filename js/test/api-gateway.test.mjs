@@ -47,12 +47,12 @@ const CODEX_ROUTER_OVERRIDES = [
   'model_providers.agent_commander_gateway.supports_standalone_web_search=true',
 ];
 
-test('gateway capability is reported for claude and codex only', () => {
+test('gateway capability is reported for Claude, Codex, Agent and OpenCode', () => {
   const supported = Object.values(tools)
     .filter((tool) => getLaunchCapabilities(tool).gateway)
     .map((tool) => tool.name)
     .sort();
-  assert.deepStrictEqual(supported, ['claude', 'codex']);
+  assert.deepStrictEqual(supported, ['agent', 'claude', 'codex', 'opencode']);
 });
 
 test('claude maps the gateway to ANTHROPIC_BASE_URL and an apiKeyHelper', () => {
@@ -111,6 +111,8 @@ test('router preset derives each tool path and strips trailing slashes', () => {
   assert.deepStrictEqual(ROUTER_SERVICE_PATHS, {
     claude: '/api/services/anthropic',
     codex: '/api/services/codex/v1',
+    agent: '/api/services/openai/v1',
+    opencode: '/api/services/openai/v1',
   });
   assert.deepStrictEqual(resolveGateway(ROUTER, 'claude'), {
     baseUrl: 'https://router.example/api/services/anthropic',
@@ -128,11 +130,11 @@ test('router preset derives each tool path and strips trailing slashes', () => {
 });
 
 test('tools without a gateway mapping reject the option by name', () => {
-  for (const tool of ['gemini', 'qwen', 'opencode', 'agent']) {
+  for (const tool of ['gemini', 'qwen']) {
     assert.throws(
       () => buildAgentCommand({ ...base, tool, gateway: ROUTER }),
       new RegExp(
-        `Tool "${tool}" does not support an API gateway \\(--gateway-base-url / --gateway-router\\)\\. Choose one of: claude, codex; or omit the option\\.`
+        `Tool "${tool}" does not support an API gateway \\(--gateway-base-url / --gateway-router\\)\\. Choose one of: claude, codex, opencode, agent; or omit the option\\.`
       )
     );
   }
@@ -235,6 +237,7 @@ test('docker isolation forwards only the token variable name', () => {
     tool: 'codex',
     gateway: ROUTER,
     isolation: 'docker',
+    dockerImage: 'example/tool:1',
     containerName: 'c1',
   });
   assert.match(command, / -e ROUTER_TOKEN /);
@@ -524,3 +527,88 @@ test('agent - a missing gateway token fails before the tool starts', async () =>
     /exactly one of baseUrl/
   );
 });
+
+test(
+  'Agent and OpenCode receive a merged gateway provider in their child environment',
+  { skip: !onLinux },
+  async (t) => {
+    const workingDirectory = await mkdtemp(
+      join(tmpdir(), 'ac-gateway-provider-')
+    );
+    t.after(() => rm(workingDirectory, { recursive: true, force: true }));
+    const executable = join(workingDirectory, 'tool');
+    const providerId = 'agent_commander_gateway';
+    const model = 'vendor/model';
+    const inputConfig = {
+      model,
+      permission: { edit: 'deny' },
+      enabled_providers: ['existing'],
+      disabled_providers: [providerId, 'disabled'],
+      provider: {
+        existing: { name: 'Existing provider' },
+        [providerId]: {
+          options: { timeout: 2000 },
+          models: { [model]: { name: 'My model' } },
+        },
+      },
+    };
+    for (const [tool, variable] of [
+      ['agent', 'LINK_ASSISTANT_AGENT_CONFIG_CONTENT'],
+      ['opencode', 'OPENCODE_CONFIG_CONTENT'],
+    ]) {
+      await writeFile(
+        executable,
+        `#!/bin/bash
+[ "$ROUTER_TOKEN" = "synthetic-token" ] || exit 6
+printf '%s\\n' "$*"
+printenv ${variable}
+`,
+        { mode: 0o700 }
+      );
+      const controller = agent({
+        tool,
+        workingDirectory,
+        prompt: 'hi',
+        gateway: ROUTER,
+        inheritEnv: false,
+        toolOptions: {
+          executable,
+          env: {
+            [variable]: JSON.stringify(inputConfig),
+            ROUTER_TOKEN: 'synthetic-token',
+          },
+        },
+      });
+      await controller.start({ attached: false });
+      const { output, exitCode } = await controller.stop();
+      assert.equal(exitCode, 0, output.plain);
+      const [argv, serialized] = output.plain.trim().split('\n');
+      assert.match(argv, /--model agent_commander_gateway\/vendor\/model/);
+      assert.doesNotMatch(argv, /synthetic-token/);
+      const config = JSON.parse(serialized);
+      assert.deepEqual(config.permission, inputConfig.permission);
+      assert.deepEqual(config.provider.existing, inputConfig.provider.existing);
+      assert.deepEqual(config.enabled_providers, ['existing', providerId]);
+      assert.deepEqual(config.disabled_providers, ['disabled']);
+      assert.deepEqual(config.provider[providerId], {
+        npm: '@ai-sdk/openai-compatible',
+        options: {
+          timeout: 2000,
+          baseURL: 'https://router.example/api/services/openai/v1',
+          apiKey: tool === 'agent' ? 'synthetic-token' : '{env:ROUTER_TOKEN}',
+        },
+        models: inputConfig.provider[providerId].models,
+      });
+      const dockerCommand = buildAgentCommand({
+        ...base,
+        tool,
+        model,
+        gateway: ROUTER,
+        isolation: 'docker',
+        dockerImage: 'example/tool:1',
+      });
+      assert.match(dockerCommand, new RegExp(`-e ${variable} `));
+      assert.match(dockerCommand, /-e ROUTER_TOKEN /);
+    }
+  }
+);

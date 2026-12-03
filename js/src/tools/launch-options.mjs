@@ -234,6 +234,8 @@ export function codexMcpServersOverride(mcpConfig) {
 export const ROUTER_SERVICE_PATHS = Object.freeze({
   claude: '/api/services/anthropic',
   codex: '/api/services/codex/v1',
+  agent: '/api/services/openai/v1',
+  opencode: '/api/services/openai/v1',
 });
 
 /**
@@ -425,9 +427,9 @@ export function codexGatewayOverrides({
 }
 
 /**
- * Describe what a tool natively supports among the launch options.
+ * Describe the tool's launch options and controller features.
  * @param {Object} toolConfig - Tool configuration
- * @returns {{reasoningEffort: boolean, reasoningEfforts: string[]|null, maxOutputTokens: boolean, temperature: boolean, mcpConfig: boolean, strictMcpConfig: boolean, additionalDirectories: boolean, attachments: boolean, jsonSchema: boolean, gateway: boolean}}
+ * @returns {{reasoningEffort: boolean, reasoningEfforts: string[]|null, maxOutputTokens: boolean, temperature: boolean, mcpConfig: boolean, strictMcpConfig: boolean, additionalDirectories: boolean, attachments: boolean, jsonSchema: boolean, gateway: boolean, timeoutMs: boolean}}
  */
 export function getLaunchCapabilities(toolConfig) {
   return {
@@ -441,6 +443,7 @@ export function getLaunchCapabilities(toolConfig) {
     attachments: Boolean(toolConfig?.supportsAttachments),
     jsonSchema: Boolean(toolConfig?.supportsJsonSchema),
     gateway: Boolean(toolConfig?.supportsGateway),
+    timeoutMs: true,
   };
 }
 

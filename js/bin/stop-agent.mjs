@@ -46,8 +46,10 @@ async function main() {
       dryRun: options.dryRun,
     });
 
-    console.log('Agent stopped successfully');
-    process.exit(result.exitCode);
+    if (result.exitCode === 0) {
+      console.log('Agent stopped successfully');
+    }
+    process.exitCode = result.exitCode ?? 1;
   } catch (error) {
     console.error('Error:', error.message);
     process.exit(1);

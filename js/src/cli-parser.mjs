@@ -3,17 +3,33 @@
  * Simple argument parser without external dependencies
  */
 
+import { validateDockerOptions } from './docker.mjs';
+import { validateTimeout } from './run-deadline.mjs';
 import {
   normalizeGateway,
   validateMaxOutputTokens,
   validateTemperature,
 } from './tools/launch-options.mjs';
 
-const VALUE_OPTION_KEYS = new Set(['tool-arg']);
-const NUMERIC_OPTION_KEYS = new Set(['max-output-tokens', 'temperature']);
+const VALUE_OPTION_KEYS = new Set(['tool-arg', 'docker-arg']);
+const NUMERIC_OPTION_KEYS = new Set([
+  'max-output-tokens',
+  'temperature',
+  'timeout-ms',
+  'close-timeout-ms',
+]);
+const EQUALS_OPTION_KEYS = new Set([
+  ...NUMERIC_OPTION_KEYS,
+  'docker-arg',
+  'docker-image',
+  'docker-network',
+  'docker-memory',
+  'docker-cpus',
+]);
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
   'gateway-standalone-web-search',
+  'docker-keep-container',
   'no-gateway-standalone-web-search',
 ]);
 
@@ -32,7 +48,7 @@ export function parseArgs(args) {
     if (arg.startsWith('--')) {
       const key = arg.slice(2);
       const equals = key.indexOf('=');
-      if (equals !== -1 && NUMERIC_OPTION_KEYS.has(key.slice(0, equals))) {
+      if (equals !== -1 && EQUALS_OPTION_KEYS.has(key.slice(0, equals))) {
         setOptionValue(options, key.slice(0, equals), key.slice(equals + 1));
         continue;
       }
@@ -200,7 +216,18 @@ export function parseStartAgentArgs(args) {
     toolArgs: getOptionValues(parsed, 'tool-arg'),
     toolEnv: getOptionValues(parsed, 'tool-env'),
     skipDefaultSafetyFlags: parsed['skip-default-safety-flags'] || false,
-    isolation: parsed.isolation || 'none',
+    timeoutMs: parseNumberOption(parsed['timeout-ms'], /^\d+$/),
+    closeTimeoutMs: parseNumberOption(parsed['close-timeout-ms'], /^\d+$/),
+    isolation: parsed.isolation || parsed.isolated || 'none',
+    dockerImage: parsed['docker-image'],
+    dockerNetwork: parsed['docker-network'],
+    dockerMemory: parsed['docker-memory'],
+    dockerCpus: parsed['docker-cpus'],
+    dockerArgs:
+      parsed['docker-arg'] === true
+        ? [true]
+        : getOptionValues(parsed, 'docker-arg'),
+    dockerKeepContainer: parsed['docker-keep-container'] === true,
     screenName: parsed['screen-name'],
     containerName: parsed['container-name'],
     dryRun: parsed['dry-run'] || false,
@@ -255,10 +282,10 @@ Options:
                                    codex --image, opencode --file)
   --json-schema <json>             JSON Schema for the final answer (claude, qwen
                                    --json-schema; codex --output-schema)
-  --gateway-base-url <url>         Route the tool through an API gateway (claude,
-                                   codex); needs --gateway-token-env
+  --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
+                                   agent, opencode); needs --gateway-token-env
   --gateway-router <origin>        link-assistant/router origin; the tool's service
-                                   path is appended (claude, codex)
+                                   path is appended (claude, codex, agent, opencode)
   --gateway-token-env <name>       Variable holding the gateway token; inherited by
                                    the tool, its value never reaches the command line
   --[no-]gateway-standalone-web-search
@@ -280,6 +307,14 @@ Options:
   --isolation <mode>               Isolation mode: none, screen, docker (default: none)
   --screen-name <name>             Screen session name (required for screen isolation)
   --container-name <name>          Container name (required for docker isolation)
+  --docker-image <image>           Image with Bash and the tool (required for Docker)
+  --docker-network <network>       Docker network or mode (e.g. none)
+  --docker-memory <limit>          Docker memory limit (e.g. 512m)
+  --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
+  --docker-arg <arg>               Extra docker run argument (repeatable)
+  --docker-keep-container          Keep the container after it exits
+  --timeout-ms <ms>                 Overall deadline for an attached run
+  --close-timeout-ms <ms>           Grace before SIGKILL and after a final result
   --detached                       Run in detached mode
   --dry-run                        Show command without executing
   --help, -h                       Show this help message
@@ -320,7 +355,7 @@ Examples:
 
   # With docker isolation (attached)
   start-agent --tool claude --working-directory "/tmp/dir" \\
-    --isolation docker --container-name my-container
+    --isolation docker --container-name my-container --docker-image my-tool-image
 
   # Dry run
   start-agent --tool claude --working-directory "/tmp/dir" --dry-run
@@ -392,8 +427,15 @@ export function validateStartAgentOptions(options) {
     errors.push('--screen-name is required for screen isolation');
   }
 
-  if (options.isolation === 'docker' && !options.containerName) {
-    errors.push('--container-name is required for docker isolation');
+  try {
+    validateTimeout(options.timeoutMs, '--timeout-ms');
+    validateTimeout(options.closeTimeoutMs, '--close-timeout-ms', 0);
+    if (options.timeoutMs !== undefined && options.detached) {
+      errors.push('--timeout-ms requires an attached run');
+    }
+    validateDockerStart(options, errors);
+  } catch (error) {
+    errors.push(error.message);
   }
 
   if (
@@ -407,6 +449,15 @@ export function validateStartAgentOptions(options) {
     valid: errors.length === 0,
     errors,
   };
+}
+
+function validateDockerStart(options, errors) {
+  if (options.isolation === 'docker') {
+    if (typeof options.containerName !== 'string' || !options.containerName) {
+      errors.push('--container-name is required for docker isolation');
+    }
+    validateDockerOptions(options);
+  }
 }
 
 /**

@@ -5,19 +5,22 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { validateDockerOptions } from './docker.mjs';
+import { validateTimeout, watchRunDeadline } from './run-deadline.mjs';
 import {
   buildAgentCommand,
   buildScreenStopCommand,
   buildDockerStopCommand,
 } from './command-builder.mjs';
 import {
+  DEFAULT_KILL_AFTER_MS,
   executeCommand,
   executeDetached,
   setupSignalHandler,
   startCommand,
 } from './executor.mjs';
 import { isToolSupported, resolveToolConfig, tools } from './tools/index.mjs';
-import { buildChildEnvironment } from './tools/shell.mjs';
+import { buildChildEnvironment, escapeArg } from './tools/shell.mjs';
 import {
   assertLaunchOptionsSupported,
   definedLaunchOptions,
@@ -35,6 +38,7 @@ import {
 } from './codex-rollout.mjs';
 import { applyClaudeTranscriptUsageLimit } from './claude-transcript.mjs';
 import { requireCompletedResult } from './completion.mjs';
+import { prepareCompatibleGateway } from './openai-compatible-gateway.mjs';
 import { authRefusalStatus } from './api-status.mjs';
 import {
   createStdoutMessageReader,
@@ -169,6 +173,7 @@ function validateAgentOptions(options) {
   if (isolation === 'docker' && !options.containerName) {
     throw new Error('containerName is required for docker isolation');
   }
+  validateTimeout(options.timeoutMs);
 }
 
 /**
@@ -445,7 +450,11 @@ export class AgentController {
    * @param {Object} launchOptions - Launch options
    * @param {Object} run - Start options with defaults applied
    */
-  assertStartSupported(launchOptions, { dryRun, detached }) {
+  assertStartSupported(
+    launchOptions,
+    { dryRun, detached, timeoutMs, closeTimeoutMs },
+    env
+  ) {
     const { tool, approveEach, liveInput, isolation } = this.config;
     const { toolConfig, gatewayTokenEnv } = this;
     assertLaunchOptionsSupported({
@@ -460,11 +469,7 @@ export class AgentController {
     });
     // The token is read by the tool from its environment; fail before any
     // side effect when the host did not provide it.
-    if (
-      gatewayTokenEnv &&
-      !dryRun &&
-      !buildChildEnvironment(this.childEnvOptions)[gatewayTokenEnv]
-    ) {
+    if (gatewayTokenEnv && !dryRun && !env[gatewayTokenEnv]) {
       throw new Error(
         `gateway.tokenEnv: environment variable ${gatewayTokenEnv} is not set or empty`
       );
@@ -480,10 +485,19 @@ export class AgentController {
     if (liveInput && !supportsLiveInput(toolConfig)) {
       throw new Error(liveInputUnsupportedError({ tool }));
     }
-    if (liveInput && !dryRun && (detached || isolation !== 'none')) {
+    if (
+      this.streamingInput &&
+      !dryRun &&
+      (detached || isolation === 'screen')
+    ) {
       throw new Error(
-        'liveInput needs an attached run without isolation (stdin is piped to the tool).'
+        'liveInput and permission relaying need an attached run without screen isolation.'
       );
+    }
+    validateTimeout(timeoutMs);
+    validateTimeout(closeTimeoutMs, 'closeTimeoutMs', 0);
+    if (timeoutMs !== undefined && detached) {
+      throw new Error('timeoutMs requires an attached run.');
     }
   }
 
@@ -520,7 +534,7 @@ export class AgentController {
    * @param {Object} run - Start options with defaults applied
    * @returns {Promise<Object>} Command options
    */
-  async buildCommandOptions(launchOptions, { dryRun, detached }) {
+  async buildCommandOptions(launchOptions, { dryRun, detached, attached }) {
     const { config, toolConfig } = this;
     const { tool, prompt, systemPrompt } = config;
     // In relay mode the prompt is delivered as the initial NDJSON user frame
@@ -541,6 +555,13 @@ export class AgentController {
       isolation: config.isolation,
       screenName: config.screenName,
       containerName: config.containerName,
+      dockerImage: config.dockerImage,
+      dockerNetwork: config.dockerNetwork,
+      dockerMemory: config.dockerMemory,
+      dockerCpus: config.dockerCpus,
+      dockerArgs: config.dockerArgs,
+      dockerKeepContainer: config.dockerKeepContainer,
+      dockerTty: attached && !config.json && process.stdout.isTTY === true,
       detached,
       readOnly: config.readOnly,
       planOnly: config.planOnly,
@@ -579,28 +600,44 @@ export class AgentController {
       detached: false,
       attached: true,
       signalHandlers: this.config.handleSignals,
+      timeoutMs: this.config.timeoutMs,
     });
 
     const launchOptions = this.launchOptions();
-    this.assertStartSupported(launchOptions, run);
+    const env = buildChildEnvironment(this.childEnvOptions);
+    if (this.config.isolation === 'docker') {
+      validateDockerOptions(this.config);
+    }
+    this.assertStartSupported(launchOptions, run, env);
+    const model = prepareCompatibleGateway({
+      tool: this.config.tool,
+      gateway: launchOptions.gateway,
+      model: this.config.model,
+      env,
+    });
     this.createOutputStream(run.onMessage);
 
     try {
       const commandOptions = await this.buildCommandOptions(launchOptions, run);
+      commandOptions.model = model;
       if (!run.dryRun) {
         await this.moveInlineValuesToFiles(commandOptions);
       }
 
+      if (!run.dryRun && !run.detached && this.config.isolation === 'docker') {
+        commandOptions.dockerCidFile = join(
+          await this.ensurePromptTempDir(),
+          'container.cid'
+        );
+        this.dockerCidFile = commandOptions.dockerCidFile;
+      }
       this.command = buildAgentCommand(commandOptions);
-      // Variable values reach the child through the spawn environment, never
-      // through the command line (issue #60).
-      const env = buildChildEnvironment(this.childEnvOptions);
-
       if (run.dryRun) {
         logDryRun(this.command);
         return;
       }
 
+      this.closeTimeoutMs = run.closeTimeoutMs;
       this.installSignalHandler(run);
       if (run.detached) {
         await this.startDetached(env);
@@ -618,7 +655,7 @@ export class AgentController {
    * @param {Object} run - Start options with defaults applied
    */
   installSignalHandler({ signalHandlers, detached }) {
-    if (signalHandlers && !detached && this.config.isolation === 'none') {
+    if (signalHandlers && !detached) {
       this.removeSignalHandler = setupSignalHandler(async () => {
         this.processHandle?.terminate();
         if (this.processHandle?.waitForExit) {
@@ -635,7 +672,16 @@ export class AgentController {
    */
   async startDetached(env) {
     const { isolation, screenName, containerName } = this.config;
-    this.processHandle = await executeDetached(this.command, { env });
+    if (isolation === 'docker') {
+      const handle = await startCommand(this.command, { env, attached: false });
+      if ((await handle.waitForExit()) !== 0) {
+        throw new Error(
+          handle.getOutput().stderr.trim() || 'docker run failed'
+        );
+      }
+    } else {
+      this.processHandle = await executeDetached(this.command, { env });
+    }
     console.log(`Agent started in detached mode`);
     if (isolation === 'screen') {
       console.log(`Screen session: ${screenName}`);
@@ -679,14 +725,31 @@ export class AgentController {
    * @param {Object} env - Child environment
    * @param {Object} run - Start options with defaults applied
    */
-  async startAttached(env, { attached, onOutput }) {
+  async startAttached(env, { attached, onOutput, timeoutMs }) {
     const { tool, prompt, systemPrompt } = this.config;
+    this.deadlineFinished = undefined;
     this.processHandle = await startCommand(this.command, {
       attached,
       pipeStdin: this.streamingInput,
       env,
       ...this.outputHandlers(onOutput),
     });
+    if (timeoutMs !== undefined) {
+      this.deadlineFinished = watchRunDeadline(
+        this.processHandle,
+        timeoutMs,
+        () => this.closeTimeoutMs ?? DEFAULT_KILL_AFTER_MS,
+        {
+          dockerCidFile: this.dockerCidFile,
+          screenName:
+            this.config.isolation === 'screen'
+              ? escapeArg(this.config.screenName)
+              : undefined,
+          env,
+        }
+      );
+    }
+
     // A refusal parsed before the handle was assigned stops it now.
     this.authRefusal && this.processHandle.terminate?.();
 
@@ -784,14 +847,22 @@ export class AgentController {
    */
   async stop(stopOptions = {}) {
     const { isolation } = this.config;
+    if (this.deadlineFinished) {
+      validateTimeout(stopOptions.closeTimeoutMs, 'closeTimeoutMs', 0);
+    }
 
     // For isolation modes, send stop command
-    if (isolation === 'screen' || isolation === 'docker') {
+    if (
+      (isolation === 'screen' || isolation === 'docker') &&
+      (stopOptions.dryRun ||
+        !this.processHandle?.waitForExit ||
+        (isolation === 'screen' && !this.deadlineFinished))
+    ) {
       return await this.stopIsolated(stopOptions);
     }
 
     // For no isolation, wait for process to complete and collect output
-    if (isolation === 'none') {
+    if (['none', 'docker', 'screen'].includes(isolation)) {
       return await this.collectResult(stopOptions);
     }
 
@@ -817,6 +888,7 @@ export class AgentController {
       const result = await executeCommand(stopCommand, {
         dryRun,
         attached: true,
+        env: buildChildEnvironment(this.childEnvOptions),
       });
       return stopCommandResult({
         tool,
@@ -890,10 +962,14 @@ export class AgentController {
     const { tool } = this.config;
     const { toolConfig } = this;
 
+    this.closeTimeoutMs = stopOptions.closeTimeoutMs ?? this.closeTimeoutMs;
     try {
       await this.endInputAfterLastTurn();
-      const { exitCode, terminatedAfterResult } =
-        await this.waitForExit(stopOptions);
+      const { exitCode, terminatedAfterResult } = await this.waitForExit({
+        ...stopOptions,
+        closeTimeoutMs: this.closeTimeoutMs,
+      });
+      const timedOut = await this.deadlineFinished?.();
       const { stdout, stderr, signal } = this.processHandle.getOutput();
 
       // Combine stdout and stderr for plain output
@@ -930,9 +1006,19 @@ export class AgentController {
         authRefusal: this.authRefusal,
       });
       await this.applySessionFileFacts(metadata, parsedOutput);
+      if (timedOut) {
+        Object.assign(metadata, {
+          exitCode: null,
+          success: false,
+          errorDuringExecution: true,
+          errorType: 'timeout',
+          errorMessage: 'The agent exceeded its run deadline.',
+        });
+      }
 
       return {
-        exitCode,
+        exitCode: timedOut ? null : exitCode,
+        ...(timedOut ? { errorType: 'timeout' } : {}),
         output: {
           plain: plainOutput,
           parsed: parsedOutput,
@@ -1004,7 +1090,10 @@ export class AgentController {
   async cancel() {
     let terminatedAfterResult = false;
     const { processHandle } = this;
-    if (this.config.isolation === 'none' && processHandle) {
+    if (this.config.isolation !== 'none') {
+      return await this.stopIsolated({});
+    }
+    if (processHandle) {
       terminatedAfterResult =
         processHandle.getOutput?.().hasExited !== true &&
         hasFinalResult(this.config.tool, this.currentMessages());

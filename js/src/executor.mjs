@@ -85,6 +85,7 @@ export async function executeCommand(command, options = {}) {
     onStdout,
     onStderr,
     onExit,
+    env,
   } = options;
 
   if (dryRun) {
@@ -97,6 +98,7 @@ export async function executeCommand(command, options = {}) {
     attached,
     onStdout,
     onStderr,
+    env,
   });
   const exitCode = await handle.waitForExit();
   const { stdout, stderr, signal } = handle.getOutput();
