@@ -708,7 +708,9 @@ mod tests {
         assert!(command.contains("docker run"));
         assert!(command.contains("-d"));
         assert!(command.contains("--name my-container"));
-        assert!(command.contains("-v /tmp/test:/tmp/test"));
+        let mount_path = std::path::absolute(&options.working_directory).unwrap();
+        let path = mount_path.display();
+        assert!(command.contains(&format!("-v {}", escape_arg(&format!("{path}:{path}")))));
     }
 
     #[test]

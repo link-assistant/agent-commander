@@ -4,12 +4,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { resolve } from 'node:path';
 import {
   buildAgentCommand,
   buildScreenStopCommand,
   buildDockerStopCommand,
   buildPipedCommand,
 } from '../src/command-builder.mjs';
+import { escapeArg } from '../src/tools/shell.mjs';
 
 test('buildAgentCommand - basic no isolation with known tool (claude)', () => {
   const command = buildAgentCommand({
@@ -71,9 +73,10 @@ test('buildAgentCommand - screen isolation', () => {
 });
 
 test('buildAgentCommand - docker isolation', () => {
+  const workingDirectory = '/tmp/test';
   const command = buildAgentCommand({
     tool: 'claude',
-    workingDirectory: '/tmp/test',
+    workingDirectory,
     isolation: 'docker',
     dockerImage: 'example/tool:1',
     containerName: 'my-container',
@@ -83,7 +86,8 @@ test('buildAgentCommand - docker isolation', () => {
   assert.ok(command.includes('docker run'));
   assert.ok(command.includes('-d'));
   assert.ok(command.includes('--name my-container'));
-  assert.ok(command.includes('-v /tmp/test:/tmp/test'));
+  const mountPath = resolve(workingDirectory);
+  assert.ok(command.includes(`-v ${escapeArg(`${mountPath}:${mountPath}`)}`));
 });
 
 test('buildAgentCommand - with model (claude)', () => {
