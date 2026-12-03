@@ -415,7 +415,7 @@ pub fn apply_codex_rollout_usage_limit(
         return false;
     };
     if metadata.tool != "codex"
-        || metadata.exit_code == 0
+        || metadata.exit_code == Some(0)
         || metadata.signal.is_some()
         || metadata.limit_reached
     {

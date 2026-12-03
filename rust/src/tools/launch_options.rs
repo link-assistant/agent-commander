@@ -35,7 +35,7 @@ pub struct LaunchOptions {
     /// `--append-system-prompt`)
     pub append_system_prompt_file: Option<String>,
     /// Route the tool through an API gateway (`--gateway-base-url` /
-    /// `--gateway-router` with `--gateway-token-env`; claude, codex)
+    /// `--gateway-router` with `--gateway-token-env`; claude, codex, agent, opencode)
     pub gateway: Option<GatewayOptions>,
 }
 
@@ -99,6 +99,8 @@ impl GatewayOptions {
 pub const ROUTER_SERVICE_PATHS: &[(&str, &str)] = &[
     ("claude", "/api/services/anthropic"),
     ("codex", "/api/services/codex/v1"),
+    ("agent", "/api/services/openai/v1"),
+    ("opencode", "/api/services/openai/v1"),
 ];
 
 /// Codex provider id used for the gateway; Codex does not let `-c` redefine
@@ -319,6 +321,8 @@ pub struct LaunchCapabilities {
     pub json_schema: bool,
     /// Whether the tool can be routed through an API gateway (`gateway`)
     pub gateway: bool,
+    /// Whether the controller can enforce an attached run deadline.
+    pub timeout: bool,
 }
 
 /// Claude Code `--effort` levels
@@ -388,7 +392,8 @@ pub fn launch_capabilities(tool: &str) -> LaunchCapabilities {
         additional_directories: dirs,
         attachments,
         json_schema,
-        gateway: matches!(tool, "claude" | "codex"),
+        gateway: matches!(tool, "claude" | "codex" | "agent" | "opencode"),
+        timeout: true,
     }
 }
 

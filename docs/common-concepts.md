@@ -48,7 +48,8 @@ Both packages map launch options to native per-run controls. Unsupported options
 | `additionalDirectories` / `launch.additional_directories` / `--add-dir`                        | `--add-dir`                                              | `exec --add-dir`                        | ❌                                       | `--include-directories` | `--include-directories` | ❌              |
 | `attachments` / `launch.attachments` / `--attach`                                              | ❌ (live-input images)                                   | `--image` (`exec` and `exec resume`)    | `run --file`                             | ❌ (live-input images)  | ❌                      | ❌              |
 | `jsonSchema` / `launch.json_schema` / `--json-schema`                                          | `--json-schema`                                          | `--output-schema <(printf ...)`         | ❌                                       | `--json-schema`         | ❌                      | ❌              |
-| `gateway` / `launch.gateway` / `--gateway-base-url`, `--gateway-router`, `--gateway-token-env` | `ANTHROPIC_BASE_URL` + `--settings {"apiKeyHelper":...}` | `-c model_provider=...` (5–6 overrides) | ❌                                       | ❌                      | ❌                      | ❌              |
+| `gateway` / `launch.gateway` / `--gateway-base-url`, `--gateway-router`, `--gateway-token-env` | `ANTHROPIC_BASE_URL` + `--settings {"apiKeyHelper":...}` | `-c model_provider=...` (5–6 overrides) | `OPENCODE_CONFIG_CONTENT` | ❌ | ❌ | `LINK_ASSISTANT_AGENT_CONFIG_CONTENT` |
+| `timeoutMs` / `timeout` / `--timeout-ms` | Yes | Yes | Yes | Yes | Yes | Yes |
 
 The output-token budget is a positive integer up to `9,007,199,254,740,991`. Claude Code and OpenCode receive it in their child environment. The typed option takes precedence over an inherited or caller-supplied value for the same variable. The bound applies to individual model responses. The native CLI and model can impose lower limits. Temperature accepts finite non-negative numbers, including zero, and the model provider determines its supported range.
 
@@ -62,9 +63,10 @@ Codex's context-window and compaction settings control input accounting. Its cur
 
 - Claude Code gets `ANTHROPIC_BASE_URL=<url>` and `--settings '{"apiKeyHelper":"printenv <TOKEN_ENV>"}'`. Its credential variables (`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`) are unset with `env -u` so they cannot outrank the helper, unless one of them is the token variable itself. A caller's own `--settings` would replace this one, and `printenv` needs a Unix shell.
 - Codex gets five `-c` overrides: `model_provider="agent_commander_gateway"` and, for that provider, `name`, `base_url`, `env_key="<TOKEN_ENV>"` and `wire_api="responses"`. Codex reads the token from the named variable. When the gateway serves Codex's standalone search route (`POST <base_url>/alpha/search`), a sixth override `supports_standalone_web_search=true` is added. This is the default for `router`, because link-assistant/router serves that route; for `baseUrl` it is off unless `standaloneWebSearch: true` (`--gateway-standalone-web-search`) is set, and `standaloneWebSearch: false` (`--no-gateway-standalone-web-search`) turns it off for `router` (issue #74). Codex 0.172 sends no hosted `web_search` tool to a Responses Lite model. It installs the standalone `web.run` tool instead, but only for the built-in OpenAI provider or a provider with this flag, so without it a Lite model behind the gateway has no web search tool at all. Non-Lite models still get the hosted `web_search` tool unless the caller also enables Codex's `standalone_web_search` feature. Claude Code ignores the option.
-- `router` is a preset for link-assistant/router: the origin gets the tool's service path appended (`/api/services/anthropic` for Claude Code, `/api/services/codex/v1` for Codex). `baseUrl` and `router` are mutually exclusive.
+- Agent and OpenCode get an `@ai-sdk/openai-compatible` provider named `agent_commander_gateway`. The library merges it into the child's `LINK_ASSISTANT_AGENT_CONFIG_CONTENT` or `OPENCODE_CONFIG_CONTENT` JSON. Set `model` or `--model` to the gateway's model ID. An existing `model` in the inline config also works. The native CLI receives `agent_commander_gateway/<model>` and the gateway receives the original ID, including any slashes. Agent gets the key in its child environment config. OpenCode resolves an environment reference in its config.
+- The `router` preset appends `/api/services/anthropic` for Claude Code, `/api/services/codex/v1` for Codex and `/api/services/openai/v1` for Agent and OpenCode. `baseUrl` and `router` are mutually exclusive.
 
-The base URL must be an `http(s)` URL with a host and without credentials, a query or a fragment; trailing slashes are removed. `tokenEnv` must be a valid variable name. The token variable is always passed to the child, even when `inheritEnv` restricts the inherited environment, and Docker isolation forwards it with `-e NAME`. A real run fails before the tool starts when the variable is unset or empty; `--dry-run` only prints the command. OpenCode, Qwen Code, Gemini CLI and agent configure providers in their own configuration files and have no per-run base URL and token pair, so they reject the option. `getLaunchCapabilities` / `launch_capabilities` report `gateway`. The interactive TUI path does not apply launch options, including `gateway`.
+The base URL must be an `http(s)` URL with a host and without credentials, a query or a fragment; trailing slashes are removed. `tokenEnv` must be a valid variable name. The token variable is always passed to the child, even when `inheritEnv` restricts the inherited environment, and Docker isolation forwards it with `-e NAME`. A real run fails before the tool starts when the variable is unset or empty; `--dry-run` only prints the command. Qwen Code and Gemini CLI reject the gateway option. `getLaunchCapabilities` / `launch_capabilities` report `gateway`. The interactive TUI path does not apply launch options, including `gateway`.
 
 ### Structured output
 
@@ -77,6 +79,27 @@ The base URL must be an `http(s)` URL with a host and without credentials, a que
 The value is `null` / `None` when no structured answer was found or the Codex answer is not JSON. Gemini 0.64, OpenCode 1.19 and agent 0.26 have no schema flag, so they reject the option. `extractStructuredOutput` / `extract_structured_output` are exported for callers that read the streams themselves. Rust compacts the schema with `serde_json`, which writes object keys in sorted order.
 
 A top-level `$schema` dialect declaration is dropped before the schema reaches any tool (issue #68). Claude Code validates the schema with Ajv's default draft-07 instance, so the draft 2020-12 URI that zod 4's `z.toJSONSchema()` writes fails with `no schema with key or ref "https://json-schema.org/draft/2020-12/schema"`. The declaration carries no constraint; nested `$schema` keys are kept.
+
+## Docker isolation
+
+Use an image containing Bash and the selected agent CLI. The working directory is mounted at the same path inside the container. Temporary files prepared for the tool and a supplied prompt file are mounted read-only. Docker receives the names of explicitly supplied child variables and any gateway variables. The Docker client reads their values from its environment.
+
+```bash
+start-agent --tool claude --working-directory /tmp/project --prompt "Summarize this project" \
+  --isolation docker --container-name summarize --docker-image my-claude-image \
+  --docker-network model-egress --docker-memory 512m --docker-cpus 1.5 \
+  --docker-arg=--label --docker-arg='job=summarize project'
+```
+
+JavaScript uses `dockerImage`, `dockerNetwork`, `dockerMemory`, `dockerCpus`, `dockerArgs` and `dockerKeepContainer`. Rust takes `docker: DockerOptions` with `image`, `network`, `memory`, `cpus`, `args` and `keep_container`. Each extra argument is one Docker argv entry. Use `--docker-network none` for offline work. Select a network that can reach the gateway for model calls.
+
+Attached runs collect output via `stop()`. Docker opens stdin for live input and allocates a TTY for plain terminal output when the controller is not piping input. Docker removes the container after it exits. Use `--docker-keep-container` to retain it, or `--detached` to let it run independently. Use `stop-agent --isolation docker --container-name summarize` to stop a detached container.
+
+## Run deadlines
+
+Set `timeoutMs` on `agent()` or `start()` in JavaScript, or `timeout: Some(Duration::from_millis(...))` on `AgentOptions` or `AgentStartOptions` in Rust. The CLI accepts `--timeout-ms`. The deadline starts when the child launches. It applies to attached runs, including those with output streaming disabled. `getLaunchCapabilities` reports `timeoutMs` and `launch_capabilities` reports `timeout`.
+
+On expiry the controller signals the process group on Unix, the immediate child on Windows, or the container under Docker isolation. It allows up to `closeTimeoutMs` / `close_timeout` / `--close-timeout-ms` (5 seconds by default) for graceful exit before forcing termination. Set the grace at start if you might defer calling `stop()`. The result includes captured output and partial usage, with `exitCode: null` / `exit_code: None` and an error type of `timeout`. The CLI uses exit status `124`.
 
 ## API errors
 
@@ -105,7 +128,7 @@ The extractors are public for callers that read the streams themselves: `extract
 
 ## Live input
 
-`liveInput: true` / `live_input: true` keeps the tool's stdin open as a stream-json channel for an attached run without isolation. The prompt becomes the first frame and JSON output is forced.
+`liveInput: true` / `live_input: true` keeps the tool's stdin open as a stream-json channel for an attached run using direct execution or Docker. The prompt becomes the first frame and JSON output is forced.
 
 | Tool     | `sendMessage` / `send_message`       | `interrupt`                   | Notes                                                                        |
 | -------- | ------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------- |

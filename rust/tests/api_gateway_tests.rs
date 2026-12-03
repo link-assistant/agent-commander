@@ -49,11 +49,11 @@ fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 #[test]
-fn gateway_capability_is_reported_for_claude_and_codex_only() {
+fn gateway_capability_is_reported_for_all_mapped_tools() {
     for tool in ["claude", "codex", "opencode", "agent", "gemini", "qwen"] {
         assert_eq!(
             launch_capabilities(tool).gateway,
-            matches!(tool, "claude" | "codex"),
+            matches!(tool, "claude" | "codex" | "agent" | "opencode"),
             "{tool}"
         );
     }
@@ -146,7 +146,9 @@ fn router_preset_derives_each_tool_path_and_strips_trailing_slashes() {
         ROUTER_SERVICE_PATHS,
         [
             ("claude", "/api/services/anthropic"),
-            ("codex", "/api/services/codex/v1")
+            ("codex", "/api/services/codex/v1"),
+            ("agent", "/api/services/openai/v1"),
+            ("opencode", "/api/services/openai/v1")
         ]
     );
     assert_eq!(
@@ -172,7 +174,7 @@ fn router_preset_derives_each_tool_path_and_strips_trailing_slashes() {
 
 #[tokio::test]
 async fn tools_without_a_gateway_mapping_reject_the_option_by_name() {
-    for tool in ["gemini", "qwen", "opencode", "agent"] {
+    for tool in ["gemini", "qwen"] {
         let mut controller = agent(AgentOptions {
             tool: tool.into(),
             working_directory: "/tmp".into(),
@@ -194,7 +196,7 @@ async fn tools_without_a_gateway_mapping_reject_the_option_by_name() {
         assert_eq!(
             error,
             format!(
-                "Tool \"{tool}\" does not support an API gateway (--gateway-base-url / --gateway-router). Choose one of: claude, codex; or omit the option."
+                "Tool \"{tool}\" does not support an API gateway (--gateway-base-url / --gateway-router). Choose one of: claude, codex, opencode, agent; or omit the option."
             )
         );
     }
@@ -253,6 +255,7 @@ fn gateway_validation_rejects_malformed_options() {
 fn docker_isolation_forwards_only_the_token_variable_name() {
     let mut options = command("codex", router());
     options.isolation = "docker".into();
+    options.docker.image = Some("example/tool:1".into());
     options.container_name = Some("c1".into());
     let built = build_agent_command(&options);
     assert!(built.contains(" -e ROUTER_TOKEN "), "{built}");
@@ -529,4 +532,165 @@ async fn a_missing_gateway_token_fails_before_the_tool_starts() {
         error,
         "gateway.tokenEnv: environment variable AGENT_COMMANDER_RUST_TEST_MISSING_TOKEN is not set or empty"
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn agent_and_opencode_receive_a_merged_gateway_provider() {
+    use serde_json::{json, Value};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let executable = dir.path().join("tool");
+    let id = "agent_commander_gateway";
+    let config = json!({
+        "model": "vendor/model",
+        "permission": {"edit": "deny"},
+        "provider": {
+            "existing": {"name": "Existing provider"},
+            id: {
+                "options": {"timeout": 2000},
+                "models": {"vendor/model": {"name": "My model"}}
+            }
+        },
+        "enabled_providers": ["existing"],
+        "disabled_providers": [id, "disabled"]
+    });
+    for (tool, variable) in [
+        ("agent", "LINK_ASSISTANT_AGENT_CONFIG_CONTENT"),
+        ("opencode", "OPENCODE_CONFIG_CONTENT"),
+    ] {
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/bash\n[ \"$ROUTER_TOKEN\" = synthetic-token ] || exit 6\nprintf '%s\\n' \"$*\"\nprintenv {variable}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut controller = agent(AgentOptions {
+            tool: tool.into(),
+            working_directory: dir.path().to_str().unwrap().into(),
+            prompt: Some("hi".into()),
+            executable: Some(executable.to_str().unwrap().into()),
+            extra_env: pairs(&[
+                (variable, &config.to_string()),
+                ("ROUTER_TOKEN", "synthetic-token"),
+            ]),
+            launch: LaunchOptions {
+                gateway: Some(router()),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .unwrap();
+        controller
+            .start(AgentStartOptions::default())
+            .await
+            .unwrap();
+        let result = controller.stop(Default::default()).await.unwrap();
+        assert_eq!(result.exit_code, Some(0), "{}", result.plain_output);
+        let mut lines = result.plain_output.lines();
+        assert!(lines
+            .next()
+            .unwrap()
+            .contains("--model agent_commander_gateway/vendor/model"));
+        assert!(!result
+            .plain_output
+            .lines()
+            .next()
+            .unwrap()
+            .contains("synthetic-token"));
+        let built: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        assert_eq!(built["permission"], config["permission"]);
+        assert_eq!(
+            built["provider"]["existing"],
+            config["provider"]["existing"]
+        );
+        assert_eq!(built["enabled_providers"], json!(["existing", id]));
+        assert_eq!(built["disabled_providers"], json!(["disabled"]));
+        assert_eq!(
+            built["provider"][id],
+            json!({
+                "npm": "@ai-sdk/openai-compatible",
+                "options": {
+                    "baseURL": "https://router.example/api/services/openai/v1",
+                    "apiKey": if tool == "agent" { "synthetic-token" } else { "{env:ROUTER_TOKEN}" },
+                    "timeout": 2000
+                },
+                "models": config["provider"][id]["models"]
+            })
+        );
+        let docker_command = build_agent_command(&AgentCommandOptions {
+            isolation: "docker".into(),
+            model: Some("vendor/model".into()),
+            docker: agent_commander::DockerOptions {
+                image: Some("example/tool:1".into()),
+                ..Default::default()
+            },
+            ..command(tool, router())
+        });
+        assert!(docker_command.contains(&format!("-e {variable} ")));
+        assert!(docker_command.contains("-e ROUTER_TOKEN "));
+    }
+}
+
+#[test]
+fn docker_cli_limits_and_tty_settings_are_preserved() {
+    use agent_commander::DockerOptions;
+    let cli = parse_start_agent_args(
+        &[
+            "--tool",
+            "claude",
+            "--working-directory",
+            "/tmp/work dir",
+            "--isolated",
+            "docker",
+            "--container-name",
+            "probe",
+            "--docker-image=example/claude:1",
+            "--docker-network",
+            "none",
+            "--docker-memory",
+            "512m",
+            "--docker-cpus",
+            "1.5",
+            "--docker-arg=--label",
+            "--docker-arg",
+            "purpose=one run",
+            "--docker-keep-container",
+        ]
+        .map(str::to_owned),
+    );
+    assert!(validate_start_agent_options(&cli).valid);
+    let options = AgentCommandOptions {
+        tool: "claude".into(),
+        isolation: cli.isolation,
+        working_directory: cli.working_directory.unwrap(),
+        container_name: cli.container_name,
+        docker: cli.docker,
+        ..Default::default()
+    };
+    let unattended = build_agent_command(&options);
+    assert!(unattended.contains("--network none --memory 512m --cpus 1.5"));
+    assert!(unattended.contains(r#"--label "purpose=one run" -- example/claude:1 -c"#));
+    for flag in [" -i ", " -t ", " -it ", " --rm "] {
+        assert!(!unattended.contains(flag), "{unattended}");
+    }
+    let interactive = build_agent_command(&AgentCommandOptions {
+        stream_input: true,
+        docker_tty: true,
+        docker: DockerOptions {
+            keep_container: false,
+            ..options.docker.clone()
+        },
+        ..options.clone()
+    });
+    assert!(interactive.contains(" --rm "));
+    assert!(interactive.contains(" -i "));
+    assert!(!interactive.contains(" -t "));
+    let terminal = build_agent_command(&AgentCommandOptions {
+        docker_tty: true,
+        ..options
+    });
+    assert!(terminal.contains(" -t "));
 }

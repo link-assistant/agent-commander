@@ -66,6 +66,10 @@ fn test_agent_throws_for_docker_without_name() {
         tool: "claude".to_string(),
         working_directory: "/tmp/test".to_string(),
         isolation: "docker".to_string(),
+        docker: agent_commander::DockerOptions {
+            image: Some("example/tool:1".into()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let result = agent(options);
@@ -106,6 +110,10 @@ fn test_agent_creates_with_docker_isolation() {
         tool: "claude".to_string(),
         working_directory: "/tmp/test".to_string(),
         isolation: "docker".to_string(),
+        docker: agent_commander::DockerOptions {
+            image: Some("example/tool:1".into()),
+            ..Default::default()
+        },
         container_name: Some("test-container".to_string()),
         ..Default::default()
     };
@@ -221,7 +229,7 @@ async fn test_agent_stop_in_dry_run_mode_with_screen() {
         .await
         .unwrap();
 
-    assert_eq!(result.exit_code, 0);
+    assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.plain_output, "");
     assert!(result.parsed_output.is_none());
 }
@@ -247,7 +255,7 @@ async fn test_agent_start_and_stop_with_no_isolation() {
         .unwrap();
     let result = controller.stop(AgentStopOptions::default()).await.unwrap();
 
-    assert_eq!(result.exit_code, 0);
+    assert_eq!(result.exit_code, Some(0));
     assert!(result.plain_output.contains("Hello World"));
 }
 
@@ -310,7 +318,7 @@ async fn test_agent_stdin_tools_handle_large_shell_sensitive_prompts_through_fil
             .unwrap();
         let result = controller.stop(AgentStopOptions::default()).await.unwrap();
 
-        assert_eq!(result.exit_code, 0, "tool: {}", tool);
+        assert_eq!(result.exit_code, Some(0), "tool: {}", tool);
         assert_eq!(
             result.plain_output.trim(),
             expected_bytes.to_string(),
@@ -377,7 +385,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"claude-session
         .unwrap();
     let result = controller.stop(AgentStopOptions::default()).await.unwrap();
 
-    assert_eq!(result.exit_code, 0);
+    assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.session_id, Some("claude-session-1".to_string()));
     assert_eq!(result.metadata.tool, "claude");
     assert!(result.metadata.success);

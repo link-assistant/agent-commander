@@ -208,7 +208,7 @@ async fn an_agent_run_reports_the_structured_output_in_its_metadata() {
         .await
         .unwrap();
     let result = controller.stop(AgentStopOptions::default()).await.unwrap();
-    assert_eq!(result.exit_code, 0);
+    assert_eq!(result.exit_code, Some(0));
     assert_eq!(
         result.metadata.structured_output,
         Some(json!({"title": "Done"}))

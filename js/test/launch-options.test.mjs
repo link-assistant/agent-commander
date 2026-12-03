@@ -69,6 +69,7 @@ test('OpenCode forwards the output budget alongside its read-only policy', () =>
     ...generationBase,
     tool: 'opencode',
     isolation: 'docker',
+    dockerImage: 'example/tool:1',
     readOnly: true,
     maxOutputTokens: 128,
   });
@@ -380,6 +381,7 @@ test('getLaunchCapabilities reports each tool', () => {
     attachments: false,
     jsonSchema: true,
     gateway: true,
+    timeoutMs: true,
   });
   assert.strictEqual(capabilities.codex.strictMcpConfig, false);
   assert.strictEqual(capabilities.opencode.reasoningEfforts, null);
@@ -395,7 +397,8 @@ test('getLaunchCapabilities reports each tool', () => {
     additionalDirectories: false,
     attachments: false,
     jsonSchema: false,
-    gateway: false,
+    gateway: true,
+    timeoutMs: true,
   });
 });
 

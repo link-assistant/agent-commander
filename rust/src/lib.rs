@@ -17,6 +17,12 @@ pub mod codex_rollout;
 pub mod command_builder;
 mod completion;
 pub mod context_usage;
+pub mod docker;
+mod isolation;
+mod openai_compatible_gateway;
+mod run_deadline;
+pub use docker::DockerOptions;
+use std::io::IsTerminal;
 pub mod error_text;
 pub mod executor;
 pub mod file_tail;
@@ -183,6 +189,10 @@ pub struct AgentOptions {
     pub screen_name: Option<String>,
     /// Container name (for docker isolation)
     pub container_name: Option<String>,
+    /// Docker image and run flags.
+    pub docker: DockerOptions,
+    /// Optional overall attached run deadline.
+    pub timeout: Option<std::time::Duration>,
     /// Enable JSON output mode
     pub json: bool,
     /// Resume a previous session (tool-specific)
@@ -236,8 +246,10 @@ pub struct AgentOptions {
 /// Agent result from stop()
 #[derive(Debug, Clone, Default)]
 pub struct AgentResult {
-    /// Exit code from the process
-    pub exit_code: i32,
+    /// Exit code from the process, or `None` if its run deadline expired.
+    pub exit_code: Option<i32>,
+    /// Normalized error type, including `timeout` on deadline expiry.
+    pub error_type: Option<String>,
     /// Plain text output (stdout + stderr)
     pub plain_output: String,
     /// Parsed JSON messages (if tool supports it)
@@ -259,6 +271,10 @@ pub struct AgentStartOptions {
     pub detached: bool,
     /// Stream output to console
     pub attached: bool,
+    /// Overall deadline, overriding the controller's default.
+    pub timeout: Option<std::time::Duration>,
+    /// Grace before killing a timed-out run, and time to wait after a result.
+    pub close_timeout: Option<std::time::Duration>,
 }
 
 /// Agent stop options
@@ -283,6 +299,7 @@ pub struct Agent {
     output_stream: Option<JsonOutputStream>,
     session_id: Option<String>,
     prompt_temp_dir: Option<PathBuf>,
+    close_timeout: Option<std::time::Duration>,
 }
 
 fn supports_prompt_file_input(tool: &str) -> bool {
@@ -390,7 +407,6 @@ impl Agent {
     /// # Returns
     /// Result with Agent or error message
     pub fn new(options: AgentOptions) -> Result<Self, String> {
-        // Validate required options
         if options.tool.is_empty() {
             return Err("tool is required".to_string());
         }
@@ -416,6 +432,7 @@ impl Agent {
             output_stream: None,
             session_id: None,
             prompt_temp_dir: None,
+            close_timeout: None,
         })
     }
 
@@ -530,6 +547,9 @@ impl Agent {
     /// # Returns
     /// Result indicating success or error
     pub async fn start(&mut self, start_options: AgentStartOptions) -> Result<(), String> {
+        if self.options.isolation == "docker" {
+            self.options.docker.validate()?;
+        }
         // Reject launch options the tool cannot honor before any side effects.
         let capabilities = self
             .options
@@ -541,19 +561,33 @@ impl Agent {
         if live && !supports_live_input(&self.options.tool) {
             return Err(live_input_unsupported_error(&self.options.tool));
         }
-        let isolated = !(self.options.isolation == "none" || self.options.isolation.is_empty());
-        if live && !start_options.dry_run && (start_options.detached || isolated) {
-            return Err(
-                "live_input needs an attached run without isolation (stdin is piped to the tool)."
-                    .to_string(),
-            );
+        let run_timeout = start_options.timeout.or(self.options.timeout);
+        isolation::validate_run_timeout(
+            run_timeout,
+            start_options.close_timeout,
+            start_options.detached,
+        )?;
+        self.close_timeout = start_options.close_timeout;
+        if live
+            && !start_options.dry_run
+            && (start_options.detached || self.options.isolation == "screen")
+        {
+            return Err("live_input needs an attached run without screen isolation.".to_string());
         }
 
         // Fail on an invalid environment before any side effects (issue #60).
-        let child_env = self.child_environment()?;
+        let mut child_env = self.child_environment()?;
         if !start_options.dry_run {
             check_gateway_token(self.options.launch.gateway.as_ref(), &child_env)?;
         }
+
+        let model = openai_compatible_gateway::prepare(
+            &self.options.tool,
+            self.options.launch.gateway.as_ref(),
+            self.options.model.as_deref(),
+            &mut child_env,
+        )?;
+        let isolation_target = self.isolation_target(&start_options).await?;
 
         // Create output stream for JSON parsing if in JSON mode
         if self.options.json || live {
@@ -590,7 +624,7 @@ impl Agent {
                 self.options.system_prompt.clone()
             },
             append_system_prompt: self.options.append_system_prompt.clone(),
-            model: self.options.model.clone(),
+            model,
             fallback_model: self.options.fallback_model.clone(),
             json: self.options.json || live,
             verbose: self.options.verbose,
@@ -611,6 +645,21 @@ impl Agent {
             screen_name: self.options.screen_name.clone(),
             container_name: self.options.container_name.clone(),
             detached: start_options.detached,
+            docker: self.options.docker.clone(),
+            docker_tty: start_options.attached
+                && !self.options.json
+                && std::io::stdout().is_terminal(),
+            docker_cid_file: match &isolation_target {
+                Some(run_deadline::IsolationTarget::Docker(file)) => Some(file.clone()),
+                _ => None,
+            },
+            docker_env: self
+                .options
+                .env
+                .iter()
+                .flatten()
+                .map(|(name, _)| name.clone())
+                .collect(),
             launch: self.options.launch.clone(),
             overrides: self.options.tool_overrides.clone(),
         };
@@ -631,48 +680,28 @@ impl Agent {
         }
 
         if start_options.detached {
-            // For detached mode, use execute_detached
-            if let Err(error) = execute_detached_with_env(&command, Some(&child_env))
-                .await
-                .map_err(|e| e.to_string())
-            {
+            if let Err(error) = self.start_detached(&command, &child_env).await {
                 self.cleanup_prompt_temp_dir().await;
                 return Err(error);
             }
-            println!("Agent started in detached mode");
-            if self.options.isolation == "screen" {
-                if let Some(ref name) = self.options.screen_name {
-                    println!("Screen session: {}", name);
-                }
-            } else if self.options.isolation == "docker" {
-                if let Some(ref name) = self.options.container_name {
-                    println!("Container: {}", name);
-                }
-            }
         } else {
             // For attached mode, start command without waiting
-            let started = if live {
-                start_command_with_env(&command, start_options.attached, true, &child_env).await
-            } else {
-                start_command_with_env(&command, start_options.attached, false, &child_env).await
-            };
-            let handle = match started.map_err(|e| e.to_string()) {
+            let started =
+                start_command_with_env(&command, start_options.attached, live, &child_env).await;
+            let mut handle = match started.map_err(|e| e.to_string()) {
                 Ok(handle) => handle,
                 Err(error) => {
                     self.cleanup_prompt_temp_dir().await;
                     return Err(error);
                 }
             };
+            if let Some(duration) = run_timeout {
+                let grace = self.close_timeout.unwrap_or(DEFAULT_KILL_AFTER);
+                handle = handle.with_deadline(duration, grace, isolation_target, child_env);
+            }
             self.process_handle = Some(handle);
             if live {
-                // Kick off the turn by sending the user prompt as the first frame.
-                let prompt = self.options.prompt.clone().map_or(Value::Null, Value::from);
-                let frame = build_user_input_frame(
-                    &self.options.tool,
-                    &prompt,
-                    self.options.system_prompt.as_deref(),
-                )?;
-                self.write_input_frame(&frame).await?;
+                self.write_initial_input_frame().await?;
             }
         }
 
@@ -687,76 +716,22 @@ impl Agent {
     /// # Returns
     /// Result with agent output or error
     pub async fn stop(&mut self, stop_options: AgentStopOptions) -> Result<AgentResult, String> {
-        // For isolation modes, send stop command
-        if self.options.isolation == "screen" || self.options.isolation == "docker" {
-            let stop_command = if self.options.isolation == "screen" {
-                let screen_name = self
-                    .options
-                    .screen_name
-                    .as_ref()
-                    .ok_or("screen_name is required to stop screen session")?;
-                build_screen_stop_command(screen_name)
-            } else {
-                let container_name = self
-                    .options
-                    .container_name
-                    .as_ref()
-                    .ok_or("container_name is required to stop docker container")?;
-                build_docker_stop_command(container_name)
-            };
-
-            if stop_options.dry_run {
-                println!("Dry run - command that would be executed:");
-                println!("{}", stop_command);
-                return Ok(AgentResult {
-                    metadata: build_normalized_result_metadata(BuildMetadataOptions {
-                        tool: &self.options.tool,
-                        exit_code: 0,
-                        plain_output: "",
-                        parsed_output: None,
-                        session_id: None,
-                        usage: None,
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                });
-            }
-
-            let result = match execute_command(&stop_command, false, true)
-                .await
-                .map_err(|e| e.to_string())
-            {
-                Ok(result) => result,
-                Err(error) => {
-                    self.cleanup_prompt_temp_dir().await;
-                    return Err(error);
-                }
-            };
-            self.cleanup_prompt_temp_dir().await;
-
-            let metadata = build_normalized_result_metadata(BuildMetadataOptions {
-                tool: &self.options.tool,
-                exit_code: result.exit_code,
-                plain_output: &result.stdout,
-                parsed_output: None,
-                session_id: None,
-                usage: None,
-                signal: result.signal.clone(),
-                ..Default::default()
-            });
-
-            return Ok(AgentResult {
-                exit_code: result.exit_code,
-                plain_output: result.stdout,
-                parsed_output: None,
-                session_id: None,
-                usage: None,
-                metadata,
-            });
+        let isolation = self.options.isolation.as_str();
+        let attached = self.process_handle.is_some();
+        let timed = self
+            .process_handle
+            .as_ref()
+            .is_some_and(ProcessHandle::has_deadline);
+        if timed {
+            isolation::validate_run_timeout(None, stop_options.close_timeout, false)?;
+        }
+        if matches!(isolation, "screen" | "docker")
+            && (stop_options.dry_run || !attached || (isolation == "screen" && !timed))
+        {
+            return self.stop_isolated(stop_options.dry_run).await;
         }
 
-        // For no isolation, wait for process to complete and collect output
-        if self.options.isolation == "none" || self.options.isolation.is_empty() {
+        if matches!(isolation, "" | "none" | "docker" | "screen") {
             if self.process_handle.is_none() {
                 self.cleanup_prompt_temp_dir().await;
                 return Err("Agent not started or already stopped".to_string());
@@ -768,10 +743,13 @@ impl Agent {
             // End live input: the tool finishes the queued input and exits.
             handle.end_stdin();
 
-            // Wait for the process to exit, closing it when it outlives its result
             let gateway = self.options.launch.gateway.is_some();
+            let close_timeout = stop_options.close_timeout.or(self.close_timeout);
+            if let Some(grace) = close_timeout {
+                handle.set_deadline_grace(grace);
+            }
             let close = ResultCloseOptions {
-                close_timeout: stop_options.close_timeout,
+                close_timeout,
                 background_wait: stop_options.background_wait,
                 fail_fast_on_auth_error: self.options.fail_fast_on_auth_error.unwrap_or(gateway),
                 ..Default::default()
@@ -881,8 +859,19 @@ impl Agent {
                 ),
             );
 
+            let exit_code = if handle.timed_out() {
+                metadata.success = false;
+                metadata.error_during_execution = true;
+                metadata.error_type = Some("timeout".into());
+                metadata.error_message = Some("The agent exceeded its run deadline.".into());
+                metadata.exit_code = None;
+                None
+            } else {
+                Some(exit_code)
+            };
             let result = AgentResult {
                 exit_code,
+                error_type: metadata.error_type.clone(),
                 plain_output,
                 parsed_output,
                 session_id: self.session_id.clone(),
@@ -904,6 +893,9 @@ impl Agent {
     /// A process cancelled after its final result is judged by that result.
     pub async fn cancel(&mut self) -> Result<AgentResult, String> {
         let mut terminated_after_result = false;
+        if matches!(self.options.isolation.as_str(), "docker" | "screen") {
+            return self.stop_isolated(false).await;
+        }
         if self.options.isolation == "none" || self.options.isolation.is_empty() {
             if let Some(handle) = self.process_handle.as_mut() {
                 let mut reader = StdoutMessageReader::new();

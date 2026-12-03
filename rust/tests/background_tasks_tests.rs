@@ -186,7 +186,7 @@ fn a_caller_stop_after_a_successful_result_is_not_a_failure() {
         true,
     );
     assert!(result.success);
-    assert_eq!(result.exit_code, 143);
+    assert_eq!(result.exit_code, Some(143));
     assert_eq!(result.signal.as_deref(), Some("SIGTERM"));
     assert!(result.terminated_after_result);
     assert!(!result.error_during_execution);

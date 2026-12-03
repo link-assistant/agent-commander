@@ -4,12 +4,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { resolve } from 'node:path';
 import {
   buildAgentCommand,
   buildScreenStopCommand,
   buildDockerStopCommand,
   buildPipedCommand,
 } from '../src/command-builder.mjs';
+import { escapeArg } from '../src/tools/shell.mjs';
 
 test('buildAgentCommand - basic no isolation with known tool (claude)', () => {
   const command = buildAgentCommand({
@@ -71,18 +73,21 @@ test('buildAgentCommand - screen isolation', () => {
 });
 
 test('buildAgentCommand - docker isolation', () => {
+  const workingDirectory = '/tmp/test';
   const command = buildAgentCommand({
     tool: 'claude',
-    workingDirectory: '/tmp/test',
+    workingDirectory,
     isolation: 'docker',
+    dockerImage: 'example/tool:1',
     containerName: 'my-container',
     detached: true,
   });
 
   assert.ok(command.includes('docker run'));
   assert.ok(command.includes('-d'));
-  assert.ok(command.includes('--name "my-container"'));
-  assert.ok(command.includes('-v "/tmp/test:/tmp/test"'));
+  assert.ok(command.includes('--name my-container'));
+  const mountPath = resolve(workingDirectory);
+  assert.ok(command.includes(`-v ${escapeArg(`${mountPath}:${mountPath}`)}`));
 });
 
 test('buildAgentCommand - with model (claude)', () => {
@@ -279,6 +284,7 @@ test('buildAgentCommand - docker forwards extraEnv by name only', () => {
     prompt: 'Hello',
     extraEnv: { API_KEY: 'sk-secret-value', GH_TOKEN: null },
     isolation: 'docker',
+    dockerImage: 'example/tool:1',
     containerName: 'c1',
   });
   assert.ok(command.includes(' -e API_KEY '), command);
@@ -505,8 +511,7 @@ test('buildScreenStopCommand', () => {
 
 test('buildDockerStopCommand', () => {
   const command = buildDockerStopCommand('my-container');
-  assert.ok(command.includes('docker stop "my-container"'));
-  assert.ok(command.includes('docker rm "my-container"'));
+  assert.equal(command, 'docker stop -- my-container');
 });
 
 test('buildPipedCommand - basic', () => {
@@ -561,3 +566,39 @@ test(
     }
   }
 );
+
+test('Docker isolation supports limits, individual argv entries, and independent stdin and TTY', () => {
+  const options = {
+    workingDirectory: '/tmp/work dir',
+    tool: 'claude',
+    isolation: 'docker',
+    dockerImage: 'example/claude:1',
+    dockerNetwork: 'none',
+    dockerMemory: '512m',
+    dockerCpus: 1.5,
+    dockerArgs: ['--label', 'purpose=one run'],
+  };
+  const unattended = buildAgentCommand({ ...options, dockerTty: false });
+  assert.match(unattended, /--rm /);
+  assert.match(unattended, /--network none --memory 512m --cpus 1.5/);
+  assert.match(unattended, /--label "purpose=one run" -- example\/claude:1 -c/);
+  assert.doesNotMatch(unattended, / -[it]+ /);
+  const interactive = buildAgentCommand({
+    ...options,
+    dockerTty: true,
+    streamInput: true,
+  });
+  assert.match(interactive, / -i /);
+  assert.doesNotMatch(interactive, / -t /);
+  const terminal = buildAgentCommand({
+    ...options,
+    dockerTty: true,
+    dockerKeepContainer: true,
+  });
+  assert.match(terminal, / -t /);
+  assert.doesNotMatch(terminal, / --rm /);
+  assert.throws(
+    () => buildAgentCommand({ ...options, dockerImage: undefined }),
+    /--docker-image/
+  );
+});

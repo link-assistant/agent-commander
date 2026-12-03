@@ -26,6 +26,13 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @param {string} [options.isolation='none'] - Isolation mode: 'none', 'screen', 'docker'
  * @param {string} [options.screenName] - Screen session name (for screen isolation)
  * @param {string} [options.containerName] - Container name (for docker isolation)
+ * @param {string} [options.dockerImage] - Image containing Bash and the tool (required with Docker)
+ * @param {string} [options.dockerNetwork] - Docker network or mode
+ * @param {string} [options.dockerMemory] - Docker memory limit
+ * @param {string|number} [options.dockerCpus] - Docker CPU allocation
+ * @param {string[]} [options.dockerArgs] - Extra docker run arguments, one per element
+ * @param {boolean} [options.dockerKeepContainer=false] - Keep an exited container
+ * @param {number} [options.timeoutMs] - Overall deadline for an attached run
  * @param {boolean} [options.json=false] - Enable JSON output mode
  * @param {string} [options.resume] - Resume a previous session (tool-specific)
  * @param {boolean} [options.readOnly=false] - Enforce native read-only/planning mode
@@ -43,7 +50,7 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @param {string|string[]} [options.attachments] - Files attached to the prompt (codex images, opencode files)
  * @param {string|Object} [options.jsonSchema] - JSON Schema the final answer must match (claude, qwen `--json-schema`; codex `--output-schema`); read it from `metadata.structuredOutput`
  * @param {{baseUrl?: string, router?: string, tokenEnv: string, standaloneWebSearch?: boolean}} [options.gateway] - Route the tool
- *   through an API gateway (claude, codex): `baseUrl` as is, or the link-assistant/router
+ *   through an API gateway (claude, codex, agent, opencode): `baseUrl` as is, or the link-assistant/router
  *   origin `router` plus the tool's service path. `tokenEnv` names the variable holding the
  *   token; it is inherited even with `inheritEnv`/`env` and its value never reaches argv.
  *   `standaloneWebSearch` (default `true` with `router`, `false` with `baseUrl`) tells Codex
@@ -77,6 +84,9 @@ export function agent(options) {
      * @param {boolean} [startOptions.detached] - Run in detached mode
      * @param {boolean} [startOptions.attached=true] - Stream the tool's output to
      *   this process's stdout/stderr; library callers usually pass `false`
+     * @param {number} [startOptions.timeoutMs] - Override the overall deadline
+     * @param {number} [startOptions.closeTimeoutMs] - Termination grace at the deadline
+     *   and time allowed for the process to exit after its final result
      * @param {boolean} [startOptions.signalHandlers] - Install the shared
      *   SIGINT/SIGTERM handler for this run (defaults to `handleSignals`)
      * @param {Function} [startOptions.onMessage] - Callback for JSON messages (streaming)
@@ -85,12 +95,12 @@ export function agent(options) {
      */
     start: (startOptions) => controller.start(startOptions),
     /**
-     * Stop the agent and collect output
+     * Wait for an attached run and collect output, or stop a detached container or screen
      * @param {Object} [stopOptions] - Stop options
      * @param {boolean} [stopOptions.dryRun] - If true, just show the command
      * @param {number} [stopOptions.closeTimeoutMs] - Stop a process that stays
-     *   this long after its final result (no isolation only); waits forever
-     *   when omitted
+     *   this long after its final result. This also overrides the deadline
+     *   termination grace when collection begins before expiry
      * @param {number} [stopOptions.backgroundWaitMs] - Extra time granted while
      *   Claude background tasks still run; leaves them to Claude's own print
      *   wait ceiling when omitted

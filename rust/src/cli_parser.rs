@@ -1,18 +1,31 @@
 //! Parse CLI arguments
 //! Simple argument parser without external dependencies
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
+
+use crate::{isolation::validate_run_timeout, DockerOptions};
 
 use crate::tools::launch_options::{
     normalize_gateway, validate_max_output_tokens, validate_temperature, GatewayOptions,
     MAX_OUTPUT_TOKENS_ERROR, TEMPERATURE_ERROR,
 };
 
-const VALUE_OPTION_KEYS: &[&str] = &["tool-arg"];
-const GENERATION_OPTION_KEYS: &[&str] = &["max-output-tokens", "temperature"];
+const VALUE_OPTION_KEYS: &[&str] = &["tool-arg", "docker-arg"];
+const EQUALS_OPTION_KEYS: &[&str] = &[
+    "max-output-tokens",
+    "temperature",
+    "timeout-ms",
+    "close-timeout-ms",
+    "docker-arg",
+    "docker-image",
+    "docker-network",
+    "docker-memory",
+    "docker-cpus",
+];
 /// Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS: &[&str] = &[
     "gateway-standalone-web-search",
+    "docker-keep-container",
     "no-gateway-standalone-web-search",
 ];
 
@@ -64,7 +77,7 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
             let key = arg.trim_start_matches("--");
             if let Some((name, value)) = key
                 .split_once('=')
-                .filter(|(name, _)| GENERATION_OPTION_KEYS.contains(name))
+                .filter(|(name, _)| EQUALS_OPTION_KEYS.contains(name))
             {
                 parsed
                     .options
@@ -143,6 +156,12 @@ pub struct StartAgentOptions {
     pub isolation: String,
     pub screen_name: Option<String>,
     pub container_name: Option<String>,
+    /// Docker image and run flags.
+    pub docker: DockerOptions,
+    /// Overall deadline.
+    pub timeout: Option<Duration>,
+    /// Deadline termination grace and post-result close interval.
+    pub close_timeout: Option<Duration>,
     pub dry_run: bool,
     pub detached: bool,
     pub attached: bool,
@@ -172,6 +191,7 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
     let detached = parsed.get_bool("detached");
     let isolation = parsed
         .get("isolation")
+        .or_else(|| parsed.get("isolated"))
         .cloned()
         .unwrap_or_else(|| "none".to_string());
 
@@ -188,6 +208,29 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
         TEMPERATURE_ERROR,
         &mut generation_option_errors,
     );
+
+    let mut parse_timeout = |key| {
+        parse_generation_option::<u64>(
+            &parsed,
+            key,
+            &format!("--{key} must be an integer number of milliseconds"),
+            &mut generation_option_errors,
+        )
+        .map(Duration::from_millis)
+    };
+    let timeout = parse_timeout("timeout-ms");
+    let close_timeout = parse_timeout("close-timeout-ms");
+    let docker = DockerOptions {
+        image: parsed.get("docker-image").cloned(),
+        network: parse_docker_value(&parsed, "docker-network"),
+        memory: parse_docker_value(&parsed, "docker-memory"),
+        cpus: parse_docker_value(&parsed, "docker-cpus"),
+        args: parsed.get_all("docker-arg"),
+        keep_container: parsed.get_bool("docker-keep-container"),
+    };
+    if parsed.flags.iter().any(|flag| flag == "docker-arg") {
+        generation_option_errors.push("--docker-arg must have a value".to_owned());
+    }
 
     StartAgentOptions {
         tool: parsed.get("tool").cloned(),
@@ -225,6 +268,9 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
         tool_env: parsed.get_all("tool-env"),
         skip_default_safety_flags: parsed.get_bool("skip-default-safety-flags"),
         isolation,
+        timeout,
+        close_timeout,
+        docker,
         screen_name: parsed.get("screen-name").cloned(),
         container_name: parsed.get("container-name").cloned(),
         dry_run: parsed.get_bool("dry-run"),
@@ -262,6 +308,13 @@ fn parse_gateway_option(parsed: &ParsedArgs) -> Option<GatewayOptions> {
         token_env: token_env.unwrap_or_default(),
         standalone_web_search,
     })
+}
+
+fn parse_docker_value(parsed: &ParsedArgs, key: &str) -> Option<String> {
+    parsed
+        .get(key)
+        .cloned()
+        .or_else(|| parsed.has_flag(key).then(String::new))
 }
 
 fn parse_generation_option<T: std::str::FromStr>(
@@ -329,10 +382,10 @@ Options:
                                    codex --image, opencode --file)
   --json-schema <json>             JSON Schema for the final answer (claude, qwen
                                    --json-schema; codex --output-schema)
-  --gateway-base-url <url>         Route the tool through an API gateway (claude,
-                                   codex); needs --gateway-token-env
+  --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
+                                   agent, opencode); needs --gateway-token-env
   --gateway-router <origin>        link-assistant/router origin; the tool's service
-                                   path is appended (claude, codex)
+                                   path is appended (claude, codex, agent, opencode)
   --gateway-token-env <name>       Variable holding the gateway token; inherited by
                                    the tool, its value never reaches the command line
   --[no-]gateway-standalone-web-search
@@ -354,6 +407,14 @@ Options:
   --isolation <mode>               Isolation mode: none, screen, docker (default: none)
   --screen-name <name>             Screen session name (required for screen isolation)
   --container-name <name>          Container name (required for docker isolation)
+  --docker-image <image>           Image with Bash and the tool (required for Docker)
+  --docker-network <network>       Docker network or mode (e.g. none)
+  --docker-memory <limit>          Docker memory limit (e.g. 512m)
+  --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
+  --docker-arg <arg>               Extra docker run argument (repeatable)
+  --docker-keep-container          Keep the container after it exits
+  --timeout-ms <ms>                 Overall deadline for an attached run
+  --close-timeout-ms <ms>           Grace before SIGKILL and after a final result
   --detached                       Run in detached mode
   --dry-run                        Show command without executing
   --help, -h                       Show this help message
@@ -390,7 +451,7 @@ Examples:
 
   # With docker isolation (attached)
   start-agent --tool claude --working-directory "/tmp/dir" \
-    --isolation docker --container-name my-container
+    --isolation docker --container-name my-container --docker-image my-tool-image
 
   # Dry run
   start-agent --tool claude --working-directory "/tmp/dir" --dry-run
@@ -467,8 +528,18 @@ pub fn validate_start_agent_options(options: &StartAgentOptions) -> ValidationRe
         errors.push("--screen-name is required for screen isolation".to_string());
     }
 
-    if options.isolation == "docker" && options.container_name.is_none() {
-        errors.push("--container-name is required for docker isolation".to_string());
+    if let Err(error) =
+        validate_run_timeout(options.timeout, options.close_timeout, options.detached)
+    {
+        errors.push(error);
+    }
+    if options.isolation == "docker" {
+        if options.container_name.is_none() {
+            errors.push("--container-name is required for docker isolation".to_string());
+        }
+        if let Err(error) = options.docker.validate() {
+            errors.push(error);
+        }
     }
 
     if !["none", "screen", "docker"].contains(&options.isolation.as_str()) {

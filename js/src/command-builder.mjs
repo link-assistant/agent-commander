@@ -2,11 +2,17 @@
  * Build command strings for different agent tools
  */
 
+import { resolve } from 'node:path';
 import { quoteForContext } from 'command-stream';
+import { buildDockerCommand } from './docker.mjs';
 import { resolveToolConfig, tools } from './tools/index.mjs';
 import { assertLaunchOptionsSupported } from './tools/launch-options.mjs';
 import { buildChildEnvironment, escapeArg } from './tools/shell.mjs';
 import { askUnsupportedError } from './permissions/index.mjs';
+import {
+  compatibleGatewayConfigVariable,
+  compatibleGatewayModel,
+} from './openai-compatible-gateway.mjs';
 
 /**
  * Build the command for executing an agent
@@ -34,7 +40,7 @@ import { askUnsupportedError } from './permissions/index.mjs';
  * @param {string[]} [options.additionalDirectories] - Extra workspace directories
  * @param {string[]} [options.attachments] - Files attached to the prompt
  * @param {string|Object} [options.jsonSchema] - Structured-output JSON Schema
- * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] - API gateway (claude, codex)
+ * @param {{baseUrl?: string, router?: string, tokenEnv: string}} [options.gateway] - API gateway
  * @param {Object} [options.toolOverrides] - Tool configuration fields that
  *   replace the registered ones (see `resolveToolConfig`)
  * @returns {string} The command string
@@ -42,7 +48,7 @@ import { askUnsupportedError } from './permissions/index.mjs';
 export function buildAgentCommand(options) {
   const {
     tool,
-    workingDirectory,
+    workingDirectory: directory,
     prompt,
     promptFile,
     systemPrompt,
@@ -53,12 +59,23 @@ export function buildAgentCommand(options) {
     screenName,
     containerName,
     detached = false,
+    dockerImage,
+    dockerNetwork,
+    dockerMemory,
+    dockerCpus,
+    dockerArgs,
+    dockerKeepContainer,
+    dockerTty = process.stdout.isTTY === true && !json,
+    dockerCidFile,
     readOnly = false,
     planOnly = false,
     approveEach = false,
     toolOverrides,
     ...toolOptions
   } = options;
+
+  const workingDirectory =
+    isolation === 'docker' ? resolve(directory) : directory;
 
   // A planning request implies a read-only restriction for tools that do not
   // distinguish the two modes.
@@ -88,7 +105,7 @@ export function buildAgentCommand(options) {
       prompt,
       promptFile,
       systemPrompt,
-      model,
+      model: compatibleGatewayModel(tool, toolOptions.gateway, model),
       json,
       resume,
       readOnly: readOnlyRequested,
@@ -109,14 +126,37 @@ export function buildAgentCommand(options) {
   // Wrap in bash -c with working directory change
   const fullCommand = `bash -c "cd ${escapeForBashC(escapeArg(workingDirectory))} && ${escapeForBashC(baseCommand)}"`;
 
-  return applyIsolation(fullCommand, {
-    isolation,
-    screenName,
-    containerName,
-    workingDirectory,
-    detached,
-    toolOptions,
-  });
+  if (isolation === 'docker') {
+    return buildDockerCommand(fullCommand, {
+      containerName,
+      workingDirectory,
+      detached,
+      dockerImage,
+      dockerNetwork,
+      dockerMemory,
+      dockerCpus,
+      dockerArgs,
+      dockerKeepContainer,
+      dockerTty,
+      dockerCidFile,
+      streamInput: toolOptions.streamInput,
+      envNames: dockerEnvNames(tool, toolOptions),
+      files: [
+        promptFile,
+        toolOptions.jsonSchemaFile,
+        toolOptions.systemPromptFile,
+        toolOptions.appendSystemPromptFile,
+      ],
+    });
+  }
+  if (isolation === 'screen') {
+    return buildScreenCommand({
+      baseCommand: fullCommand,
+      screenName,
+      detached,
+    });
+  }
+  return fullCommand;
 }
 
 /**
@@ -139,42 +179,6 @@ function assertPermissionModesSupported({
   if (approveEach && !toolConfig?.supportsAsk) {
     throw new Error(askUnsupportedError({ tool }));
   }
-}
-
-/**
- * Wrap a command in the requested isolation (screen or docker).
- * @param {string} fullCommand - Command to wrap
- * @param {Object} options - Isolation options
- * @returns {string} Wrapped command
- */
-function applyIsolation(
-  fullCommand,
-  {
-    isolation,
-    screenName,
-    containerName,
-    workingDirectory,
-    detached,
-    toolOptions,
-  }
-) {
-  if (isolation === 'screen') {
-    return buildScreenCommand({
-      baseCommand: fullCommand,
-      screenName,
-      detached,
-    });
-  }
-  if (isolation === 'docker') {
-    return buildDockerCommand({
-      baseCommand: fullCommand,
-      envNames: dockerEnvNames(toolOptions),
-      containerName,
-      workingDirectory,
-      detached,
-    });
-  }
-  return fullCommand;
 }
 
 /**
@@ -238,7 +242,7 @@ function buildScreenCommand(options) {
  * @param {Object} toolOptions - Tool options
  * @returns {string[]} Variable names
  */
-function dockerEnvNames(toolOptions) {
+function dockerEnvNames(tool, toolOptions) {
   const names = Object.keys(
     buildChildEnvironment({
       extraEnv: toolOptions.extraEnv,
@@ -247,53 +251,16 @@ function dockerEnvNames(toolOptions) {
     })
   );
   const tokenEnv = toolOptions.gateway?.tokenEnv;
-  if (tokenEnv && !names.includes(tokenEnv)) {
-    names.push(tokenEnv);
+  const configVariable = compatibleGatewayConfigVariable(
+    tool,
+    toolOptions.gateway
+  );
+  for (const name of [tokenEnv, configVariable]) {
+    if (name && !names.includes(name)) {
+      names.push(name);
+    }
   }
   return names;
-}
-
-/**
- * Build docker isolation command
- * @param {Object} options - Options
- * @param {string} options.baseCommand - Base command to wrap
- * @param {string} [options.containerName] - Container name
- * @param {string} options.workingDirectory - Working directory to mount
- * @param {boolean} [options.detached] - Detached mode
- * @param {string[]} [options.envNames] - Variables forwarded into the container
- * @returns {string} Docker command
- */
-function buildDockerCommand(options) {
-  const {
-    envNames = [],
-    baseCommand,
-    containerName,
-    workingDirectory,
-    detached = false,
-  } = options;
-  const name = containerName || `agent-${Date.now()}`;
-
-  let dockerCommand = 'docker run';
-
-  if (detached) {
-    dockerCommand += ' -d';
-  } else {
-    dockerCommand += ' -it';
-  }
-
-  dockerCommand += ` --name "${name}"`;
-  dockerCommand += ` -v "${workingDirectory}:${workingDirectory}"`;
-  dockerCommand += ` -w "${workingDirectory}"`;
-  // `-e NAME` without a value copies NAME from the docker client's
-  // environment, which `agent()` sets through the spawn env: values stay off
-  // the command line (issue #60).
-  for (const name of envNames) {
-    dockerCommand += ` -e ${name}`;
-  }
-  dockerCommand += ` node:18-slim`;
-  dockerCommand += ` bash -c '${escapeQuotes(baseCommand)}'`;
-
-  return dockerCommand;
 }
 
 /**
@@ -311,7 +278,7 @@ export function buildScreenStopCommand(screenName) {
  * @returns {string} Stop command
  */
 export function buildDockerStopCommand(containerName) {
-  return `docker stop "${containerName}" && docker rm "${containerName}"`;
+  return `docker stop -- ${escapeArg(containerName)}`;
 }
 
 // The same quoting rules command-stream audits for `bash -c` strings.

@@ -1,4 +1,5 @@
 //! Execute commands while continuously draining both process pipes.
+use crate::run_deadline::{IsolationTarget, TimedChild};
 use std::{
     io,
     process::{ExitStatus, Stdio},
@@ -142,7 +143,7 @@ async fn drain<R: AsyncRead + Unpin>(
 
 /// Run `kill -<signal> -- -<pgid>`; `0` checks whether the group exists.
 #[cfg(unix)]
-async fn kill_group(pgid: u32, signal: &str) -> io::Result<std::process::Output> {
+pub(crate) async fn kill_group(pgid: u32, signal: &str) -> io::Result<std::process::Output> {
     // bash's kill builtin is available wherever our executor is supported.
     let signal = signal.trim_start_matches("SIG");
     Command::new("bash")
@@ -203,7 +204,7 @@ pub async fn execute_command(
 /// Non-blocking process handle. Pipe readers run immediately after spawning.
 pub struct ProcessHandle {
     pub command: String,
-    child: Child,
+    child: RunningChild,
     pid: Option<u32>,
     readers: Option<(Reader, Reader)>,
     stdout_buffer: Buffer,
@@ -215,7 +216,47 @@ pub struct ProcessHandle {
     signal: Option<&'static str>,
     stdin: Option<ChildStdin>,
 }
+enum RunningChild {
+    Direct(Child),
+    Timed(TimedChild),
+}
+
 impl ProcessHandle {
+    pub(crate) fn with_deadline(
+        mut self,
+        timeout: Duration,
+        grace: Duration,
+        target: Option<IsolationTarget>,
+        env: Vec<(String, String)>,
+    ) -> Self {
+        if let RunningChild::Direct(child) = self.child {
+            let readers = self
+                .readers
+                .as_ref()
+                .map(|(stdout, stderr)| [stdout.abort_handle(), stderr.abort_handle()]);
+            self.child =
+                RunningChild::Timed(TimedChild::new(child, timeout, grace, target, env, readers));
+        }
+        self
+    }
+
+    pub(crate) fn set_deadline_grace(&self, grace: Duration) {
+        if let RunningChild::Timed(child) = &self.child {
+            *child
+                .grace
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = grace;
+        }
+    }
+
+    pub(crate) const fn has_deadline(&self) -> bool {
+        matches!(self.child, RunningChild::Timed(_))
+    }
+
+    pub(crate) fn timed_out(&self) -> bool {
+        matches!(&self.child, RunningChild::Timed(child) if child.expired())
+    }
+
     /// Bound the wait for open pipes after the wrapper exits; `None` waits
     /// until every holder closes them.
     #[must_use]
@@ -238,7 +279,10 @@ impl ProcessHandle {
             return Ok(code);
         }
         self.end_stdin();
-        let status = self.child.wait().await?;
+        let status = match &mut self.child {
+            RunningChild::Direct(child) => child.wait().await?,
+            RunningChild::Timed(child) => (&mut child.task).await.map_err(io::Error::other)??,
+        };
         if let Some((stdout, stderr)) = self.readers.take() {
             let mut readers = [Some(stdout), Some(stderr)];
             let deadline = self.pipe_drain.map(|limit| Instant::now() + limit);
@@ -320,10 +364,13 @@ impl ProcessHandle {
         #[cfg(not(unix))]
         {
             let _ = (signal, kill_after);
-            if self.exit_code.is_some() || self.child.try_wait()?.is_some() {
+            if self.try_wait()? {
                 return Ok(false);
             }
-            self.child.start_kill()?;
+            match &mut self.child {
+                RunningChild::Direct(child) => child.start_kill()?,
+                RunningChild::Timed(child) => child.cancel.notify_one(),
+            }
             Ok(true)
         }
     }
@@ -342,7 +389,11 @@ impl ProcessHandle {
     }
     /// Whether the wrapper process has exited, without waiting for it.
     pub fn try_wait(&mut self) -> io::Result<bool> {
-        Ok(self.exit_code.is_some() || self.child.try_wait()?.is_some())
+        Ok(self.exit_code.is_some()
+            || match &mut self.child {
+                RunningChild::Direct(child) => child.try_wait()?.is_some(),
+                RunningChild::Timed(child) => child.task.is_finished(),
+            })
     }
     /// Check whether completion has been collected.
     pub const fn has_exited(&self) -> bool {
@@ -432,7 +483,7 @@ fn spawn_command(
     Ok(ProcessHandle {
         command: command.into(),
         pid: child.id(),
-        child,
+        child: RunningChild::Direct(child),
         readers: Some((
             tokio::spawn(drain(stdout, Arc::clone(&stdout_buffer), attached, false)),
             tokio::spawn(drain(stderr, Arc::clone(&stderr_buffer), attached, true)),

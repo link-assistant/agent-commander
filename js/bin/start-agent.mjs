@@ -106,6 +106,12 @@ async function main() {
       isolation: options.isolation,
       screenName: options.screenName,
       containerName: options.containerName,
+      dockerImage: options.dockerImage,
+      dockerNetwork: options.dockerNetwork,
+      dockerMemory: options.dockerMemory,
+      dockerCpus: options.dockerCpus,
+      dockerArgs: options.dockerArgs,
+      dockerKeepContainer: options.dockerKeepContainer,
       reasoningEffort: options.reasoningEffort,
       maxOutputTokens: options.maxOutputTokens,
       temperature: options.temperature,
@@ -134,16 +140,26 @@ async function main() {
       dryRun: options.dryRun,
       detached: options.detached,
       attached: options.attached,
+      timeoutMs: options.timeoutMs,
+      closeTimeoutMs: options.closeTimeoutMs,
     });
 
     // Exit with the agent's exit code
     if (!options.detached && !options.dryRun) {
       const result = await agentController.stop();
-      process.exit(result.exitCode);
+      if (result.errorType === 'timeout') {
+        console.error(result.metadata.errorMessage);
+      }
+      process.exitCode =
+        result.errorType === 'timeout' ? 124 : (result.exitCode ?? 1);
     }
   } catch (error) {
     console.error('Error:', error.message);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    if (options.approveEach) {
+      process.stdin.pause();
+    }
   }
 }
 

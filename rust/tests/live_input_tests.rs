@@ -114,7 +114,10 @@ async fn live_input_is_rejected_for_tools_and_modes_without_a_stdin_channel() {
         .start(AgentStartOptions::default())
         .await
         .unwrap_err();
-    assert!(error.contains("attached run without isolation"), "{error}");
+    assert!(
+        error.contains("attached run without screen isolation"),
+        "{error}"
+    );
 
     let mut not_live = agent(AgentOptions {
         live_input: false,
@@ -155,7 +158,7 @@ async fn live_input_queues_follow_up_messages_and_interrupts_into_one_session() 
     controller.interrupt().await.unwrap();
     let result = controller.stop(AgentStopOptions::default()).await.unwrap();
 
-    assert_eq!(result.exit_code, 0, "{}", result.plain_output);
+    assert_eq!(result.exit_code, Some(0), "{}", result.plain_output);
     let frames: Vec<String> = result
         .parsed_output
         .unwrap_or_default()

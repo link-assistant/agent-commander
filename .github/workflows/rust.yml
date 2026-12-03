@@ -204,6 +204,10 @@ jobs:
         working-directory: rust
         run: cargo test --doc --verbose
 
+      - name: Verify Docker isolation (Rust)
+        if: runner.os == 'Linux'
+        run: bash experiments/issue-79-docker.sh rust
+
   rust-build:
     name: Rust Build
     timeout-minutes: 30

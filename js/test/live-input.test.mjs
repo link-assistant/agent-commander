@@ -140,7 +140,7 @@ test('liveInput is rejected for tools and modes without a stdin channel', async 
       isolation: 'screen',
       screenName: 'live',
     }).start({ attached: false }),
-    /attached run without isolation/
+    /attached run without screen isolation/
   );
   const notLive = agent({ tool: 'claude', workingDirectory: '/tmp' });
   assert.throws(() => notLive.sendMessage('hi'), /not started with liveInput/);

@@ -164,7 +164,7 @@ async fn caller_can_cancel_controller() {
         .await
         .unwrap()
         .unwrap();
-    assert_ne!(result.exit_code, 0);
+    assert_ne!(result.exit_code, Some(0));
     assert!(!result.metadata.success);
 }
 #[tokio::test]

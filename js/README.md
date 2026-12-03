@@ -65,7 +65,9 @@ Common options:
 - `--add-dir <dir>`: extra directory the agent may access, repeatable (claude, codex, gemini, qwen)
 - `--attach <file>`: attach a file to the prompt, repeatable (codex `--image`, opencode `--file`)
 - `--json-schema <json>`: JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)
-- `--gateway-base-url <url>` or `--gateway-router <origin>` with `--gateway-token-env <name>`: route claude or codex through an API gateway such as link-assistant/router; the token is read from the named variable
+- `--gateway-base-url <url>` or `--gateway-router <origin>` with `--gateway-token-env <name>`: route Claude, Codex, Agent or OpenCode through an API gateway such as link-assistant/router; the token is read from the named variable
+- `--docker-image <image>`, `--docker-network <network>`, `--docker-memory <limit>`, `--docker-cpus <cpus>`, `--docker-arg <arg>` (repeatable), `--docker-keep-container` configure [Docker isolation](../docs/common-concepts.md#docker-isolation).
+- `--timeout-ms <ms>` and `--close-timeout-ms <ms>` configure the [attached run deadline](../docs/common-concepts.md#run-deadlines).
 - `--[no-]gateway-standalone-web-search`: whether the gateway serves Codex's standalone web search route (`alpha/search`); on by default with `--gateway-router`
 - `--isolation <mode>`: `none`, `screen`, or `docker`
 - `--dry-run`: print the command without executing it
@@ -100,6 +102,8 @@ console.log(result.metadata);
 For direct JSON runs, `metadata.success` requires a native terminal event and a successful process exit. Empty or unfinished streams report `incomplete_stream`; stderr stays in `output.plain` while parsed events, session IDs and usage come from stdout. Agent's default NDJSON mode uses the same check. Parent session metadata excludes Claude subagent-scoped results.
 
 `stop()` waits for a direct process to finish. Use `await controller.cancel()` to interrupt it and collect the final result. Unix cancellation signals the process group; Windows cancellation signals the immediate child. A native CLI that ignores SIGTERM needs a caller-managed termination policy.
+
+`start({ timeoutMs, closeTimeoutMs })` sets an overall deadline and its termination grace. On expiry, `stop()` returns `exitCode: null`, `errorType: "timeout"`, captured output and partial usage.
 
 `stop({ closeTimeoutMs, backgroundWaitMs })` ends a process that stays alive after its final result (the Claude print-mode hang, hive-mind#1280). It allows `backgroundWaitMs` more while the result reports running background tasks. Such a run keeps `success: true` with `terminatedAfterResult: true`. `metadata` also reports `signal`, `limitResetsAt`, `limitWindow`, `apiError`, `apiErrorStatus` (for Codex too), `apiRetryStatus`, `terminalReason`, `requestId`, `observedModels`, and the background-task fields.
 
@@ -159,7 +163,7 @@ const result = await controller.stop();
 console.log(result.metadata.usageWindows, result.metadata.contextUsage);
 ```
 
-A tool without a native flag for a launch option throws before it starts; `getLaunchCapabilities(tools.codex)` reports what a tool supports. `attachments` works for Codex (`--image`) and OpenCode (`--file`). `jsonSchema` (an object or JSON text) asks Claude, Codex or Qwen for an answer that matches the schema and reports it as `metadata.structuredOutput`. `gateway: { baseUrl | router, tokenEnv, standaloneWebSearch? }` routes Claude or Codex through an API gateway without putting the token on the command line; `standaloneWebSearch` (default `true` with `router`) lets Codex Responses Lite models use the gateway's standalone web search. `failFastOnAuthError` (on by default with `gateway`) stops Claude on its first 401/403 retry with `errorType: 'auth_refused'`. `interrupt()` ends the running turn for Claude and Qwen; `endInput()` closes stdin. `metadata.usageWindows` comes from Claude `rate_limit_event` messages and Codex `rate_limits`; `metadata.contextUsage` reports the last and peak context fill against the model's window. For Codex, `stop()` reads both from the thread's rollout file. See [launch options](../docs/common-concepts.md#launch-options) and the [upcomputer case study](../docs/case-studies/issue-57/README.md).
+A tool without a native flag for a launch option throws before it starts; `getLaunchCapabilities(tools.codex)` reports what a tool supports. `attachments` works for Codex (`--image`) and OpenCode (`--file`). `jsonSchema` (an object or JSON text) asks Claude, Codex or Qwen for an answer that matches the schema and reports it as `metadata.structuredOutput`. `gateway: { baseUrl | router, tokenEnv, standaloneWebSearch? }` routes Claude, Codex, Agent or OpenCode through an API gateway without putting the token on the command line; `standaloneWebSearch` (default `true` with `router`) lets Codex Responses Lite models use the gateway's standalone web search. `failFastOnAuthError` (on by default with `gateway`) stops Claude on its first 401/403 retry with `errorType: 'auth_refused'`. `interrupt()` ends the running turn for Claude and Qwen; `endInput()` closes stdin. `metadata.usageWindows` comes from Claude `rate_limit_event` messages and Codex `rate_limits`; `metadata.contextUsage` reports the last and peak context fill against the model's window. For Codex, `stop()` reads both from the thread's rollout file. See [launch options](../docs/common-concepts.md#launch-options) and the [upcomputer case study](../docs/case-studies/issue-57/README.md).
 
 Pass a positive safe integer as `maxOutputTokens` or a finite non-negative number as `temperature`. The `maxOutputTokens` and `temperature` booleans returned by `getLaunchCapabilities(tools[toolName])` indicate which controls the tool can apply at launch.
 

@@ -24,7 +24,7 @@ echo ""
 echo "4. Docker isolation (attached):"
 echo "start-agent --tool claude --working-directory \"/tmp/dir\" \\"
 echo "  --prompt \"Solve the issue\" \\"
-echo "  --isolation docker --container-name my-agent"
+echo "  --isolation docker --container-name my-agent --docker-image my-claude-image"
 echo ""
 
 echo "5. Dry run mode:"

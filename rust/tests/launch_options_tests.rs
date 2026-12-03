@@ -47,6 +47,10 @@ fn native_generation_options_reach_the_command() {
         tool: "opencode".into(),
         working_directory: ".".into(),
         isolation: "docker".into(),
+        docker: agent_commander::DockerOptions {
+            image: Some("example/tool:1".into()),
+            ..Default::default()
+        },
         read_only: true,
         launch: LaunchOptions {
             max_output_tokens: Some(128),

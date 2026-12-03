@@ -53,6 +53,7 @@ async function basicExample() {
     workingDirectory: '/tmp',
     prompt: 'Running in docker',
     isolation: 'docker',
+    dockerImage: 'bash:5',
     containerName: 'my-agent-container',
   });
 
