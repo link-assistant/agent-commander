@@ -40,7 +40,7 @@ Language-specific package documentation:
 - **Attached/Detached Modes**: Monitor output in real-time or run in background
 - **Read-only Planning Mode**: Enforce native no-shell/no-write restrictions for supported tools
 - **Prompt File Input**: Pipe large prompts through files for stdin-based tools instead of embedding them in shell commands
-- **Launch Options**: Reasoning effort, MCP servers, strict MCP config, extra directories, file attachments and a JSON Schema for structured output mapped onto each tool's native flag, plus an API gateway (base URL + token variable) for Claude Code and Codex
+- **Launch Options**: Reasoning effort, MCP servers, strict MCP config, extra directories, file attachments and a JSON Schema for structured output mapped onto each tool's native flag, plus an API gateway (base URL + token variable) for Claude Code, Codex, Agent and OpenCode
 - **Usage and Context Reporting**: Normalized subscription usage windows and context-window fill in the result metadata
 - **Live Input**: Send follow-up messages to, and interrupt, a running Claude, Qwen or Agent session
 - **Version Probe**: Check the installed CLI version against a minimum
@@ -178,7 +178,7 @@ start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the iss
 - `--add-dir <dir>` - Extra directory the agent may access (repeatable; claude, codex, gemini, qwen)
 - `--attach <file>` - Attach a file to the prompt (repeatable; codex `--image`, opencode `--file`)
 - `--json-schema <json>` - JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)
-- `--gateway-base-url <url>` - Route the tool through an API gateway (claude, codex); requires `--gateway-token-env`
+- `--gateway-base-url <url>` - Route the tool through an API gateway (claude, codex, agent, opencode); requires `--gateway-token-env`
 - `--gateway-router <origin>` - Like `--gateway-base-url`, with the [link-assistant/router](https://github.com/link-assistant/router) service path appended
 - `--gateway-token-env <name>` - Environment variable holding the gateway token (the value never appears on the command line)
 - `--gateway-standalone-web-search` / `--no-gateway-standalone-web-search` - Whether the gateway serves Codex's standalone web search route (`alpha/search`); on by default with `--gateway-router`, off with `--gateway-base-url`
@@ -196,6 +196,12 @@ start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the iss
 - `--isolation <mode>` - Isolation mode: none, screen, docker (default: none)
 - `--screen-name <name>` - Screen session name (required for screen isolation)
 - `--container-name <name>` - Container name (required for docker isolation)
+- `--docker-image <image>` - Image containing Bash and the selected tool
+- `--docker-network <network>`, `--docker-memory <limit>`, `--docker-cpus <cpus>` - Docker network and resource limits
+- `--docker-arg <arg>` - Extra Docker argument (repeatable)
+- `--docker-keep-container` - Keep the container after exit
+- `--timeout-ms <ms>` - Overall deadline for an attached run
+- `--close-timeout-ms <ms>` - Grace before forced termination at the deadline
 - `--detached` - Run in detached mode
 - `--dry-run` - Show command without executing
 - `--help, -h` - Show help message
@@ -291,7 +297,7 @@ start-agent --tool claude --working-directory "/tmp/dir" \
 
 ```bash
 start-agent --tool claude --working-directory "/tmp/dir" \
-  --isolation docker --container-name my-agent
+  --isolation docker --container-name my-agent --docker-image my-claude-image
 ```
 
 **Dry run**
@@ -425,7 +431,7 @@ const { metadata } = await controller.stop();
 console.log(metadata.structuredOutput.title);
 ```
 
-Route Claude Code or Codex through an API gateway such as [link-assistant/router](https://github.com/link-assistant/router) with `gateway`. `tokenEnv` names the variable that holds the token; only the name reaches the command line:
+Route Claude Code, Codex, Agent or OpenCode through an API gateway such as [link-assistant/router](https://github.com/link-assistant/router) with `gateway`. `tokenEnv` names the variable that holds the token; only the name reaches the command line:
 
 ```javascript
 const controller = agent({
@@ -650,15 +656,21 @@ const myAgent = agent({
   prompt: "Build the project",
   isolation: "docker",
   containerName: "my-agent-container",
+  dockerImage: "my-claude-image", // An image containing Bash and Claude Code
+  dockerNetwork: "model-egress",
+  dockerMemory: "512m",
+  dockerCpus: 1.5,
 });
 
 // Start attached (stream output to console)
 await myAgent.start({ attached: true });
 
-// Stop the container and get results
+// Wait for the container and collect results
 const result = await myAgent.stop();
 console.log("Exit code:", result.exitCode);
 ```
+
+Configure [Docker isolation](docs/common-concepts.md#docker-isolation) and [run deadlines](docs/common-concepts.md#run-deadlines) for unattended runs.
 
 ### Dry Run Mode
 
@@ -730,13 +742,16 @@ Creates an agent controller.
 - `options.additionalDirectories` (string or string array, optional) - Extra directories the agent may access
 - `options.attachments` (string or string array, optional) - Files attached to the prompt (codex images, opencode files)
 - `options.jsonSchema` (object or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen). A top-level `$schema` declaration (zod 4 emits draft 2020-12) is dropped before the schema reaches the tool
-- `options.gateway` (object, optional) - Route claude or codex through an API gateway: `{ baseUrl, tokenEnv }` or `{ router, tokenEnv }` (link-assistant/router preset). The token is read from the `tokenEnv` variable and never placed on the command line. `standaloneWebSearch` (boolean, optional; default `true` with `router`, `false` with `baseUrl`) declares that the gateway serves Codex's standalone web search route, so Codex Responses Lite models get the `web.run` tool
+- `options.gateway` (object, optional) - Route Claude, Codex, Agent or OpenCode through an API gateway: `{ baseUrl, tokenEnv }` or `{ router, tokenEnv }` (link-assistant/router preset). The token is read from the `tokenEnv` variable and never placed on the command line. `standaloneWebSearch` (boolean, optional; default `true` with `router`, `false` with `baseUrl`) declares that the gateway serves Codex's standalone web search route, so Codex Responses Lite models get the `web.run` tool
 - `options.failFastOnAuthError` (boolean, optional) - Stop the run on the first Claude `api_retry` event with status 401 or 403 instead of letting it retry until your timeout; the result has `errorType: 'auth_refused'` and `apiErrorStatus`. Defaults to `true` with `gateway`, `false` otherwise
 - `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (claude, qwen, agent)
 - `options.toolOverrides` (object, optional) - Replace parts of the tool configuration for this run: `buildCommand`, `parseOutput`, `extractSessionId`, `extractUsage`, `detectErrors` or the `supports*` capability flags. A `buildCommand` also drives an unregistered tool. See [tool overrides](docs/common-concepts.md#tool-overrides)
 - `options.isolation` (string, optional) - 'none', 'screen', or 'docker' (default: 'none')
 - `options.screenName` (string, optional) - Screen session name (required for screen isolation)
 - `options.containerName` (string, optional) - Container name (required for docker isolation)
+- `options.dockerImage` (string) - Image with Bash and the selected CLI, required with Docker isolation
+- `options.dockerNetwork`, `options.dockerMemory`, `options.dockerCpus`, `options.dockerArgs`, `options.dockerKeepContainer` - [Docker launch settings](docs/common-concepts.md#docker-isolation)
+- `options.timeoutMs` (number, optional) - Overall deadline for an attached run
 - `options.toolOptions` (object, optional) - Additional tool-specific options
   - `toolOptions.extraEnv` - Variables added to the child environment through `spawn` (never placed on the command line; `null` unsets)
   - `toolOptions.inheritEnv` - `true` (default), `false`, or an allowlist of variable names to inherit from the host
@@ -760,6 +775,8 @@ Starts the agent (non-blocking - returns immediately after starting the process)
 **Parameters:**
 
 - `startOptions.dryRun` (boolean, optional) - Preview command without executing
+- `startOptions.timeoutMs` (number, optional) - Override the controller deadline for this attached run
+- `startOptions.closeTimeoutMs` (number, optional) - Termination grace at the deadline and post-result close interval
 - `startOptions.detached` (boolean, optional) - Run in detached mode
 - `startOptions.attached` (boolean, optional) - Stream output to this process's stdout/stderr (default: true; library hosts usually pass `false`)
 - `startOptions.signalHandlers` (boolean, optional) - Stop the run on SIGINT/SIGTERM of the host (default: `options.handleSignals`, which defaults to true). After cleanup the signal is handed back to the host, or re-raised so the process exits with 128 + N
