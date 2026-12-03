@@ -73,6 +73,7 @@ async fn main() {
         isolation: options.isolation,
         screen_name: options.screen_name,
         container_name: options.container_name,
+        docker: options.docker,
         launch: LaunchOptions {
             reasoning_effort: options.reasoning_effort,
             max_output_tokens: options.max_output_tokens,
@@ -101,6 +102,8 @@ async fn main() {
         dry_run: options.dry_run,
         detached: options.detached,
         attached: options.attached,
+        timeout: options.timeout,
+        close_timeout: options.close_timeout,
     };
 
     if let Err(e) = controller.start(start_options).await {
@@ -112,7 +115,10 @@ async fn main() {
     if !options.detached && !options.dry_run {
         match controller.stop(Default::default()).await {
             Ok(result) => {
-                std::process::exit(result.exit_code);
+                if result.error_type.as_deref() == Some("timeout") {
+                    eprintln!("The agent exceeded its run deadline.");
+                }
+                std::process::exit(result.exit_code.unwrap_or(124));
             }
             Err(e) => {
                 eprintln!("Error: {}", e);

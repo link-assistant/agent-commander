@@ -35,7 +35,7 @@ pub struct PricingInfo {
 #[serde(rename_all = "camelCase")]
 pub struct ResultMetadata {
     pub tool: String,
-    pub exit_code: i32,
+    pub exit_code: Option<i32>,
     /// Signal that ended the process (`SIGTERM`, `SIGKILL`, ...), if any
     pub signal: Option<String>,
     pub success: bool,
@@ -698,7 +698,7 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
 
     ResultMetadata {
         tool: options.tool.to_string(),
-        exit_code: options.exit_code,
+        exit_code: Some(options.exit_code),
         signal,
         success: (options.exit_code == 0 || exit_forgiven)
             && !usage_limit.reached

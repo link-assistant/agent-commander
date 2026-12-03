@@ -193,7 +193,7 @@ fn apply_only_fills_failed_unsignalled_codex_runs() {
     write_rollout(home.path(), &[task_started(), token_count(100)]);
     let base = ResultMetadata {
         tool: "codex".into(),
-        exit_code: 1,
+        exit_code: Some(1),
         session_id: Some(THREAD.into()),
         ..Default::default()
     };
@@ -217,7 +217,7 @@ fn apply_only_fills_failed_unsignalled_codex_runs() {
             ..base.clone()
         },
         ResultMetadata {
-            exit_code: 0,
+            exit_code: Some(0),
             success: true,
             ..base.clone()
         },

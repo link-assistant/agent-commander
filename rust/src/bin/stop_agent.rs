@@ -54,8 +54,10 @@ async fn main() {
 
     match controller.stop(stop_options).await {
         Ok(result) => {
-            println!("Agent stopped successfully");
-            std::process::exit(result.exit_code);
+            if result.exit_code == Some(0) {
+                println!("Agent stopped successfully");
+            }
+            std::process::exit(result.exit_code.unwrap_or(1));
         }
         Err(e) => {
             eprintln!("Error: {}", e);

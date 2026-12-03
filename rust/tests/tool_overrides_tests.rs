@@ -184,7 +184,7 @@ async fn an_unregistered_tool_runs_through_override_builder_parser_and_extractor
         },
     )
     .await;
-    assert_eq!(result.exit_code, 0);
+    assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.session_id.as_deref(), Some("sess-1"));
     assert_eq!(result.usage, Some(json!({"totalTokens": 42})));
     let parsed: Vec<(Value, Value)> = result

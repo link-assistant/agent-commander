@@ -50,6 +50,14 @@ pub struct AgentCommandOptions {
     pub screen_name: Option<String>,
     pub container_name: Option<String>,
     pub detached: bool,
+    /// Docker image and run flags.
+    pub docker: crate::DockerOptions,
+    /// Allocate a container TTY when stdout is a terminal.
+    pub docker_tty: bool,
+    /// Host file Docker writes the created container ID into.
+    pub docker_cid_file: Option<String>,
+    /// Additional environment variable names to forward to Docker.
+    pub docker_env: Vec<String>,
     /// Shared launch options (reasoning effort, MCP servers, extra directories)
     pub launch: LaunchOptions,
     /// Caller replacements for the command builder or capability flags
@@ -116,56 +124,10 @@ fn build_screen_command(base_command: &str, screen_name: Option<&str>, detached:
     }
 }
 
-/// Build docker isolation command
-fn build_docker_command(
-    base_command: &str,
-    container_name: Option<&str>,
-    working_directory: &str,
-    detached: bool,
-    env_names: &[String],
-) -> String {
-    let name = container_name.map(|s| s.to_string()).unwrap_or_else(|| {
-        format!(
-            "agent-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis()
-        )
-    });
-
-    let mut command = "docker run".to_string();
-
-    if detached {
-        command.push_str(" -d");
-    } else {
-        command.push_str(" -it");
-    }
-
-    command.push_str(&format!(" --name \"{}\"", name));
-    command.push_str(&format!(
-        " -v \"{}:{}\"",
-        working_directory, working_directory
-    ));
-    command.push_str(&format!(" -w \"{}\"", working_directory));
-    // `-e NAME` copies the value from the docker client's environment, so it
-    // never appears on the command line (issue #60).
-    for name in env_names {
-        command.push_str(&format!(" -e {name}"));
-    }
-    command.push_str(" node:18-slim");
-    command.push_str(&format!(
-        " bash -c '{}'",
-        escape_for_single_quotes(base_command)
-    ));
-
-    command
-}
-
 /// Names forwarded into a docker container: `extra_env` plus the gateway
 /// token variable. Invalid names panic, as in `build_command_head`.
 fn docker_env_names(options: &AgentCommandOptions) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
+    let mut names = options.docker_env.clone();
     for (name, _) in &options.extra_env {
         assert!(
             crate::tools::shell::is_valid_env_name(name),
@@ -180,6 +142,14 @@ fn docker_env_names(options: &AgentCommandOptions) -> Vec<String> {
             names.push(gateway.token_env.clone());
         }
     }
+    if let Some(variable) = crate::openai_compatible_gateway::config_variable(
+        &options.tool,
+        options.launch.gateway.as_ref(),
+    ) {
+        if !names.iter().any(|name| name == variable) {
+            names.push(variable.to_owned());
+        }
+    }
     names
 }
 
@@ -191,6 +161,17 @@ fn docker_env_names(options: &AgentCommandOptions) -> Vec<String> {
 /// # Returns
 /// The command string
 pub fn build_agent_command(options: &AgentCommandOptions) -> String {
+    let mut docker_options;
+    let options = if options.isolation == "docker" {
+        docker_options = options.clone();
+        docker_options.working_directory = std::path::absolute(&options.working_directory)
+            .expect("Docker working directory")
+            .to_string_lossy()
+            .into_owned();
+        &docker_options
+    } else {
+        options
+    };
     // A planning request implies a read-only restriction for tools that do not
     // distinguish the two modes.
     let read_only_requested = options.read_only || options.plan_only;
@@ -242,13 +223,8 @@ pub fn build_agent_command(options: &AgentCommandOptions) -> String {
             );
         }
         "docker" => {
-            full_command = build_docker_command(
-                &full_command,
-                options.container_name.as_deref(),
-                &options.working_directory,
-                options.detached,
-                &docker_env_names(options),
-            );
+            full_command =
+                crate::docker::build_command(&full_command, options, &docker_env_names(options));
         }
         _ => {}
     }
@@ -262,6 +238,14 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
     // A planning request implies a read-only restriction for tools that do not
     // distinguish the two modes.
     let read_only_requested = options.read_only || options.plan_only;
+    let gateway_model = || {
+        crate::openai_compatible_gateway::model(
+            &options.tool,
+            options.launch.gateway.as_ref(),
+            options.model.as_deref(),
+        )
+        .unwrap_or_else(|error| panic!("{error}"))
+    };
     match options.tool.as_str() {
         "claude" => claude::build_command(&ClaudeBuildOptions {
             prompt: options.prompt.clone(),
@@ -310,7 +294,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
             prompt: options.prompt.clone(),
             prompt_file: options.prompt_file.clone(),
             system_prompt: options.system_prompt.clone(),
-            model: options.model.clone(),
+            model: gateway_model(),
             json: options.json,
             resume: options.resume.clone(),
             read_only: read_only_requested,
@@ -325,7 +309,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
             prompt: options.prompt.clone(),
             prompt_file: options.prompt_file.clone(),
             system_prompt: options.system_prompt.clone(),
-            model: options.model.clone(),
+            model: gateway_model(),
             temperature: options.launch.temperature,
             compact_json: false,
             use_existing_claude_oauth: false,
@@ -409,10 +393,7 @@ pub fn build_screen_stop_command(screen_name: &str) -> String {
 /// # Returns
 /// Stop command
 pub fn build_docker_stop_command(container_name: &str) -> String {
-    format!(
-        "docker stop \"{}\" && docker rm \"{}\"",
-        container_name, container_name
-    )
+    format!("docker stop -- {}", escape_arg(container_name))
 }
 
 /// Build stdin piping command for tools that accept input via stdin
@@ -582,6 +563,10 @@ mod tests {
             prompt: Some("Hello".to_string()),
             extra_env: vec![("API_TOKEN".to_string(), "sk-secret".to_string())],
             isolation: "docker".to_string(),
+            docker: crate::DockerOptions {
+                image: Some("example/tool:1".into()),
+                ..Default::default()
+            },
             container_name: Some("c".to_string()),
             ..Default::default()
         };
@@ -710,6 +695,10 @@ mod tests {
             tool: "claude".to_string(),
             working_directory: "/tmp/test".to_string(),
             isolation: "docker".to_string(),
+            docker: crate::DockerOptions {
+                image: Some("example/tool:1".into()),
+                ..Default::default()
+            },
             container_name: Some("my-container".to_string()),
             detached: true,
             ..Default::default()
@@ -718,8 +707,8 @@ mod tests {
         let command = build_agent_command(&options);
         assert!(command.contains("docker run"));
         assert!(command.contains("-d"));
-        assert!(command.contains("--name \"my-container\""));
-        assert!(command.contains("-v \"/tmp/test:/tmp/test\""));
+        assert!(command.contains("--name my-container"));
+        assert!(command.contains("-v /tmp/test:/tmp/test"));
     }
 
     #[test]
@@ -884,8 +873,7 @@ mod tests {
     #[test]
     fn test_build_docker_stop_command() {
         let command = build_docker_stop_command("my-container");
-        assert!(command.contains("docker stop \"my-container\""));
-        assert!(command.contains("docker rm \"my-container\""));
+        assert_eq!(command, "docker stop -- my-container");
     }
 
     #[test]
