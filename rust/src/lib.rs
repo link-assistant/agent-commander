@@ -701,14 +701,7 @@ impl Agent {
             }
             self.process_handle = Some(handle);
             if live {
-                // Kick off the turn by sending the user prompt as the first frame.
-                let prompt = self.options.prompt.clone().map_or(Value::Null, Value::from);
-                let frame = build_user_input_frame(
-                    &self.options.tool,
-                    &prompt,
-                    self.options.system_prompt.as_deref(),
-                )?;
-                self.write_input_frame(&frame).await?;
+                self.write_initial_input_frame().await?;
             }
         }
 

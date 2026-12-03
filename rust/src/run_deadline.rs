@@ -1,6 +1,7 @@
 use crate::executor::{is_process_group_alive, DEFAULT_KILL_AFTER};
 use std::io;
 use std::process::{ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::process::{Child, Command};
@@ -54,8 +55,9 @@ impl IsolationTarget {
 /// A reaper owns the child immediately, so a tool that already exited cannot
 /// be misclassified as timed out when its caller collects the result later.
 pub struct TimedChild {
-    pub task: JoinHandle<io::Result<(ExitStatus, bool)>>,
+    pub task: JoinHandle<io::Result<ExitStatus>>,
     pub grace: Arc<Mutex<Duration>>,
+    expired: Arc<AtomicBool>,
     #[cfg(not(unix))]
     pub cancel: Arc<Notify>,
 }
@@ -73,6 +75,8 @@ impl TimedChild {
         let pid = child.id();
         let grace = Arc::new(Mutex::new(initial_grace));
         let current_grace = Arc::clone(&grace);
+        let expired = Arc::new(AtomicBool::new(false));
+        let mark_expired = Arc::clone(&expired);
         #[cfg(not(unix))]
         let cancel = Arc::new(Notify::new());
         #[cfg(not(unix))]
@@ -81,32 +85,36 @@ impl TimedChild {
             #[cfg(unix)]
             tokio::select! {
                 biased;
-                status = wait_for_completion(&mut child, readers.as_ref()) => return Ok((status?, false)),
+                status = wait_for_completion(&mut child, readers.as_ref()) => return status,
                 () = sleep_until(deadline) => {}
             }
             #[cfg(not(unix))]
             tokio::select! {
                 biased;
-                status = wait_for_completion(&mut child, readers.as_ref()) => return Ok((status?, false)),
+                status = wait_for_completion(&mut child, readers.as_ref()) => return status,
                 () = cancel_requested.notified() => {
                     child.start_kill()?;
-                    return Ok((child.wait().await?, false));
+                    return child.wait().await;
                 }
                 () = sleep_until(deadline) => {}
             }
+            mark_expired.store(true, Ordering::Relaxed);
             let grace = *current_grace
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let status =
-                stop_timed_out_child(&mut child, pid, grace, target.as_ref(), &env).await?;
-            Ok((status, true))
+            stop_timed_out_child(&mut child, pid, grace, target.as_ref(), &env).await
         });
         Self {
             task,
             grace,
+            expired,
             #[cfg(not(unix))]
             cancel,
         }
+    }
+
+    pub fn expired(&self) -> bool {
+        self.expired.load(Ordering::Relaxed)
     }
 }
 

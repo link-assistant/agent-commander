@@ -8,8 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, URL } from 'node:url';
 import { agent } from '../src/index.mjs';
 
-const unix =
-  process.platform !== 'win32' && typeof globalThis.Deno === 'undefined';
+const unix = process.platform !== 'win32';
+const isDeno = typeof globalThis.Deno !== 'undefined';
 
 async function fakeTool(t, body) {
   const workingDirectory = await mkdtemp(join(tmpdir(), 'ac-deadline-'));
@@ -104,6 +104,7 @@ test(
     const result = spawnSync(
       process.execPath,
       [
+        ...(isDeno ? ['run', '--allow-all'] : []),
         cli,
         '--tool',
         'claude',

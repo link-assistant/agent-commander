@@ -88,6 +88,26 @@ pub fn build_interrupt_frame(tool: &str, request_id: Option<&str>) -> Result<Val
 }
 
 impl Agent {
+    pub(crate) async fn write_initial_input_frame(&mut self) -> Result<(), String> {
+        let prompt = self.options.prompt.clone().map_or(Value::Null, Value::from);
+        let frame = build_user_input_frame(
+            &self.options.tool,
+            &prompt,
+            self.options.system_prompt.as_deref(),
+        )?;
+        let result = self.write_input_frame(&frame).await;
+        // The deadline can close stdin while the initial frame is still being
+        // written. Let stop() collect the timeout and whatever the tool emitted.
+        if self
+            .process_handle
+            .as_ref()
+            .is_some_and(crate::executor::ProcessHandle::timed_out)
+        {
+            return Ok(());
+        }
+        result
+    }
+
     pub(crate) async fn write_input_frame(&mut self, frame: &Value) -> Result<(), String> {
         if !self.options.live_input {
             return Err("Agent was not started with live_input".to_string());

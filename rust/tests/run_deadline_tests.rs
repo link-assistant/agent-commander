@@ -5,6 +5,16 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 fn fake_tool(body: &str) -> (tempfile::TempDir, Agent) {
+    fake_tool_with_options(
+        body,
+        AgentOptions {
+            prompt: Some("hi".into()),
+            ..Default::default()
+        },
+    )
+}
+
+fn fake_tool_with_options(body: &str, options: AgentOptions) -> (tempfile::TempDir, Agent) {
     let dir = tempfile::tempdir().unwrap();
     let executable = dir.path().join("claude");
     std::fs::write(&executable, format!("#!/bin/bash\n{body}\n")).unwrap();
@@ -12,10 +22,9 @@ fn fake_tool(body: &str) -> (tempfile::TempDir, Agent) {
     let controller = agent(AgentOptions {
         tool: "claude".into(),
         working_directory: dir.path().to_str().unwrap().into(),
-        prompt: Some("hi".into()),
         executable: Some(executable.to_str().unwrap().into()),
         json: true,
-        ..Default::default()
+        ..options
     })
     .unwrap();
     (dir, controller)
@@ -72,6 +81,25 @@ exit 0
         .unwrap();
     assert_eq!(result.error_type.as_deref(), Some("timeout"));
     assert_eq!(result.plain_output, "ready");
+}
+
+#[tokio::test]
+async fn deadline_covers_the_first_live_input_write() {
+    let (_dir, mut controller) = fake_tool_with_options(
+        "printf started; sleep 8",
+        AgentOptions {
+            prompt: Some("a".repeat(1024 * 1024)),
+            live_input: true,
+            ..Default::default()
+        },
+    );
+    tokio::time::timeout(Duration::from_secs(5), controller.start(deadline()))
+        .await
+        .expect("the deadline should release the blocked first write")
+        .unwrap();
+    let result = controller.stop(Default::default()).await.unwrap();
+    assert_eq!(result.error_type.as_deref(), Some("timeout"));
+    assert_eq!(result.plain_output, "started");
 }
 
 #[tokio::test]

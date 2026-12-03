@@ -205,7 +205,6 @@ pub async fn execute_command(
 pub struct ProcessHandle {
     pub command: String,
     child: RunningChild,
-    timed_out: bool,
     pid: Option<u32>,
     readers: Option<(Reader, Reader)>,
     stdout_buffer: Buffer,
@@ -254,8 +253,8 @@ impl ProcessHandle {
         matches!(self.child, RunningChild::Timed(_))
     }
 
-    pub(crate) const fn timed_out(&self) -> bool {
-        self.timed_out
+    pub(crate) fn timed_out(&self) -> bool {
+        matches!(&self.child, RunningChild::Timed(child) if child.expired())
     }
 
     /// Bound the wait for open pipes after the wrapper exits; `None` waits
@@ -282,11 +281,7 @@ impl ProcessHandle {
         self.end_stdin();
         let status = match &mut self.child {
             RunningChild::Direct(child) => child.wait().await?,
-            RunningChild::Timed(child) => {
-                let (status, timed_out) = (&mut child.task).await.map_err(io::Error::other)??;
-                self.timed_out = timed_out;
-                status
-            }
+            RunningChild::Timed(child) => (&mut child.task).await.map_err(io::Error::other)??,
         };
         if let Some((stdout, stderr)) = self.readers.take() {
             let mut readers = [Some(stdout), Some(stderr)];
@@ -489,7 +484,6 @@ fn spawn_command(
         command: command.into(),
         pid: child.id(),
         child: RunningChild::Direct(child),
-        timed_out: false,
         readers: Some((
             tokio::spawn(drain(stdout, Arc::clone(&stdout_buffer), attached, false)),
             tokio::spawn(drain(stderr, Arc::clone(&stderr_buffer), attached, true)),
