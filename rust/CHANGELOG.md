@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.7.0] - 2026-12-03
+
+### Added
+
+- Configure Docker images, networking and resource limits for unattended runs.
+- Route Agent and OpenCode through OpenAI-compatible gateways.
+- Set overall deadlines for attached runs and collect partial output and usage on timeout.
+
+### Changed
+
+- Attached Docker runs collect output through `Agent::stop`. Containers are removed automatically by default.
+- `AgentResult::exit_code` and `ResultMetadata::exit_code` are optional. A deadline expiry returns no exit code.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
