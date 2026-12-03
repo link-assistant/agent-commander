@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.17.0
+
+### Minor Changes
+
+- a84387d: Configure Docker images, networking and resource limits for unattended runs. Route Agent and OpenCode through OpenAI-compatible gateways. Set an overall deadline for attached runs and collect partial output and usage when it expires.
+
 ## 0.16.0
 
 ### Minor Changes
