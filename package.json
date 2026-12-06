@@ -31,7 +31,8 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
-    "command-stream": "^2.4.0"
+    "command-stream": "^2.4.0",
+    "unpdf": "^2.2.3"
   },
   "repository": {
     "type": "git",
