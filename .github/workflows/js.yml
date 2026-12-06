@@ -154,6 +154,11 @@ jobs:
         working-directory: js
         run: npm run format:check
 
+      - name: Validate package documentation
+        if: needs.detect-changes.outputs.js-docs-changed == 'true'
+        working-directory: js
+        run: node --test test/package-readme.test.mjs
+
       - name: Check code duplication
         working-directory: js
         run: npm run check:duplication

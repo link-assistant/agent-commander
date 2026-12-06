@@ -64,6 +64,7 @@ jobs:
     outputs:
       any-rust-code-changed: ${{ steps.changes.outputs.any-rust-code-changed }}
       rust-release-changed: ${{ steps.changes.outputs.rust-release-changed }}
+      rust-readme-changed: ${{ steps.changes.outputs.rust-readme-changed }}
       shared-changed: ${{ steps.changes.outputs.shared-changed }}
       compare-base: ${{ steps.changes.outputs.compare-base }}
       full-suite: ${{ steps.changes.outputs.full-suite }}
@@ -113,6 +114,28 @@ jobs:
             echo "::error::No changelog fragment added. Please add a changelog entry in rust/changelog.d/"
             exit 1
           fi
+
+  rust-package-docs:
+    name: Rust Package Documentation
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.rust-readme-changed == 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
+        with:
+          toolchain: stable
+
+      - name: Validate package documentation
+        working-directory: rust
+        run: |
+          CARGO_MANIFEST_DIR="$PWD" rustc --test tests/package_metadata_tests.rs -o "$RUNNER_TEMP/package-metadata-tests"
+          "$RUNNER_TEMP/package-metadata-tests"
 
   rust-lint:
     name: Rust Lint
@@ -164,7 +187,7 @@ jobs:
     name: Rust Test (${{ matrix.os }})
     timeout-minutes: 30
     runs-on: ${{ matrix.os }}
-    needs: [detect-changes, rust-changelog-check, rust-lint]
+    needs: [detect-changes, rust-changelog-check, rust-package-docs, rust-lint]
     if: |
       !cancelled() &&
       (
@@ -174,6 +197,7 @@ jobs:
         (github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true')
       ) &&
       (needs.rust-changelog-check.result == 'success' || needs.rust-changelog-check.result == 'skipped') &&
+      (needs.rust-package-docs.result == 'success' || needs.rust-package-docs.result == 'skipped') &&
       needs.rust-lint.result == 'success'
     strategy:
       fail-fast: false

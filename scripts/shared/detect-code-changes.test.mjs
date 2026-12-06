@@ -52,6 +52,11 @@ test("placeholders and research notes select no package, while fragments select 
   assert.equal(plan["js-docs-changed"], true);
   assert.equal(plan["any-js-code-changed"], false);
   assert.equal(plan["any-rust-code-changed"], false);
+  const docs = classify(["js/README.md", "rust/README.md"]);
+  assert.equal(docs["js-docs-changed"], true);
+  assert.equal(docs["rust-readme-changed"], true);
+  assert.equal(docs["any-js-code-changed"], false);
+  assert.equal(docs["any-rust-code-changed"], false);
 });
 
 test("a push widens past red, queued or unrelated revisions to its last green ancestor", () => {

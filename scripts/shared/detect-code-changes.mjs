@@ -74,6 +74,7 @@ export function classify(paths) {
     "any-js-code-changed": false,
     "any-rust-code-changed": false,
     "js-docs-changed": false,
+    "rust-readme-changed": false,
     "js-release-changed": false,
     "rust-release-changed": false,
     "shared-changed": false,
@@ -93,6 +94,7 @@ export function classify(paths) {
     }
     if (path.endsWith(".md")) {
       if (path.startsWith("js/")) plan["js-docs-changed"] = true;
+      if (path === "rust/README.md") plan["rust-readme-changed"] = true;
       continue;
     }
 
