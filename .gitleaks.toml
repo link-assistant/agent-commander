@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Recorded macOS Cargo.lock cache hashes in the issue 33 CI logs"
+condition = "AND"
+paths = ['(^|/)docs/case-studies/issue-33/ci-logs/rust-ci-main-(25147293453|25202675571|25209070460)\.log$']
+regexes = ['^macOS-cargo-[0-9a-f]{64}$']

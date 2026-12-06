@@ -239,6 +239,8 @@ See `rust/changelog.d/README.md` for detailed instructions.
 
 Pushes to a pull request run lint and Linux tests for affected packages. Mark the pull request ready for review to run the full platform and runtime matrices, including Docker integration and the Rust release build. To run the full matrices for a new revision, mark the pull request ready again or dispatch the JavaScript and Rust workflows with the default `checks` mode on that branch. The `checks` mode has no release jobs.
 
+CI scans pull request commits for secrets and audits both package lockfiles on a weekly schedule. Rust dependency changes also run the lockfile audit before tests.
+
 A placeholder-only pull request skips package jobs. A placeholder commit on a branch with earlier code changes still uses the fast tier so pending or failing checks on that code cannot disappear. On `main`, package selection compares the current tree with the last successful ancestor for each workflow. If a green ancestor cannot be verified, both packages are selected. Releases for affected packages require the full checks.
 
 ## Release Process

@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { classify, lastGreenBase } from "./detect-code-changes.mjs";
 
 test("package selection includes lockfiles, scripts, fixtures and unknown paths", () => {
+  assert.equal(classify(["rust/Cargo.lock"])["rust-lockfile-changed"], true);
+  assert.equal(classify(["rust/src/lib.rs"])["rust-lockfile-changed"], false);
   for (const path of [
     "rust/Cargo.lock",
     "rust/tests/fixtures/input-document.pdf",

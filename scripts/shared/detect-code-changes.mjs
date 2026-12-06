@@ -75,6 +75,7 @@ export function classify(paths) {
     "any-rust-code-changed": false,
     "js-docs-changed": false,
     "rust-readme-changed": false,
+    "rust-lockfile-changed": false,
     "js-release-changed": false,
     "rust-release-changed": false,
     "shared-changed": false,
@@ -84,6 +85,7 @@ export function classify(paths) {
   for (const path of paths) {
     if (path === ".gitkeep" || path.endsWith("/.gitkeep")) continue;
 
+    if (path === "rust/Cargo.lock") plan["rust-lockfile-changed"] = true;
     if (
       /^(js\/\.changeset|rust\/changelog\.d)\/[^/]+\.md$/.test(path) &&
       !path.endsWith("/README.md")
