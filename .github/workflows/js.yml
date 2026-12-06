@@ -7,21 +7,25 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [synchronize, ready_for_review]
+  schedule:
+    - cron: '37 5 * * 2'
   workflow_dispatch:
     inputs:
       release_mode:
-        description: "Manual release mode"
+        description: "Checks or release mode"
         required: true
         type: choice
-        default: "instant"
+        default: checks
         options:
+          - checks
           - instant
           - changeset-pr
       bump_type:
-        description: "Version bump type"
+        description: "Version bump type for releases"
         required: true
         type: choice
+        default: patch
         options:
           - patch
           - minor
@@ -54,15 +58,17 @@ jobs:
     name: Detect Changes
     timeout-minutes: 10
     runs-on: ubuntu-24.04
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      mjs-changed: ${{ steps.changes.outputs.mjs-changed }}
-      js-changed: ${{ steps.changes.outputs.js-changed }}
-      package-changed: ${{ steps.changes.outputs.package-changed }}
-      docs-changed: ${{ steps.changes.outputs.docs-changed }}
-      js-docs-changed: ${{ steps.changes.outputs.js-docs-changed }}
-      workflow-changed: ${{ steps.changes.outputs.workflow-changed }}
       any-js-code-changed: ${{ steps.changes.outputs.any-js-code-changed }}
+      js-release-changed: ${{ steps.changes.outputs.js-release-changed }}
+      shared-changed: ${{ steps.changes.outputs.shared-changed }}
+      compare-base: ${{ steps.changes.outputs.compare-base }}
+      full-suite: ${{ steps.changes.outputs.full-suite }}
+      js-docs-changed: ${{ steps.changes.outputs.js-docs-changed }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,9 +83,7 @@ jobs:
       - name: Detect changes
         id: changes
         env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/shared/detect-code-changes.mjs
 
   js-changeset-check:
@@ -94,20 +98,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "24.x"
-
-      - name: Install dependencies
-        working-directory: js
-        run: npm ci
-
       - name: Check for changesets
         working-directory: js
         env:
           HEAD_REF: ${{ github.head_ref }}
-          BASE_REF: ${{ github.base_ref }}
+          COMPARE_BASE: ${{ needs.detect-changes.outputs.compare-base }}
         run: |
           if [[ "$HEAD_REF" == "changeset-release/"* ]]; then
             echo "Skipping changeset check for automated release PR"
@@ -117,7 +112,7 @@ jobs:
           # Count only changesets this pull request adds: a changeset left on
           # main must not satisfy the check, and a missing changeset fails the
           # job like the template does (issue #72).
-          CHANGESET_COUNT=$(git diff --name-only --diff-filter=A "origin/${BASE_REF}...HEAD" -- .changeset | grep '\.md$' | grep -vc '/README\.md$' || true)
+          CHANGESET_COUNT=$(git diff --name-only --diff-filter=A "$COMPARE_BASE" HEAD -- .changeset | grep '\.md$' | grep -vc '/README\.md$' || true)
           echo "Found $CHANGESET_COUNT added changeset file(s)"
           if [ "$CHANGESET_COUNT" -eq 0 ]; then
             echo "::error::No changeset added. Please add a changeset in js/.changeset/"
@@ -131,11 +126,11 @@ jobs:
     needs: [detect-changes]
     if: |
       !cancelled() && (
-        github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-js-code-changed == 'true' ||
-        needs.detect-changes.outputs.js-docs-changed == 'true' ||
-        needs.detect-changes.outputs.workflow-changed == 'true'
+        needs.detect-changes.outputs.shared-changed == 'true' ||
+        (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true') ||
+        needs.detect-changes.outputs.js-docs-changed == 'true'
       )
     steps:
       - uses: actions/checkout@v7
@@ -163,12 +158,27 @@ jobs:
         working-directory: js
         run: npm run check:duplication
 
-      # The release log of run 46487138748 reported "9 vulnerabilities"
-      # (2 critical) without failing anything (issue #72). Fail on high and
-      # above; lower advisories are still printed in the log.
       - name: Audit dependencies
         working-directory: js
-        run: npm audit --audit-level=high
+        run: npm audit --package-lock-only --audit-level=high
+
+  js-scheduled-audit:
+    name: Audit JS Lockfile
+    if: github.event_name == 'schedule'
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.x"
+
+      - name: Audit dependencies
+        working-directory: js
+        run: npm audit --package-lock-only --audit-level=high
 
   js-test:
     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
@@ -178,18 +188,18 @@ jobs:
     if: |
       !cancelled() &&
       (
-        github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-js-code-changed == 'true' ||
-        needs.detect-changes.outputs.workflow-changed == 'true'
+        needs.detect-changes.outputs.shared-changed == 'true' ||
+        (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true')
       ) &&
       (needs.js-changeset-check.result == 'success' || needs.js-changeset-check.result == 'skipped') &&
       needs.js-lint.result == 'success'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-        runtime: [node, bun, deno]
+        os: ${{ fromJSON((needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-15","windows-2025"]' || '["ubuntu-24.04"]') }}
+        runtime: ${{ fromJSON((needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') && '["node","bun","deno"]' || '["node"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -212,8 +222,12 @@ jobs:
         run: npm test
 
       - name: Verify Docker isolation (Node.js)
-        if: matrix.runtime == 'node' && runner.os == 'Linux'
+        if: matrix.runtime == 'node' && runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
         run: bash experiments/issue-79-docker.sh js
+
+      - name: Verify read-only staged Docker inputs (Node.js)
+        if: matrix.runtime == 'node' && runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
+        run: node experiments/issue-85-docker-inputs.mjs
 
       - name: Setup Bun
         if: matrix.runtime == 'bun'
@@ -324,7 +338,11 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_mode == 'instant'
+    needs: [js-lint, js-test]
+    if: |
+      !cancelled() &&
+      github.event_name == 'workflow_dispatch' && inputs.release_mode == 'instant' &&
+      needs.js-lint.result == 'success' && needs.js-test.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -7,21 +7,23 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [synchronize, ready_for_review]
   workflow_dispatch:
     inputs:
       release_mode:
-        description: "Manual release mode"
+        description: "Checks or release mode"
         required: true
         type: choice
-        default: "instant"
+        default: checks
         options:
+          - checks
           - instant
           - changelog-pr
       bump_type:
-        description: "Version bump type"
+        description: "Version bump type for releases"
         required: true
         type: choice
+        default: patch
         options:
           - patch
           - minor
@@ -55,13 +57,16 @@ jobs:
     name: Detect Changes
     timeout-minutes: 10
     runs-on: ubuntu-24.04
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      rs-changed: ${{ steps.changes.outputs.rs-changed }}
-      toml-changed: ${{ steps.changes.outputs.toml-changed }}
-      docs-changed: ${{ steps.changes.outputs.docs-changed }}
-      workflow-changed: ${{ steps.changes.outputs.workflow-changed }}
       any-rust-code-changed: ${{ steps.changes.outputs.any-rust-code-changed }}
+      rust-release-changed: ${{ steps.changes.outputs.rust-release-changed }}
+      shared-changed: ${{ steps.changes.outputs.shared-changed }}
+      compare-base: ${{ steps.changes.outputs.compare-base }}
+      full-suite: ${{ steps.changes.outputs.full-suite }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,9 +81,7 @@ jobs:
       - name: Detect changes
         id: changes
         env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/shared/detect-code-changes.mjs
 
   rust-changelog-check:
@@ -96,13 +99,13 @@ jobs:
       - name: Check for changelog fragments
         working-directory: rust
         env:
-          BASE_REF: ${{ github.base_ref }}
+          COMPARE_BASE: ${{ needs.detect-changes.outputs.compare-base }}
         run: |
           # Count only fragments this pull request adds: a fragment left on
           # main by an earlier pull request must not satisfy the check, and a
           # missing fragment fails the job like the template does (issue #72).
-          CHANGED_FILES=$(git diff --name-only "origin/${BASE_REF}...HEAD")
-          ADDED_FRAGMENTS=$(git diff --name-only --diff-filter=A "origin/${BASE_REF}...HEAD" -- changelog.d | grep -c '\.md$' || true)
+          CHANGED_FILES=$(git diff --name-only "$COMPARE_BASE" HEAD)
+          ADDED_FRAGMENTS=$(git diff --name-only --diff-filter=A "$COMPARE_BASE" HEAD -- changelog.d | grep -c '\.md$' || true)
           SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -cE "^rust/(src/|tests/|Cargo\.toml)" || true)
           echo "Rust source files changed: $SOURCE_CHANGED; changelog fragments added: $ADDED_FRAGMENTS"
 
@@ -118,10 +121,10 @@ jobs:
     needs: [detect-changes]
     if: |
       !cancelled() && (
-        github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
-        needs.detect-changes.outputs.workflow-changed == 'true'
+        needs.detect-changes.outputs.shared-changed == 'true' ||
+        (github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true')
       )
     steps:
       - uses: actions/checkout@v7
@@ -161,20 +164,21 @@ jobs:
     name: Rust Test (${{ matrix.os }})
     timeout-minutes: 30
     runs-on: ${{ matrix.os }}
-    needs: [detect-changes, rust-changelog-check]
+    needs: [detect-changes, rust-changelog-check, rust-lint]
     if: |
       !cancelled() &&
       (
-        github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
-        needs.detect-changes.outputs.workflow-changed == 'true'
+        needs.detect-changes.outputs.shared-changed == 'true' ||
+        (github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true')
       ) &&
-      (needs.rust-changelog-check.result == 'success' || needs.rust-changelog-check.result == 'skipped')
+      (needs.rust-changelog-check.result == 'success' || needs.rust-changelog-check.result == 'skipped') &&
+      needs.rust-lint.result == 'success'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: ${{ fromJSON((needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-15","windows-2025"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -196,24 +200,38 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Run library unit tests
+        if: needs.detect-changes.outputs.full-suite != 'true' && github.event_name != 'workflow_dispatch'
+        working-directory: rust
+        run: cargo test --all-features --lib
+
       - name: Run tests
+        if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: rust
         run: cargo test --all-features --verbose
 
       - name: Run doc tests
+        if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: rust
         run: cargo test --doc --verbose
 
       - name: Verify Docker isolation (Rust)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
         run: bash experiments/issue-79-docker.sh rust
+
+      - name: Verify read-only staged Docker inputs (Rust)
+        if: runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
+        run: node experiments/issue-85-docker-inputs.mjs rust/target/debug/start-agent
 
   rust-build:
     name: Rust Build
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    needs: [rust-lint, rust-test]
-    if: ${{ !cancelled() && needs.rust-lint.result == 'success' && needs.rust-test.result == 'success' }}
+    needs: [detect-changes, rust-lint, rust-test]
+    if: |
+      !cancelled() &&
+      (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') &&
+      needs.rust-lint.result == 'success' && needs.rust-test.result == 'success'
     steps:
       - uses: actions/checkout@v7
         with:
