@@ -184,9 +184,11 @@ A tool without a native flag for a launch option is rejected before it starts; `
 
 Set `LaunchOptions::max_output_tokens` for Claude Code or OpenCode and `LaunchOptions::temperature` for `@link-assistant/agent`. Check the corresponding booleans on `launch_capabilities(tool)` before starting a run.
 
-Use `launch.input_files` with any built-in tool to stage private copies and include their paths in the prompt. PDFs with selectable text also get a text copy for agents with text-only file readers. With `read_only: true`, the native read-only policy applies. Docker then mounts the inputs without mounting the host workspace. Direct and Screen runs can still read other files through their native readers.
+Use `launch.input_files` with any built-in tool to stage private copies and include their paths in the prompt. PDFs with selectable text also get a text copy for agents with text-only file readers. Combining `input_files` with `read_only: true` requires Docker isolation. The container applies the native read-only policy and can read the staged copies without a host workspace mount.
 
 Set `launch.web_access` to `Some(false)` to disable the built-in web tools or `Some(true)` to enable them. Codex uses standalone search with a gateway. Leaving it as `None` preserves the tool's existing configuration. The switch controls built-in web tools. Network isolation uses Docker's network settings.
+
+OpenCode applies the switch as a global permission. Before sending the prompt, the controller checks the resolved OpenCode permissions and rejects conflicting agent policies, session resumption and remote attachment. Use `working_directory` to select the workspace for a run with the switch.
 
 For Codex, set `AgentOptions::pricing` to a map of model IDs to `CodexTokenPrice { input, cached_input, output }` using your own USD rates per million tokens. A priced run puts the estimate in `metadata.pricing_info` with source `"token-estimate"`. An unpriced model returns `None`.
 

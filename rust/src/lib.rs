@@ -26,6 +26,7 @@ mod prompt_files;
 use prompt_files::{create_prompt_temp_dir, write_prompt_file};
 mod input_files;
 mod openai_compatible_gateway;
+mod opencode_web_policy;
 mod pdf_text;
 mod run_deadline;
 pub use docker::DockerOptions;
@@ -539,6 +540,11 @@ impl Agent {
             self.options.launch.web_access,
             &self.options.extra_args,
         )?;
+        web_access::check_opencode_resume(
+            &self.options.tool,
+            self.options.launch.web_access,
+            self.options.resume.as_deref(),
+        )?;
         if self.options.tool == "claude" && self.options.tool_overrides.build_command.is_none() {
             let launch = &self.options.launch;
             if let Some(file) = &launch.json_schema_file {
@@ -687,6 +693,13 @@ impl Agent {
             println!("Dry run - command that would be executed:");
             println!("{}", command);
             return Ok(());
+        }
+
+        if let Err(error) =
+            opencode_web_policy::verify(&command_options, &child_env, run_timeout).await
+        {
+            self.cleanup_prompt_temp_dir().await;
+            return Err(error);
         }
 
         if start_options.detached {

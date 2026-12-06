@@ -10,14 +10,20 @@ const CONFLICTS = {
     '--restricted',
   ],
   codex: ['--search'],
+  opencode: ['--attach', '--continue', '--dir', '--session', '-c', '-s'],
 };
 
-export function validateWebAccess(tool, enabled, extraArgs) {
+export function validateWebAccess(tool, enabled, extraArgs, resume) {
   if (enabled === undefined) {
     return;
   }
   if (typeof enabled !== 'boolean') {
     throw new TypeError('webAccess must be a boolean');
+  }
+  if (tool === 'opencode' && resume) {
+    throw new Error(
+      'OpenCode cannot enforce webAccess when resuming a session'
+    );
   }
   const conflicts = CONFLICTS[tool] ?? [];
   for (const arg of normalizeExtraArgs(extraArgs)) {
@@ -61,7 +67,7 @@ export function agentWebEnvironment(env, enabled, permission) {
   const disabled = (env.LINK_ASSISTANT_AGENT_DISABLE_TOOLS || '')
     .split(',')
     .map((id) => id.trim())
-    .filter((id) => id && !WEB_TOOLS.includes(id));
+    .filter((id) => id && !WEB_TOOLS.includes(id.toLowerCase()));
   if (!enabled) {
     // Agent's WebSearch has no permission check. Remove it (and WebFetch)
     // from the native registry as well as setting the WebFetch permission.

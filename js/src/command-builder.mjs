@@ -88,6 +88,7 @@ export function buildAgentCommand(options) {
     toolConfig,
     tools,
     requested: toolOptions,
+    resume,
   });
 
   assertPermissionModesSupported({

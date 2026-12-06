@@ -135,7 +135,12 @@ export function buildCommand(options) {
   // Apply only non-secret, typed options here. Caller `extraEnv` travels
   // through the spawn environment.
   const fixedEnv = {};
-  validateWebAccess('opencode', argOptions.webAccess, argOptions.extraArgs);
+  validateWebAccess(
+    'opencode',
+    argOptions.webAccess,
+    argOptions.extraArgs,
+    argOptions.resume
+  );
   if (argOptions.webAccess !== undefined) {
     if (!argOptions.webEnvironmentNames?.length) {
       Object.assign(

@@ -150,6 +150,12 @@ impl Agent {
         if paths.is_empty() {
             return Ok(String::new());
         }
+        if (options.read_only || options.plan_only) && options.isolation != "docker" {
+            return Err(
+                "input_files with read_only requires Docker isolation to restrict filesystem access"
+                    .into(),
+            );
+        }
         let working_directory =
             std::path::absolute(&options.working_directory).map_err(|error| error.to_string())?;
         let mut files = file_plan(&working_directory, &paths).await?;

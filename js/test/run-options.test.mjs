@@ -21,6 +21,8 @@ import {
   getTool,
 } from '../src/index.mjs';
 import { parseStartAgentArgs } from '../src/cli-parser.mjs';
+import { escapeArg } from '../src/tools/shell.mjs';
+import { opencodeWebEnvironment } from '../src/web-access.mjs';
 
 const tools = ['agent', 'claude', 'codex', 'gemini', 'opencode', 'qwen'];
 const supportsWeb = ['agent', 'claude', 'codex', 'opencode'];
@@ -237,6 +239,19 @@ test('input and web options are typed and unsupported values fail before launch'
     agent({ ...opts, tool: 'claude', inputFiles: 'a' }).start(),
     /array/
   );
+  for (const isolation of ['none', 'screen']) {
+    await assert.rejects(
+      agent({
+        ...opts,
+        tool: 'claude',
+        isolation,
+        screenName: 'input-test',
+        inputFiles: ['a'],
+        readOnly: true,
+      }).start(),
+      /inputFiles with readOnly requires Docker isolation/
+    );
+  }
   for (const tool of ['qwen', 'gemini', 'custom-tool']) {
     for (const webAccess of [false, true]) {
       await assert.rejects(
@@ -245,7 +260,74 @@ test('input and web options are typed and unsupported values fail before launch'
       );
     }
   }
+  for (const extraArgs of [
+    ['--dir', '/other'],
+    ['--attach=http://localhost:4096'],
+    ['--session', 'session-id'],
+  ]) {
+    await assert.rejects(
+      agent({
+        ...opts,
+        tool: 'opencode',
+        webAccess: false,
+        toolOptions: { extraArgs },
+      }).start(),
+      /webAccess conflicts with the native argument --(dir|attach|session)/
+    );
+  }
+  await assert.rejects(
+    agent({
+      ...opts,
+      tool: 'opencode',
+      resume: 'session-id',
+      webAccess: true,
+    }).start(),
+    /OpenCode cannot enforce webAccess when resuming/
+  );
 });
+
+test(
+  'OpenCode verifies the effective web policy before sending the prompt',
+  processTest,
+  async (t) => {
+    const dir = await workspace(t);
+    const toolOptions = await fakeTool(
+      dir,
+      'opencode',
+      `
+if [[ "$1" == debug && "$2" == config ]]; then
+  printf '{"permission":%s,"agent":%s}' "$OPENCODE_PERMISSION" "$MOCK_AGENTS"
+  exit
+fi
+cat > "$RECORD_DIR/prompt"
+`
+    );
+    const run = (agents) =>
+      agent({
+        tool: 'opencode',
+        workingDirectory: dir,
+        prompt: 'Review the inputs',
+        webAccess: false,
+        toolOptions: {
+          extraEnv: { ...toolOptions.extraEnv, MOCK_AGENTS: agents },
+        },
+      });
+    await assert.rejects(
+      run('{"build":{"permission":{"web*":"allow"}}}').start(),
+      /OpenCode agent "build" overrides webAccess/
+    );
+    await assert.rejects(stat(join(dir, 'prompt')), { code: 'ENOENT' });
+    const allowed = run(
+      '{"build":{"permission":{"web*":"deny","edit":"allow"}}}'
+    );
+    await allowed.start({ attached: false });
+    assert.equal((await allowed.stop()).exitCode, 0);
+    assert.equal(
+      await readFile(join(dir, 'prompt'), 'utf8'),
+      'Review the inputs'
+    );
+  }
+);
 
 test('typed web switch uses each native control without changing the omitted command', () => {
   const command = (tool, options) =>
@@ -291,6 +373,17 @@ test('typed web switch uses each native control without changing the omitted com
       readonly.includes('websearch') &&
       readonly.includes('edit')
   );
+  assert.equal(
+    opencodeWebEnvironment(
+      {
+        OPENCODE_PERMISSION:
+          '{"read":{"src/*":"allow","*":"deny"},"webfetch":"allow","*":"ask"}',
+      },
+      false,
+      false
+    ).OPENCODE_PERMISSION,
+    '{"read":{"src/*":"allow","*":"deny"},"*":"ask","webfetch":"deny","websearch":"deny"}'
+  );
 });
 
 test('Docker read-only input runs mount only the inputs, with a read-only bind', async (t) => {
@@ -306,10 +399,12 @@ test('Docker read-only input runs mount only the inputs, with a read-only bind',
     inputDirectory,
   });
   assert.ok(
-    command.includes(`${inputDirectory}:${inputDirectory}:ro`),
+    command.includes(
+      ` -v ${escapeArg(`${inputDirectory}:${inputDirectory}:ro`)} `
+    ),
     command
   );
-  assert.ok(!command.includes(` ${dir}:${dir} `), command);
+  assert.ok(!command.includes(` -v ${escapeArg(`${dir}:${dir}`)} `), command);
 });
 
 test(

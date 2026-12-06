@@ -169,9 +169,11 @@ A tool without a native flag for a launch option throws before it starts; `getLa
 
 Pass a positive safe integer as `maxOutputTokens` or a finite non-negative number as `temperature`. The `maxOutputTokens` and `temperature` booleans returned by `getLaunchCapabilities(tools[toolName])` indicate which controls the tool can apply at launch.
 
-Use `inputFiles: ['resume.pdf', 'criteria.json']` with any built-in tool to stage private copies and include their paths in the prompt. PDFs with selectable text also get a text copy for agents with text-only file readers. With `readOnly: true`, the native read-only policy applies. Docker then mounts the inputs without mounting the host workspace. Direct and Screen runs can still read other files through their native readers.
+Use `inputFiles: ['resume.pdf', 'criteria.json']` with any built-in tool to stage private copies and include their paths in the prompt. PDFs with selectable text also get a text copy for agents with text-only file readers. Combining `inputFiles` with `readOnly: true` requires Docker isolation. The container applies the native read-only policy and can read the staged copies without a host workspace mount.
 
 Set `webAccess: false` to disable the built-in web tools or `webAccess: true` to enable them. Codex uses standalone search with a gateway. Leaving the option unset preserves the tool's existing configuration. The switch controls built-in web tools. Network isolation uses Docker's network settings.
+
+OpenCode applies the switch as a global permission. Before sending the prompt, the controller checks the resolved OpenCode permissions and rejects conflicting agent policies, session resumption and remote attachment. Use `workingDirectory` to select the workspace for a run with the switch.
 
 For Codex, pass `pricing: { 'gateway-model': { input: 4, cachedInput: 1, output: 12 } }` with your own USD rates per million tokens. A priced run puts the estimate in `metadata.pricingInfo` with `source: 'token-estimate'`. An unpriced model returns `null`.
 

@@ -63,11 +63,13 @@ Pass `inputFiles` / `launch.input_files` or repeat `--input-file` for JSON, text
 
 The original PDF is available as staged bytes. For PDFs up to 16 MiB and 100 pages, the controller also tries to extract up to 2 MiB of selectable text. Scanned pages require a PDF-capable tool or text supplied by the caller. The controller removes the copies when it collects an attached run.
 
-`readOnly` / `read_only` applies the native tool policy. When combined with `inputFiles` under Docker isolation, the controller mounts the inputs and any prompt or schema files as read-only and omits the workspace mount. Docker images and explicit additional mounts can contain other files. Direct and Screen runs retain their normal filesystem visibility.
+Combining `readOnly` / `read_only` with staged inputs requires Docker isolation. The controller applies the native tool policy, mounts the inputs and any prompt or schema files as read-only, and omits the workspace mount. Docker images and explicit additional mounts can contain other files. Direct and Screen launches reject the combination before starting the tool.
 
 ### Built-in web tools
 
 `webAccess` / `launch.web_access` or `--web-access` / `--no-web-access` switches native web search and fetch on or off. An omitted setting preserves native defaults. Claude uses WebSearch and WebFetch tool controls. Codex sets `web_search` to `live` or `disabled` and advertises standalone search when enabled with a gateway. OpenCode and Agent receive permission rules for their built-in web tools, with explicit tool removal for Agent when disabled. Gemini, Qwen and unknown tools reject the switch. The setting governs built-in web tools. Use `dockerNetwork` / `--docker-network` for container network isolation.
+
+The controller checks OpenCode's resolved permissions before sending the prompt and rejects conflicting agent policies. The switch requires a new local OpenCode session with its workspace selected through the launcher's working directory.
 
 ### Codex pricing estimates
 

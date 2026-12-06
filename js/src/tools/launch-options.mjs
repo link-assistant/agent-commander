@@ -520,16 +520,18 @@ function supportingTools(tools, flag) {
  * @param {Object|undefined} options.toolConfig - Tool configuration
  * @param {Object} options.tools - All tool configurations
  * @param {Object} options.requested - Requested launch options
+ * @param {string} [options.resume] - Session ID to resume
  */
 export function assertLaunchOptionsSupported({
   tool,
   toolConfig,
   tools,
   requested,
+  resume,
 }) {
   validateMaxOutputTokens(requested.maxOutputTokens);
   validateTemperature(requested.temperature);
-  validateWebAccess(tool, requested.webAccess, requested.extraArgs);
+  validateWebAccess(tool, requested.webAccess, requested.extraArgs, resume);
   if (requested.webAccess !== undefined && !toolConfig?.supportsWebAccess) {
     throw new Error(
       `Tool "${tool}" does not support webAccess (--[no-]web-access).`

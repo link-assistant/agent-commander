@@ -143,6 +143,12 @@ pub fn build_command(options: &OpencodeBuildOptions) -> String {
     let mut extra_env = Vec::new();
     crate::web_access::check_args("opencode", options.launch.web_access, &options.extra_args)
         .unwrap_or_else(|error| panic!("{error}"));
+    crate::web_access::check_opencode_resume(
+        "opencode",
+        options.launch.web_access,
+        options.resume.as_deref(),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     if let Some(enabled) = options.launch.web_access {
         if !options.launch.web_environment_prepared {
             extra_env.extend(

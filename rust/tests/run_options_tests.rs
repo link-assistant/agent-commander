@@ -82,6 +82,42 @@ async fn unsupported_and_invalid_inputs_fail_before_launch() {
             .unwrap_err();
         assert!(error.contains(expected), "{error}");
     }
+    for isolation in ["none", "screen"] {
+        let mut controller = agent(AgentOptions {
+            tool: "claude".into(),
+            isolation: isolation.into(),
+            screen_name: Some("input-test".into()),
+            working_directory: ".".into(),
+            read_only: true,
+            launch: LaunchOptions {
+                input_files: vec!["a".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .unwrap();
+        let error = controller
+            .start(AgentStartOptions::default())
+            .await
+            .unwrap_err();
+        assert!(error.contains("input_files with read_only requires Docker isolation"));
+    }
+    let mut resumed = agent(AgentOptions {
+        tool: "opencode".into(),
+        working_directory: ".".into(),
+        resume: Some("session-id".into()),
+        launch: LaunchOptions {
+            web_access: Some(false),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .unwrap();
+    let error = resumed
+        .start(AgentStartOptions::default())
+        .await
+        .unwrap_err();
+    assert!(error.contains("OpenCode cannot enforce web_access when resuming"));
 }
 
 #[test]
@@ -118,6 +154,55 @@ mod native {
         fs::write(&path, format!("#!/bin/bash\nset -eu\n{script}")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         path.to_string_lossy().into_owned()
+    }
+
+    #[tokio::test]
+    async fn opencode_checks_web_policy_before_sending_the_prompt() {
+        let directory = tempfile::tempdir().unwrap();
+        let executable = fake_tool(
+            directory.path(),
+            r#"
+if [[ "$1" == debug && "$2" == config ]]; then
+  printf '{"permission":%s,"agent":%s}' "$OPENCODE_PERMISSION" "$MOCK_AGENTS"
+  exit
+fi
+cat > prompt-received
+"#,
+        );
+        let run = |agents: &str| {
+            agent(AgentOptions {
+                tool: "opencode".into(),
+                working_directory: directory.path().display().to_string(),
+                executable: Some(executable.clone()),
+                prompt: Some("Review the inputs".into()),
+                extra_env: vec![("MOCK_AGENTS".into(), agents.into())],
+                launch: LaunchOptions {
+                    web_access: Some(false),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let mut conflicting = run(r#"{"build":{"permission":{"web*":"allow"}}}"#);
+        let error = conflicting
+            .start(AgentStartOptions::default())
+            .await
+            .unwrap_err();
+        assert!(error.contains("OpenCode agent \"build\" overrides web_access"));
+        let received = directory.path().join("prompt-received");
+        assert!(!received.exists());
+        let mut allowed = run(r#"{"build":{"permission":{"web*":"deny","edit":"allow"}}}"#);
+        allowed.start(AgentStartOptions::default()).await.unwrap();
+        assert_eq!(
+            allowed
+                .stop(AgentStopOptions::default())
+                .await
+                .unwrap()
+                .exit_code,
+            Some(0)
+        );
+        assert_eq!(fs::read_to_string(received).unwrap(), "Review the inputs");
     }
 
     #[tokio::test]

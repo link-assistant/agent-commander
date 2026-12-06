@@ -45,6 +45,7 @@ import {
   checkClaudeSchemaFile,
 } from './claude-schema.mjs';
 import { webEnvironment } from './web-access.mjs';
+import { verifyOpenCodeWebPolicy } from './opencode-web-policy.mjs';
 import {
   inputFileOptions,
   normalizeInputFiles,
@@ -499,6 +500,7 @@ export class AgentController {
       tool,
       toolConfig,
       tools,
+      resume: this.config.resume,
       requested: {
         maxOutputTokens: launchOptions.maxOutputTokens,
         temperature: launchOptions.temperature,
@@ -634,7 +636,14 @@ export class AgentController {
   }
 
   async stageRunInputFiles(launchOptions, dryRun) {
-    const { tool, workingDirectory, inputFiles } = this.config;
+    const {
+      tool,
+      workingDirectory,
+      inputFiles,
+      readOnly,
+      planOnly,
+      isolation,
+    } = this.config;
     this.inputFileNotice = '';
     const inputs = normalizeInputFiles(inputFiles);
     if (!inputs.length) {
@@ -643,6 +652,11 @@ export class AgentController {
     if (!this.toolConfig?.supportsInputFiles) {
       throw new Error(
         `Tool "${tool}" does not support inputFiles (--input-file).`
+      );
+    }
+    if ((readOnly || planOnly) && isolation !== 'docker') {
+      throw new Error(
+        'inputFiles with readOnly requires Docker isolation to restrict filesystem access'
       );
     }
     const plan = await planInputFiles(workingDirectory, inputs);
@@ -702,6 +716,7 @@ export class AgentController {
       commandOptions.model = model;
       if (!run.dryRun) {
         await this.moveInlineValuesToFiles(commandOptions);
+        await verifyOpenCodeWebPolicy(commandOptions, env, run.timeoutMs);
       }
 
       if (!run.dryRun && !run.detached && this.config.isolation === 'docker') {

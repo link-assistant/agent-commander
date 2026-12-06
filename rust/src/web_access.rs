@@ -1,6 +1,21 @@
-use serde_json::{json, Map, Value};
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
 
 const WEB_TOOLS: [&str; 2] = ["webfetch", "websearch"];
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum PermissionPolicy {
+    Action(String),
+    Rules(IndexMap<String, PermissionRule>),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum PermissionRule {
+    Action(String),
+    Targets(IndexMap<String, String>),
+}
 
 pub fn check_args(tool: &str, enabled: Option<bool>, args: &[String]) -> Result<(), String> {
     if enabled.is_none() {
@@ -15,6 +30,7 @@ pub fn check_args(tool: &str, enabled: Option<bool>, args: &[String]) -> Result<
             "--restricted",
         ],
         "codex" => &["--search"],
+        "opencode" => &["--attach", "--continue", "--dir", "--session", "-c", "-s"],
         _ => &[],
     };
     for arg in args {
@@ -28,38 +44,36 @@ pub fn check_args(tool: &str, enabled: Option<bool>, args: &[String]) -> Result<
     Ok(())
 }
 
+pub fn check_opencode_resume(
+    tool: &str,
+    enabled: Option<bool>,
+    resume: Option<&str>,
+) -> Result<(), String> {
+    if tool == "opencode" && enabled.is_some() && resume.is_some() {
+        return Err("OpenCode cannot enforce web_access when resuming a session".into());
+    }
+    Ok(())
+}
+
 fn policy(current: &str, rules: &[(&str, &str)]) -> Result<String, String> {
     let mut policy = if current.is_empty() {
-        Map::new()
+        IndexMap::new()
     } else {
         match serde_json::from_str(current)
             .map_err(|error| format!("Invalid web permission JSON: {error}"))?
         {
-            Value::Object(object) => object,
-            Value::String(action) => Map::from_iter([("*".into(), Value::String(action))]),
-            _ => {
-                return Err(
-                    "Web permission configuration must be a JSON object or a permission action"
-                        .into(),
-                )
+            PermissionPolicy::Rules(object) => object,
+            PermissionPolicy::Action(action) => {
+                IndexMap::from_iter([("*".into(), PermissionRule::Action(action))])
             }
         }
     };
-    for (name, _) in rules {
-        policy.remove(*name);
-    }
     // Permission rules use the last match. Keep exact tool names after wildcard rules.
-    let base = Value::Object(policy).to_string();
-    let mut entries = Vec::new();
-    if base.len() > 2 {
-        entries.push(base[1..base.len() - 1].to_owned());
+    for (name, action) in rules {
+        policy.shift_remove(*name);
+        policy.insert((*name).into(), PermissionRule::Action((*action).into()));
     }
-    entries.extend(
-        rules
-            .iter()
-            .map(|(key, value)| format!("{}:{}", json!(key), json!(value))),
-    );
-    Ok(format!("{{{}}}", entries.join(",")))
+    serde_json::to_string(&policy).map_err(|error| error.to_string())
 }
 
 const fn action(enabled: bool) -> &'static str {
@@ -95,7 +109,9 @@ pub fn overrides(
         let mut tools: Vec<_> = disabled_tools
             .split(',')
             .map(str::trim)
-            .filter(|id| !id.is_empty() && !WEB_TOOLS.contains(id))
+            .filter(|id| {
+                !id.is_empty() && !WEB_TOOLS.iter().any(|tool| id.eq_ignore_ascii_case(tool))
+            })
             .collect();
         if !enabled {
             tools.extend(WEB_TOOLS);
@@ -134,4 +150,29 @@ pub fn native_env(name: &str, extra_env: &[(String, String)], unset: &[String]) 
             },
             |(_, value)| value.clone(),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_permission_order_and_appends_web_overrides() {
+        let current = r#"{"read":{"src/*":"allow","*":"deny"},"webfetch":"allow","*":"ask"}"#;
+        let expected = r#"{"read":{"src/*":"allow","*":"deny"},"*":"ask","webfetch":"deny","websearch":"deny"}"#;
+        assert_eq!(
+            policy(current, &[("webfetch", "deny"), ("websearch", "deny")]).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn rejects_opencode_launches_with_a_separate_policy() {
+        for flag in ["--dir=custom", "--attach=http://localhost:4096", "-c"] {
+            let args = [flag.to_owned()];
+            assert!(check_args("opencode", Some(false), &args).is_err());
+            assert!(check_args("opencode", None, &args).is_ok());
+        }
+        assert!(check_opencode_resume("opencode", Some(true), Some("session-id")).is_err());
+    }
 }
