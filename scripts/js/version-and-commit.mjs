@@ -15,6 +15,7 @@
 import { readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync } from 'fs';
 
 import { checked } from '../shared/checked-command.mjs';
+import { assertReleaseMetadata, prepareReleaseGit } from '../shared/release-git.mjs';
 
 // Load use-m dynamically
 const { use } = eval(
@@ -209,6 +210,8 @@ async function main() {
       }
     }
 
+    const pushRelease = prepareReleaseGit('js');
+
     // Get current version before bump
     const oldVersion = await getVersion();
     console.log(`Current version: ${oldVersion}`);
@@ -246,6 +249,7 @@ async function main() {
 
       // Stage all changes (package.json, package-lock.json, CHANGELOG.md, deleted changesets)
       await checked($`git add -A`, 'git add -A');
+      assertReleaseMetadata('js');
 
       // Commit with version number as message
       const commitMessage = newVersion;
@@ -253,7 +257,7 @@ async function main() {
       await checked($`git commit -m "${escapedMessage}"`, 'git commit -m');
 
       // Push directly to main
-      await checked($`git push origin main`, 'git push origin main');
+      pushRelease();
 
       console.log('\u2705 Version bump committed and pushed to main');
       setOutput('version_committed', 'true');
