@@ -1,6 +1,6 @@
 use agent_commander::{
     agent, build_agent_command, launch_capabilities, parse_start_agent_args, AgentCommandOptions,
-    AgentOptions, AgentStartOptions, CodexTokenPrice, GatewayOptions, LaunchOptions,
+    AgentOptions, AgentStartOptions, GatewayOptions, LaunchOptions,
 };
 
 const TOOLS: [&str; 6] = ["claude", "codex", "opencode", "agent", "gemini", "qwen"];
@@ -144,7 +144,7 @@ fn docker_read_only_input_mount_excludes_the_original_workspace() {
 #[cfg(unix)]
 mod native {
     use super::*;
-    use agent_commander::AgentStopOptions;
+    use agent_commander::{AgentStopOptions, CodexTokenPrice};
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
