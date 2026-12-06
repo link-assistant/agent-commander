@@ -15,15 +15,8 @@ function git(cwd, ...args) {
   return result.stdout.trimEnd();
 }
 
-export function assertReleaseMetadata(project, cwd = process.cwd()) {
-  const paths = git(
-    cwd,
-    "diff",
-    "--cached",
-    "--name-only",
-    "--no-renames",
-    "-z",
-  )
+function assertMetadataPaths(project, cwd, ...range) {
+  const paths = git(cwd, "diff", "--name-only", "--no-renames", "-z", ...range)
     .split("\0")
     .filter(Boolean);
   const metadata =
@@ -38,6 +31,60 @@ export function assertReleaseMetadata(project, cwd = process.cwd()) {
       `Unexpected files staged for the ${project} release: ${unexpected.join(", ")}`,
     );
   }
+}
+
+export function assertReleaseMetadata(project, cwd = process.cwd()) {
+  assertMetadataPaths(project, cwd, "--cached");
+}
+
+export function commitRelease(
+  project,
+  message,
+  cwd = process.cwd(),
+  env = process.env,
+) {
+  const marker = releaseRunMarker(project, env);
+  const details = marker ? ["-m", marker] : [];
+  git(cwd, "commit", "-m", message, ...details);
+}
+
+function releaseRunMarker(project, env) {
+  return /^\d+$/.test(env.GITHUB_RUN_ID ?? "")
+    ? `Agent-Commander-Release: ${project}/${env.GITHUB_RUN_ID}`
+    : undefined;
+}
+
+export function resumePushedRelease(
+  project,
+  cwd = process.cwd(),
+  env = process.env,
+) {
+  const marker = releaseRunMarker(project, env);
+  if (!marker || !(Number(env.GITHUB_RUN_ATTEMPT) > 1)) return false;
+
+  const branch = git(cwd, "branch", "--show-current");
+  if (!branch || (project === "js" && branch !== "main")) return false;
+  const remoteRef = `refs/remotes/origin/${branch}`;
+  git(cwd, "fetch", "origin", `refs/heads/${branch}:${remoteRef}`);
+  const commits = git(
+    cwd,
+    "log",
+    "--no-merges",
+    "--format=%H",
+    `--grep=^${marker}$`,
+    `HEAD..${remoteRef}`,
+  );
+  if (!commits) return false;
+  if (commits.includes("\n")) {
+    throw new Error(
+      `Multiple ${project} release commits match this workflow run.`,
+    );
+  }
+  git(cwd, "merge-base", "--is-ancestor", "HEAD", commits);
+  assertMetadataPaths(project, cwd, `${commits}^`, commits);
+  git(cwd, "checkout", "--detach", commits);
+  console.log(`Resuming previously pushed ${project} release at ${commits}.`);
+  return true;
 }
 
 export function prepareReleaseGit(project, cwd = process.cwd()) {

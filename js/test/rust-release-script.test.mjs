@@ -7,7 +7,9 @@ import { test } from 'node:test';
 
 import {
   assertReleaseMetadata,
+  commitRelease,
   prepareReleaseGit,
+  resumePushedRelease,
 } from '../../scripts/shared/release-git.mjs';
 import { hasStagedChanges } from '../../scripts/rust/staged-changes.mjs';
 
@@ -135,6 +137,49 @@ test('JavaScript releases recover when the Rust writer advances main', (t) => {
     git(writer, 'rev-parse', 'HEAD')
   );
 });
+
+test('JavaScript releases refuse an unvalidated starting tree', (t) => {
+  const { writer, release } = releaseRepositories(t);
+  commitFile(writer, 'js/source.mjs', 'export const unvalidated = true;\n');
+  git(writer, 'push', 'origin', 'main');
+
+  const validatedCommit = git(release, 'rev-parse', 'HEAD');
+  assert.throws(
+    () => prepareReleaseGit('js', join(release, 'js')),
+    /js release inputs changed/u
+  );
+  assert.equal(git(release, 'rev-parse', 'HEAD'), validatedCommit);
+});
+
+for (const project of ['js', 'rust']) {
+  test(`${project} retries resume the exact release commit from the same run`, (t) => {
+    const { writer, release } = releaseRepositories(t);
+    const env = { GITHUB_RUN_ID: '12345', GITHUB_RUN_ATTEMPT: '2' };
+    const filename = project === 'js' ? 'js/package.json' : 'rust/Cargo.toml';
+    const original = git(release, 'rev-parse', 'HEAD');
+    writeFileSync(join(writer, filename), 'Version metadata');
+    git(writer, 'add', '--', filename);
+    commitRelease(project, '1.0.1', writer, env);
+    const pushedRelease = git(writer, 'rev-parse', 'HEAD');
+    commitFile(writer, `${project}/later.mjs`, 'export const later = true;\n');
+    git(writer, 'push', 'origin', 'main');
+
+    assert.equal(
+      resumePushedRelease(project, release, { ...env, GITHUB_RUN_ID: '67890' }),
+      false
+    );
+    assert.equal(
+      resumePushedRelease(project, release, {
+        ...env,
+        GITHUB_RUN_ATTEMPT: '1',
+      }),
+      false
+    );
+    assert.equal(git(release, 'rev-parse', 'HEAD'), original);
+    assert.equal(resumePushedRelease(project, release, env), true);
+    assert.equal(git(release, 'rev-parse', 'HEAD'), pushedRelease);
+  });
+}
 
 test('release commits reject staged source changes', (t) => {
   const { release } = releaseRepositories(t);

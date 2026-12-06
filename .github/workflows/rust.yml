@@ -478,9 +478,9 @@ jobs:
             echo "Successfully published $PACKAGE_NAME@$PACKAGE_VERSION to crates.io"
             echo "publish_result=success" >> "$GITHUB_OUTPUT"
           elif grep -q "already uploaded" publish_output.txt || grep -q "already exists" publish_output.txt; then
+            curl --fail --silent --show-error --output /dev/null --user-agent agent-commander-release-check "https://crates.io/api/v1/crates/$PACKAGE_NAME/$PACKAGE_VERSION"
             echo "Version $PACKAGE_VERSION already exists on crates.io"
             echo "publish_result=already_exists" >> "$GITHUB_OUTPUT"
-            exit 1
           else
             echo "Failed to publish for unknown reason"
             cat publish_output.txt
@@ -491,7 +491,7 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
       - name: Create GitHub Release
-        if: steps.publish-crate.outputs.publish_result == 'success'
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
@@ -592,9 +592,9 @@ jobs:
             echo "Successfully published $PACKAGE_NAME@$PACKAGE_VERSION to crates.io"
             echo "publish_result=success" >> "$GITHUB_OUTPUT"
           elif grep -q "already uploaded" publish_output.txt || grep -q "already exists" publish_output.txt; then
+            curl --fail --silent --show-error --output /dev/null --user-agent agent-commander-release-check "https://crates.io/api/v1/crates/$PACKAGE_NAME/$PACKAGE_VERSION"
             echo "Version $PACKAGE_VERSION already exists on crates.io"
             echo "publish_result=already_exists" >> "$GITHUB_OUTPUT"
-            exit 1
           else
             echo "Failed to publish for unknown reason"
             cat publish_output.txt
@@ -605,7 +605,7 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
       - name: Create GitHub Release
-        if: steps.publish-crate.outputs.publish_result == 'success'
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}

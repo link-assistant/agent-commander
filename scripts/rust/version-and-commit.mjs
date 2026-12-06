@@ -26,7 +26,12 @@ import {
   selectRustReleaseVersion,
 } from "./release-registry.mjs";
 import { hasStagedChanges } from "./staged-changes.mjs";
-import { assertReleaseMetadata, prepareReleaseGit } from "../shared/release-git.mjs";
+import {
+  assertReleaseMetadata,
+  commitRelease,
+  prepareReleaseGit,
+  resumePushedRelease,
+} from "../shared/release-git.mjs";
 
 import { checked } from "../shared/checked-command.mjs";
 
@@ -283,6 +288,12 @@ async function main() {
       "git config user.email",
     );
 
+    if (resumePushedRelease("rust")) {
+      const { major, minor, patch } = getCurrentVersion();
+      setOutput("already_released", "true");
+      setOutput("new_version", `${major}.${minor}.${patch}`);
+      return;
+    }
     const pushRelease = prepareReleaseGit("rust");
     const current = getCurrentVersion();
     const packageName = getPackageName();
@@ -327,7 +338,7 @@ async function main() {
     const commitMsg = description
       ? `chore: release v${newVersion}\n\n${description}`
       : `chore: release v${newVersion}`;
-    await checked($`git commit -m ${commitMsg}`, "git commit");
+    commitRelease("rust", commitMsg);
     console.log(`Committed version ${newVersion}`);
 
     // Create tag

@@ -10,6 +10,7 @@
  * - lino-arguments: Unified configuration from CLI args, env vars, and .lenv files
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "fs";
 import { buildReleaseMetadata } from "../shared/release-metadata.mjs";
 
@@ -138,6 +139,9 @@ try {
   // This avoids shell escaping issues
   const payload = JSON.stringify({
     tag_name: release.tagName,
+    target_commitish: execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim(),
     name: release.name,
     body: release.body,
     make_latest: release.makeLatest ? "true" : "false",
