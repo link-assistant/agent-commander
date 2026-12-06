@@ -65,6 +65,8 @@ Common options:
 - `--add-dir <dir>`: extra directory the agent may access, repeatable (claude, codex, gemini, qwen)
 - `--attach <file>`: attach a file to the prompt, repeatable (codex `--image`, opencode `--file`)
 - `--json-schema <json>`: JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)
+- `--input-file <path>`: stage a read-only input for this run, repeat for each file
+- `--web-access` or `--no-web-access`: enable or disable built-in web tools for Claude, Codex, OpenCode or Agent
 - `--gateway-base-url <url>` or `--gateway-router <origin>` with `--gateway-token-env <name>`: route Claude, Codex, Agent or OpenCode through an API gateway such as link-assistant/router; the token is read from the named variable
 - `--docker-image <image>`, `--docker-network <network>`, `--docker-memory <limit>`, `--docker-cpus <cpus>`, `--docker-arg <arg>` (repeatable), `--docker-keep-container` configure [Docker isolation](../docs/common-concepts.md#docker-isolation).
 - `--timeout-ms <ms>` and `--close-timeout-ms <ms>` configure the [attached run deadline](../docs/common-concepts.md#run-deadlines).
@@ -166,6 +168,14 @@ console.log(result.metadata.usageWindows, result.metadata.contextUsage);
 A tool without a native flag for a launch option throws before it starts; `getLaunchCapabilities(tools.codex)` reports what a tool supports. `attachments` works for Codex (`--image`) and OpenCode (`--file`). `jsonSchema` (an object or JSON text) asks Claude, Codex or Qwen for an answer that matches the schema and reports it as `metadata.structuredOutput`. `gateway: { baseUrl | router, tokenEnv, standaloneWebSearch? }` routes Claude, Codex, Agent or OpenCode through an API gateway without putting the token on the command line; `standaloneWebSearch` (default `true` with `router`) lets Codex Responses Lite models use the gateway's standalone web search. `failFastOnAuthError` (on by default with `gateway`) stops Claude on its first 401/403 retry with `errorType: 'auth_refused'`. `interrupt()` ends the running turn for Claude and Qwen; `endInput()` closes stdin. `metadata.usageWindows` comes from Claude `rate_limit_event` messages and Codex `rate_limits`; `metadata.contextUsage` reports the last and peak context fill against the model's window. For Codex, `stop()` reads both from the thread's rollout file. See [launch options](../docs/common-concepts.md#launch-options) and the [upcomputer case study](../docs/case-studies/issue-57/README.md).
 
 Pass a positive safe integer as `maxOutputTokens` or a finite non-negative number as `temperature`. The `maxOutputTokens` and `temperature` booleans returned by `getLaunchCapabilities(tools[toolName])` indicate which controls the tool can apply at launch.
+
+Use `inputFiles: ['resume.pdf', 'criteria.json']` with any built-in tool to stage private copies and include their paths in the prompt. PDFs with selectable text also get a text copy for agents with text-only file readers. With `readOnly: true`, the native read-only policy applies. Docker then mounts the inputs without mounting the host workspace. Direct and Screen runs can still read other files through their native readers.
+
+Set `webAccess: false` to disable the built-in web tools or `webAccess: true` to enable them. Codex uses standalone search with a gateway. Leaving the option unset preserves the tool's existing configuration. The switch controls built-in web tools. Network isolation uses Docker's network settings.
+
+For Codex, pass `pricing: { 'gateway-model': { input: 4, cachedInput: 1, output: 12 } }` with your own USD rates per million tokens. A priced run puts the estimate in `metadata.pricingInfo` with `source: 'token-estimate'`. An unpriced model returns `null`.
+
+Claude's `jsonSchema` limit is 131,071 UTF-8 bytes after compact serialization. An oversized schema fails before launch with `error.code === 'json_schema_too_large'`. Reuse repeated definitions with `$defs` and `$ref` to fit the limit.
 
 ### Tool overrides
 
