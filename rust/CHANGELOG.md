@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.8.0] - 2026-12-06
+
+### Added
+
+- Per-run staged input files, including extracted PDF text where available.
+- Built-in web tool controls and caller-supplied Codex token pricing.
+
+### Fixed
+
+- Reject oversized Claude structured-output schemas before the process starts.
+- Update Tokio to 1.54.1 and refresh the lockfile to use the patched Rustix release.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added
