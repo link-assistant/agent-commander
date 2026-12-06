@@ -244,6 +244,8 @@ CI scans pull request commits for secrets and audits both package lockfiles on a
 
 A workflow job must declare a timeout of at most 30 minutes. Validate job timeouts locally with `ruby scripts/shared/check-workflow-timeouts.rb .github/workflows`.
 
+A planned release checks npm or crates.io trusted publishing before the full matrix starts. A crates.io release can still use its configured legacy token if the trusted publisher exchange fails. Pull-request runs and the manual `checks` mode skip release credentials.
+
 A placeholder-only pull request skips package jobs. A placeholder commit on a branch with earlier code changes still uses the fast tier so pending or failing checks on that code cannot disappear. On `main`, package selection compares the current tree with the last successful ancestor for each workflow. If a green ancestor cannot be verified, both packages are selected. Releases for affected packages require the full checks.
 
 ## Release Process

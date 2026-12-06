@@ -119,6 +119,39 @@ jobs:
             exit 1
           fi
 
+  js-release-preflight:
+    name: JS Release Preflight
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    needs: [detect-changes]
+    if: |
+      !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'instant') ||
+        (github.event_name == 'push' && (
+          needs.detect-changes.outputs.any-js-code-changed == 'true' ||
+          needs.detect-changes.outputs.shared-changed == 'true' ||
+          needs.detect-changes.outputs.js-release-changed == 'true'
+        ))
+      )
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check npm trusted publishing for planned releases
+        working-directory: js
+        env:
+          RELEASE_MODE: ${{ inputs.release_mode }}
+        run: |
+          if [[ "$RELEASE_MODE" != instant ]] && [[ -z "$(find .changeset -name '*.md' ! -name 'README.md' -print -quit)" ]]; then
+            echo '::notice::No changesets are pending. npm authentication is unnecessary for this run.'
+            exit 0
+          fi
+          node ../scripts/js/check-publish-credentials.mjs
+
   js-lint:
     name: JS Lint
     timeout-minutes: 15
@@ -202,7 +235,7 @@ jobs:
     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
     timeout-minutes: 20
     runs-on: ${{ matrix.os }}
-    needs: [detect-changes, js-changeset-check, js-package-docs, js-lint]
+    needs: [detect-changes, js-changeset-check, js-package-docs, js-lint, js-release-preflight]
     if: |
       !cancelled() &&
       (
@@ -213,6 +246,7 @@ jobs:
       ) &&
       (needs.js-changeset-check.result == 'success' || needs.js-changeset-check.result == 'skipped') &&
       (needs.js-package-docs.result == 'success' || needs.js-package-docs.result == 'skipped') &&
+      (needs.js-release-preflight.result == 'success' || needs.js-release-preflight.result == 'skipped') &&
       needs.js-lint.result == 'success'
     strategy:
       fail-fast: false
@@ -284,11 +318,12 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
-    needs: [js-lint, js-test]
+    needs: [js-lint, js-test, js-release-preflight]
     if: |
       !cancelled() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'push' &&
+      needs.js-release-preflight.result == 'success' &&
       needs.js-lint.result == 'success' &&
       needs.js-test.result == 'success'
     runs-on: ubuntu-24.04
@@ -357,10 +392,11 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
-    needs: [js-lint, js-test]
+    needs: [js-lint, js-test, js-release-preflight]
     if: |
       !cancelled() &&
       github.event_name == 'workflow_dispatch' && inputs.release_mode == 'instant' &&
+      needs.js-release-preflight.result == 'success' &&
       needs.js-lint.result == 'success' && needs.js-test.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
