@@ -7,21 +7,25 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [synchronize, ready_for_review]
+  schedule:
+    - cron: '47 5 * * 2'
   workflow_dispatch:
     inputs:
       release_mode:
-        description: "Manual release mode"
+        description: "Checks or release mode"
         required: true
         type: choice
-        default: "instant"
+        default: checks
         options:
+          - checks
           - instant
           - changelog-pr
       bump_type:
-        description: "Version bump type"
+        description: "Version bump type for releases"
         required: true
         type: choice
+        default: patch
         options:
           - patch
           - minor
@@ -55,13 +59,18 @@ jobs:
     name: Detect Changes
     timeout-minutes: 10
     runs-on: ubuntu-24.04
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      rs-changed: ${{ steps.changes.outputs.rs-changed }}
-      toml-changed: ${{ steps.changes.outputs.toml-changed }}
-      docs-changed: ${{ steps.changes.outputs.docs-changed }}
-      workflow-changed: ${{ steps.changes.outputs.workflow-changed }}
       any-rust-code-changed: ${{ steps.changes.outputs.any-rust-code-changed }}
+      rust-release-changed: ${{ steps.changes.outputs.rust-release-changed }}
+      rust-readme-changed: ${{ steps.changes.outputs.rust-readme-changed }}
+      rust-lockfile-changed: ${{ steps.changes.outputs.rust-lockfile-changed }}
+      shared-changed: ${{ steps.changes.outputs.shared-changed }}
+      compare-base: ${{ steps.changes.outputs.compare-base }}
+      full-suite: ${{ steps.changes.outputs.full-suite }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,9 +85,7 @@ jobs:
       - name: Detect changes
         id: changes
         env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/shared/detect-code-changes.mjs
 
   rust-changelog-check:
@@ -96,13 +103,13 @@ jobs:
       - name: Check for changelog fragments
         working-directory: rust
         env:
-          BASE_REF: ${{ github.base_ref }}
+          COMPARE_BASE: ${{ needs.detect-changes.outputs.compare-base }}
         run: |
           # Count only fragments this pull request adds: a fragment left on
           # main by an earlier pull request must not satisfy the check, and a
           # missing fragment fails the job like the template does (issue #72).
-          CHANGED_FILES=$(git diff --name-only "origin/${BASE_REF}...HEAD")
-          ADDED_FRAGMENTS=$(git diff --name-only --diff-filter=A "origin/${BASE_REF}...HEAD" -- changelog.d | grep -c '\.md$' || true)
+          CHANGED_FILES=$(git diff --name-only "$COMPARE_BASE" HEAD)
+          ADDED_FRAGMENTS=$(git diff --name-only --diff-filter=A "$COMPARE_BASE" HEAD -- changelog.d | grep -c '\.md$' || true)
           SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -cE "^rust/(src/|tests/|Cargo\.toml)" || true)
           echo "Rust source files changed: $SOURCE_CHANGED; changelog fragments added: $ADDED_FRAGMENTS"
 
@@ -111,22 +118,133 @@ jobs:
             exit 1
           fi
 
-  rust-lint:
-    name: Rust Lint
-    timeout-minutes: 20
+  rust-package-docs:
+    name: Rust Package Documentation
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.rust-readme-changed == 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
+        with:
+          toolchain: stable
+
+      - name: Validate package documentation
+        working-directory: rust
+        run: |
+          CARGO_MANIFEST_DIR="$PWD" rustc --test tests/package_metadata_tests.rs -o "$RUNNER_TEMP/package-metadata-tests"
+          "$RUNNER_TEMP/package-metadata-tests"
+
+  rust-audit:
+    name: Audit Rust Lockfile
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
       !cancelled() && (
-        github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
-        needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
-        needs.detect-changes.outputs.workflow-changed == 'true'
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
+        needs.detect-changes.outputs.rust-lockfile-changed == 'true' ||
+        needs.detect-changes.outputs.shared-changed == 'true'
       )
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-audit@0.23.0
+          fallback: none
+
+      - name: Audit dependencies
+        working-directory: rust
+        run: cargo audit
+
+  rust-release-preflight:
+    name: Rust Release Preflight
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    needs: [detect-changes]
+    if: |
+      !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'instant') ||
+        (github.event_name == 'push' && (
+          needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
+          needs.detect-changes.outputs.shared-changed == 'true' ||
+          needs.detect-changes.outputs.rust-release-changed == 'true'
+        ))
+      )
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check for a planned crate release
+        id: plan
+        working-directory: rust
+        env:
+          RELEASE_MODE: ${{ inputs.release_mode }}
+        run: |
+          if [[ "$RELEASE_MODE" == instant ]]; then
+            echo 'should_release=true' >> "$GITHUB_OUTPUT"
+          else
+            HAS_FRAGMENTS=false
+            if [[ -n "$(find changelog.d -name '*.md' ! -name 'README.md' -print -quit)" ]]; then
+              HAS_FRAGMENTS=true
+            fi
+            HAS_FRAGMENTS="$HAS_FRAGMENTS" node ../scripts/rust/check-release-needed.mjs
+          fi
+
+      - name: Check crates.io trusted publishing
+        id: crates_auth
+        if: steps.plan.outputs.should_release == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        continue-on-error: true
+
+      - name: Report crates.io credential status
+        if: steps.plan.outputs.should_release == 'true' && steps.crates_auth.outcome != 'success'
+        env:
+          CARGO_TOKEN_CONFIGURED: ${{ (secrets.CARGO_REGISTRY_TOKEN != '' || secrets.CARGO_TOKEN != '') && 'true' || 'false' }}
+        run: |
+          if [[ "$CARGO_TOKEN_CONFIGURED" == true ]]; then
+            echo '::warning::crates.io trusted publishing could not be verified. A fallback token is configured for the release.'
+          else
+            echo '::error::crates.io trusted publishing could not be verified and no fallback token is configured. Check the trusted publisher settings for rust.yml.'
+            exit 1
+          fi
+
+  rust-lint:
+    name: Rust Lint
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    needs: [detect-changes, rust-audit, rust-release-preflight]
+    if: |
+      !cancelled() &&
+      (needs.rust-audit.result == 'success' || needs.rust-audit.result == 'skipped') &&
+      (needs.rust-release-preflight.result == 'success' || needs.rust-release-preflight.result == 'skipped') && (
+        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
+        needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
+        needs.detect-changes.outputs.shared-changed == 'true' ||
+        (github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true')
+      )
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check file size limit
+        working-directory: rust
+        run: node ../scripts/rust/check-file-size.mjs
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
@@ -153,28 +271,27 @@ jobs:
         working-directory: rust
         run: cargo clippy --all-targets --all-features
 
-      - name: Check file size limit
-        working-directory: rust
-        run: node ../scripts/rust/check-file-size.mjs
-
   rust-test:
     name: Rust Test (${{ matrix.os }})
     timeout-minutes: 30
     runs-on: ${{ matrix.os }}
-    needs: [detect-changes, rust-changelog-check]
+    needs: [detect-changes, rust-changelog-check, rust-package-docs, rust-lint, rust-release-preflight]
     if: |
       !cancelled() &&
       (
-        github.event_name == 'push' ||
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
-        needs.detect-changes.outputs.workflow-changed == 'true'
+        needs.detect-changes.outputs.shared-changed == 'true' ||
+        (github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true')
       ) &&
-      (needs.rust-changelog-check.result == 'success' || needs.rust-changelog-check.result == 'skipped')
+      (needs.rust-changelog-check.result == 'success' || needs.rust-changelog-check.result == 'skipped') &&
+      (needs.rust-package-docs.result == 'success' || needs.rust-package-docs.result == 'skipped') &&
+      (needs.rust-release-preflight.result == 'success' || needs.rust-release-preflight.result == 'skipped') &&
+      needs.rust-lint.result == 'success'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: ${{ fromJSON((needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-15","windows-2025"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -196,24 +313,38 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Run library unit tests
+        if: needs.detect-changes.outputs.full-suite != 'true' && github.event_name != 'workflow_dispatch'
+        working-directory: rust
+        run: cargo test --all-features --lib
+
       - name: Run tests
+        if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: rust
         run: cargo test --all-features --verbose
 
       - name: Run doc tests
+        if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: rust
         run: cargo test --doc --verbose
 
       - name: Verify Docker isolation (Rust)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
         run: bash experiments/issue-79-docker.sh rust
+
+      - name: Verify read-only staged Docker inputs (Rust)
+        if: runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
+        run: node experiments/issue-85-docker-inputs.mjs rust/target/debug/start-agent
 
   rust-build:
     name: Rust Build
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    needs: [rust-lint, rust-test]
-    if: ${{ !cancelled() && needs.rust-lint.result == 'success' && needs.rust-test.result == 'success' }}
+    needs: [detect-changes, rust-lint, rust-test]
+    if: |
+      !cancelled() &&
+      (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') &&
+      needs.rust-lint.result == 'success' && needs.rust-test.result == 'success'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -249,11 +380,13 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
-    needs: [rust-lint, rust-test, rust-build]
+      queue: max
+    needs: [rust-lint, rust-test, rust-build, rust-release-preflight]
     if: |
       !cancelled() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
+      needs.rust-release-preflight.result == 'success' &&
       needs.rust-build.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
@@ -346,9 +479,9 @@ jobs:
             echo "Successfully published $PACKAGE_NAME@$PACKAGE_VERSION to crates.io"
             echo "publish_result=success" >> "$GITHUB_OUTPUT"
           elif grep -q "already uploaded" publish_output.txt || grep -q "already exists" publish_output.txt; then
+            curl --fail --silent --show-error --output /dev/null --user-agent agent-commander-release-check "https://crates.io/api/v1/crates/$PACKAGE_NAME/$PACKAGE_VERSION"
             echo "Version $PACKAGE_VERSION already exists on crates.io"
             echo "publish_result=already_exists" >> "$GITHUB_OUTPUT"
-            exit 1
           else
             echo "Failed to publish for unknown reason"
             cat publish_output.txt
@@ -359,7 +492,7 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
       - name: Create GitHub Release
-        if: steps.publish-crate.outputs.publish_result == 'success'
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
@@ -382,11 +515,13 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
-    needs: [rust-lint, rust-test, rust-build]
+      queue: max
+    needs: [rust-lint, rust-test, rust-build, rust-release-preflight]
     if: |
       !cancelled() &&
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.release_mode == 'instant' &&
+      needs.rust-release-preflight.result == 'success' &&
       needs.rust-build.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
@@ -459,9 +594,9 @@ jobs:
             echo "Successfully published $PACKAGE_NAME@$PACKAGE_VERSION to crates.io"
             echo "publish_result=success" >> "$GITHUB_OUTPUT"
           elif grep -q "already uploaded" publish_output.txt || grep -q "already exists" publish_output.txt; then
+            curl --fail --silent --show-error --output /dev/null --user-agent agent-commander-release-check "https://crates.io/api/v1/crates/$PACKAGE_NAME/$PACKAGE_VERSION"
             echo "Version $PACKAGE_VERSION already exists on crates.io"
             echo "publish_result=already_exists" >> "$GITHUB_OUTPUT"
-            exit 1
           else
             echo "Failed to publish for unknown reason"
             cat publish_output.txt
@@ -472,7 +607,7 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
       - name: Create GitHub Release
-        if: steps.publish-crate.outputs.publish_result == 'success'
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
@@ -490,6 +625,7 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
+      queue: max
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_mode == 'changelog-pr'
     runs-on: ubuntu-24.04
     permissions:

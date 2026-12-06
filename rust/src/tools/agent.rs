@@ -98,6 +98,11 @@ pub struct AgentBuildOptions {
     pub permission_mode: Option<String>,
     /// OpenCode-compatible `--permission` JSON policy
     pub permission: Option<String>,
+    /// Enable or disable native WebFetch and WebSearch for this run.
+    pub web_access: Option<bool>,
+    /// The controller passes native web permissions in the child environment.
+    #[doc(hidden)]
+    pub web_environment_prepared: bool,
     /// Caller owns the child's stdin and streams the prompt + permission
     /// responses as NDJSON frames, so no prompt is piped in `build_command`.
     pub stream_input: bool,
@@ -119,6 +124,8 @@ pub struct AgentBuildOptions {
 /// Vector of CLI arguments
 pub fn build_args(options: &AgentBuildOptions) -> Vec<String> {
     let mut args = Vec::new();
+    crate::web_access::check_args("agent", options.web_access, &options.extra_args)
+        .unwrap_or_else(|error| panic!("{error}"));
     if let Some(resume) = &options.resume {
         args.extend(["--resume".into(), resume.clone(), "--no-fork".into()]);
     }
@@ -153,7 +160,26 @@ pub fn build_args(options: &AgentBuildOptions) -> Vec<String> {
         args.push("stream-json".to_string());
     }
 
-    if let Some(ref permission) = options.permission {
+    if let Some(enabled) = options
+        .web_access
+        .filter(|_| !options.web_environment_prepared)
+    {
+        let env = crate::web_access::overrides("agent", enabled, options.read_only, |name| {
+            if name == "LINK_ASSISTANT_AGENT_PERMISSION" {
+                if let Some(policy) = &options.permission {
+                    return policy.clone();
+                }
+            }
+            crate::web_access::native_env(name, &options.extra_env, &options.unset_env)
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+        args.extend([
+            "--permission".into(),
+            env[0].1.clone(),
+            "--disable-tools".into(),
+            env[1].1.clone(),
+        ]);
+    } else if let Some(ref permission) = options.permission {
         args.push("--permission".to_string());
         args.push(permission.clone());
     }

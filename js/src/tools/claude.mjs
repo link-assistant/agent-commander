@@ -1,3 +1,9 @@
+import { resolve } from 'node:path';
+import { validateWebAccess } from '../web-access.mjs';
+import {
+  checkClaudeSchemaArg,
+  checkClaudeSchemaFile,
+} from '../claude-schema.mjs';
 import { nativeUsage } from './usage.mjs';
 /**
  * Claude CLI tool configuration
@@ -139,8 +145,15 @@ export function modelArg({ model }) {
 export function buildArgs(options) {
   const args = [];
 
+  validateWebAccess('claude', options.webAccess, options.extraArgs);
   pushPermissionArgs(args, options);
   pushLaunchOptionArgs(args, options);
+  if (options.webAccess !== undefined) {
+    args.push(
+      options.webAccess ? '--allowedTools' : '--disallowedTools',
+      'WebSearch,WebFetch'
+    );
+  }
   pushFlags(args, options, [
     ['model', '--model', (model) => modelArg({ model })],
     ['fallbackModel', '--fallback-model', (model) => modelArg({ model })],
@@ -222,7 +235,7 @@ function pushLaunchOptionArgs(
   }
 
   if (jsonSchema !== undefined && jsonSchema !== null) {
-    args.push('--json-schema', jsonSchemaArg(jsonSchema));
+    args.push('--json-schema', checkClaudeSchemaArg(jsonSchemaArg(jsonSchema)));
   }
 }
 
@@ -308,6 +321,13 @@ export function buildCommand(options) {
     jsonSchemaFile,
     ...argOptions
   } = options;
+  if (jsonSchemaFile) {
+    checkClaudeSchemaFile(
+      resolve(options.workingDirectory ?? '.', jsonSchemaFile),
+      { allowMissing: true }
+    );
+    delete argOptions.jsonSchema;
+  }
   const args = buildArgs({
     ...argOptions,
     print: argOptions.print || Boolean(promptFile || prompt),
@@ -412,6 +432,8 @@ export const claudeTool = {
   supportsMcpConfig: true, // --mcp-config <path|json>
   supportsStrictMcpConfig: true, // --strict-mcp-config
   supportsAdditionalDirectories: true, // --add-dir <dir>
+  supportsInputFiles: true,
+  supportsWebAccess: true,
   supportsAttachments: false, // Images go through liveInput content blocks
   supportsJsonSchema: true, // --json-schema <json>; result.structured_output
   supportsGateway: true, // ANTHROPIC_BASE_URL + --settings apiKeyHelper

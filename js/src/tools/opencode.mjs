@@ -1,3 +1,8 @@
+import {
+  OPENCODE_READ_ONLY_RULES,
+  opencodeWebEnvironment,
+  validateWebAccess,
+} from '../web-access.mjs';
 import { nativeUsage } from './usage.mjs';
 import { syncedModels, syncedDefaults } from './model-catalog.mjs';
 import { createModelMapper, parseJsonLines } from './json-lines.mjs';
@@ -7,6 +12,7 @@ import { createModelMapper, parseJsonLines } from './json-lines.mjs';
  */
 
 import {
+  buildChildEnvironment,
   buildCommandHead,
   escapeArg,
   escapeSingleQuotes,
@@ -17,8 +23,6 @@ import {
   normalizeReasoningEffort,
   validateMaxOutputTokens,
 } from './launch-options.mjs';
-
-const READ_ONLY_PERMISSION = '{"edit":"deny","bash":"deny","task":"deny"}';
 
 /**
  * Available OpenCode model configurations
@@ -131,8 +135,25 @@ export function buildCommand(options) {
   // Apply only non-secret, typed options here. Caller `extraEnv` travels
   // through the spawn environment.
   const fixedEnv = {};
-  if (readOnly) {
-    fixedEnv.OPENCODE_PERMISSION = READ_ONLY_PERMISSION;
+  validateWebAccess(
+    'opencode',
+    argOptions.webAccess,
+    argOptions.extraArgs,
+    argOptions.resume
+  );
+  if (argOptions.webAccess !== undefined) {
+    if (!argOptions.webEnvironmentNames?.length) {
+      Object.assign(
+        fixedEnv,
+        opencodeWebEnvironment(
+          buildChildEnvironment({ ...argOptions, extraEnv }),
+          argOptions.webAccess,
+          readOnly
+        )
+      );
+    }
+  } else if (readOnly) {
+    fixedEnv.OPENCODE_PERMISSION = JSON.stringify(OPENCODE_READ_ONLY_RULES);
   }
   validateMaxOutputTokens(maxOutputTokens);
   if (typeof maxOutputTokens === 'number') {
@@ -204,6 +225,8 @@ export const opencodeTool = {
   supportsMcpConfig: false, // MCP servers come from opencode.json only
   supportsStrictMcpConfig: false,
   supportsAdditionalDirectories: false, // No extra workspace directory flag
+  supportsInputFiles: true,
+  supportsWebAccess: true,
   supportsAttachments: true, // run --file <file>
   supportsJsonSchema: false, // No structured-output flag (opencode 1.19)
   supportsGateway: true, // OPENCODE_CONFIG_CONTENT

@@ -21,6 +21,8 @@ const EQUALS_OPTION_KEYS: &[&str] = &[
     "docker-network",
     "docker-memory",
     "docker-cpus",
+    "input-file",
+    "web-access",
 ];
 /// Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS: &[&str] = &[
@@ -75,6 +77,15 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
 
         if arg.starts_with("--") {
             let key = arg.trim_start_matches("--");
+            if matches!(key, "web-access" | "no-web-access") {
+                parsed
+                    .options
+                    .entry("web-access".into())
+                    .or_default()
+                    .push((key == "web-access").to_string());
+                i += 1;
+                continue;
+            }
             if let Some((name, value)) = key
                 .split_once('=')
                 .filter(|(name, _)| EQUALS_OPTION_KEYS.contains(name))
@@ -135,6 +146,10 @@ pub struct StartAgentOptions {
     pub additional_directories: Vec<String>,
     /// Files attached to the prompt (`--attach`, repeatable)
     pub attachments: Vec<String>,
+    /// Run input files (`--input-file`, repeatable).
+    pub input_files: Vec<String>,
+    /// Native web switch (`--web-access` or `--no-web-access`).
+    pub web_access: Option<bool>,
     /// JSON Schema text for the final answer (`--json-schema`)
     pub json_schema: Option<String>,
     /// API gateway (`--gateway-base-url` / `--gateway-router` plus
@@ -231,6 +246,15 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
     if parsed.flags.iter().any(|flag| flag == "docker-arg") {
         generation_option_errors.push("--docker-arg must have a value".to_owned());
     }
+    if parsed.flags.iter().any(|flag| flag == "input-file") {
+        generation_option_errors.push("--input-file requires a path".into());
+    }
+    let web_access = parse_generation_option(
+        &parsed,
+        "web-access",
+        "--web-access must be true or false",
+        &mut generation_option_errors,
+    );
 
     StartAgentOptions {
         tool: parsed.get("tool").cloned(),
@@ -249,6 +273,8 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
         strict_mcp_config: parsed.get_bool("strict-mcp-config"),
         additional_directories: parsed.get_all("add-dir"),
         attachments: parsed.get_all("attach"),
+        input_files: parsed.get_all("input-file"),
+        web_access,
         json_schema: parsed.get("json-schema").cloned(),
         gateway: parse_gateway_option(&parsed),
         verbose: parsed.get_bool("verbose"),
@@ -380,6 +406,8 @@ Options:
                                    claude, codex, gemini, qwen)
   --attach <file>                  Attach a file to the prompt (repeatable;
                                    codex --image, opencode --file)
+  --input-file <file>              Stage an input file for this run (repeatable)
+  --[no-]web-access                Enable or disable native web tools
   --json-schema <json>             JSON Schema for the final answer (claude, qwen
                                    --json-schema; codex --output-schema)
   --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,

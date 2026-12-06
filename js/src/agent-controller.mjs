@@ -2,9 +2,16 @@
  * The run state and operations behind the controller returned by `agent()`.
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  chmod,
+  copyFile,
+  mkdtemp,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { validateDockerOptions } from './docker.mjs';
 import { validateTimeout, watchRunDeadline } from './run-deadline.mjs';
 import {
@@ -40,6 +47,19 @@ import { applyClaudeTranscriptUsageLimit } from './claude-transcript.mjs';
 import { requireCompletedResult } from './completion.mjs';
 import { prepareCompatibleGateway } from './openai-compatible-gateway.mjs';
 import { authRefusalStatus } from './api-status.mjs';
+import {
+  checkClaudeSchemaArg,
+  checkClaudeSchemaFile,
+} from './claude-schema.mjs';
+import { webEnvironment } from './web-access.mjs';
+import { verifyOpenCodeWebPolicy } from './opencode-web-policy.mjs';
+import {
+  inputFileOptions,
+  normalizeInputFiles,
+  planInputFiles,
+  removeInputFiles,
+  stageInputFiles,
+} from './input-files.mjs';
 import {
   createStdoutMessageReader,
   hasFinalResult,
@@ -292,6 +312,8 @@ export class AgentController {
     this.permissionRelay = null;
     this.sessionId = null;
     this.promptTempDir = null;
+    this.inputParent = null;
+    this.inputFileNotice = '';
     this.readStdoutMessages = null;
     // Child environment: `extraEnv`, `env` and `inheritEnv` configure the
     // spawn, not the tool's command line.
@@ -363,6 +385,14 @@ export class AgentController {
       return;
     }
     if (tool === 'claude') {
+      if (commandOptions.jsonSchemaFile !== undefined) {
+        checkClaudeSchemaFile(
+          resolve(
+            commandOptions.workingDirectory,
+            commandOptions.jsonSchemaFile
+          )
+        );
+      }
       await this.moveSystemPromptToFile(
         commandOptions,
         'systemPrompt',
@@ -376,18 +406,24 @@ export class AgentController {
     }
     if (
       SCHEMA_FILE_TOOLS.has(tool) &&
+      commandOptions.jsonSchemaFile === undefined &&
       commandOptions.jsonSchema !== undefined &&
       commandOptions.jsonSchema !== null
     ) {
+      const schema = jsonSchemaArg(commandOptions.jsonSchema);
       commandOptions.jsonSchemaFile = await this.writePrivateFile(
         'schema.json',
-        jsonSchemaArg(commandOptions.jsonSchema)
+        tool === 'claude' ? checkClaudeSchemaArg(schema) : schema
       );
       delete commandOptions.jsonSchema;
     }
   }
 
   async cleanupPromptTempDir() {
+    if (this.inputParent) {
+      await removeInputFiles(this.inputParent);
+      this.inputParent = null;
+    }
     if (!this.promptTempDir) {
       return;
     }
@@ -403,8 +439,15 @@ export class AgentController {
    * @param {boolean} dryRun - Dry-run mode
    * @returns {string|undefined|Promise<string>} Prompt file path
    */
-  preparePromptFile(dryRun) {
-    const { tool, prompt, systemPrompt, promptFile } = this.config;
+  async preparePromptFile(dryRun, prompt) {
+    const { tool, systemPrompt, promptFile, workingDirectory } = this.config;
+    if (!dryRun && promptFile && this.inputFileNotice) {
+      const file = await this.writePrivateFile('prompt.txt', '');
+      await copyFile(resolve(workingDirectory, promptFile), file);
+      await chmod(file, 0o600);
+      await appendFile(file, `\n\n${this.inputFileNotice}\n`);
+      return file;
+    }
     if (
       !shouldCreatePromptFile({
         toolName: tool,
@@ -442,6 +485,10 @@ export class AgentController {
       maxOutputTokens: config.maxOutputTokens,
       temperature: config.temperature,
       ...config.toolOptions,
+      webAccess:
+        config.webAccess !== undefined
+          ? config.webAccess
+          : config.toolOptions.webAccess,
     };
   }
 
@@ -461,10 +508,13 @@ export class AgentController {
       tool,
       toolConfig,
       tools,
+      resume: this.config.resume,
       requested: {
         maxOutputTokens: launchOptions.maxOutputTokens,
         temperature: launchOptions.temperature,
         gateway: launchOptions.gateway,
+        webAccess: launchOptions.webAccess,
+        extraArgs: launchOptions.extraArgs,
       },
     });
     // The token is read by the tool from its environment; fail before any
@@ -536,13 +586,17 @@ export class AgentController {
    */
   async buildCommandOptions(launchOptions, { dryRun, detached, attached }) {
     const { config, toolConfig } = this;
-    const { tool, prompt, systemPrompt } = config;
+    const { tool, systemPrompt } = config;
+    const prompt = this.inputFileNotice
+      ? [config.prompt, this.inputFileNotice].filter(Boolean).join('\n\n')
+      : config.prompt;
     // In relay mode the prompt is delivered as the initial NDJSON user frame
     // over stdin, so no temporary prompt file is created or piped.
     const preparedPromptFile = this.streamingInput
       ? undefined
-      : await this.preparePromptFile(dryRun);
-    const promptHandledByTempFile = preparedPromptFile && !config.promptFile;
+      : await this.preparePromptFile(dryRun, prompt);
+    const promptHandledByTempFile =
+      preparedPromptFile && preparedPromptFile !== config.promptFile;
 
     // Build the command with tool-specific options
     const commandOptions = {
@@ -589,6 +643,43 @@ export class AgentController {
     return commandOptions;
   }
 
+  async stageRunInputFiles(launchOptions, dryRun) {
+    const {
+      tool,
+      workingDirectory,
+      inputFiles,
+      readOnly,
+      planOnly,
+      isolation,
+    } = this.config;
+    this.inputFileNotice = '';
+    const inputs = normalizeInputFiles(inputFiles);
+    if (!inputs.length) {
+      return;
+    }
+    if (!this.toolConfig?.supportsInputFiles) {
+      throw new Error(
+        `Tool "${tool}" does not support inputFiles (--input-file).`
+      );
+    }
+    if ((readOnly || planOnly) && isolation !== 'docker') {
+      throw new Error(
+        'inputFiles with readOnly requires Docker isolation to restrict filesystem access'
+      );
+    }
+    const plan = await planInputFiles(workingDirectory, inputs);
+    const parent = dryRun
+      ? resolve(workingDirectory, '.agent-commander-preview')
+      : await stageInputFiles(workingDirectory, plan);
+    this.inputParent = dryRun ? null : parent;
+    this.inputFileNotice = inputFileOptions(
+      tool,
+      launchOptions,
+      join(parent, 'inputs'),
+      plan
+    );
+  }
+
   /**
    * Start the agent (non-blocking); see `agent().start`.
    * @param {Object} [startOptions] - Start options
@@ -609,6 +700,16 @@ export class AgentController {
       validateDockerOptions(this.config);
     }
     this.assertStartSupported(launchOptions, run, env);
+    const webEnv = webEnvironment(
+      this.config.tool,
+      env,
+      launchOptions,
+      this.config.readOnly || this.config.planOnly
+    );
+    Object.assign(env, webEnv);
+    if (!run.dryRun) {
+      launchOptions.webEnvironmentNames = Object.keys(webEnv);
+    }
     const model = prepareCompatibleGateway({
       tool: this.config.tool,
       gateway: launchOptions.gateway,
@@ -618,10 +719,12 @@ export class AgentController {
     this.createOutputStream(run.onMessage);
 
     try {
+      await this.stageRunInputFiles(launchOptions, run.dryRun);
       const commandOptions = await this.buildCommandOptions(launchOptions, run);
       commandOptions.model = model;
       if (!run.dryRun) {
         await this.moveInlineValuesToFiles(commandOptions);
+        await verifyOpenCodeWebPolicy(commandOptions, env, run.timeoutMs);
       }
 
       if (!run.dryRun && !run.detached && this.config.isolation === 'docker') {
@@ -767,7 +870,13 @@ export class AgentController {
     if (this.streamingInput) {
       this.inputOpen = true;
       this.writeInputFrame(
-        buildUserInputFrame({ tool, content: prompt, systemPrompt })
+        buildUserInputFrame({
+          tool,
+          content: this.inputFileNotice
+            ? [prompt, this.inputFileNotice].filter(Boolean).join('\n\n')
+            : prompt,
+          systemPrompt,
+        })
       );
     }
   }
@@ -1000,6 +1109,8 @@ export class AgentController {
         parsedOutput,
         sessionId: this.sessionId,
         usage,
+        model: this.config.model,
+        pricing: this.config.pricing,
         toolConfig,
         terminatedAfterResult,
         structuredOutputRequested: this.structuredOutputRequested,

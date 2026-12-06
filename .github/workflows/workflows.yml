@@ -13,6 +13,8 @@ on:
       - '**.sh'
       - 'scripts/shared/rerun-unacquired.mjs'
       - 'scripts/shared/github-api.mjs'
+      - 'scripts/shared/detect-code-changes*.mjs'
+      - 'scripts/shared/check-workflow-jobs.rb'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -20,6 +22,8 @@ on:
       - '**.sh'
       - 'scripts/shared/rerun-unacquired.mjs'
       - 'scripts/shared/github-api.mjs'
+      - 'scripts/shared/detect-code-changes*.mjs'
+      - 'scripts/shared/check-workflow-jobs.rb'
   workflow_dispatch:
 
 # Least-privilege default; these jobs only need to read the checked-out tree.
@@ -34,10 +38,28 @@ env:
   GIT_CONFIG_VALUE_0: main
 
 concurrency:
-  group: workflows-${{ github.ref }}
-  cancel-in-progress: true
+  group: workflows-${{ github.ref }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && 'latest') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 jobs:
+  check-change-detection:
+    name: Test CI Change Detection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.x"
+
+      - run: node --test scripts/shared/detect-code-changes.test.mjs
+
+      - name: Check workflow job configuration
+        run: ruby scripts/shared/check-workflow-jobs.rb .github/workflows
+
   actionlint:
     name: actionlint
     runs-on: ubuntu-24.04

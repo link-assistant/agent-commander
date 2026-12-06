@@ -192,6 +192,17 @@ function finishUsage(usage, tool) {
   return usage;
 }
 
+export function hasCodexUsage(messages) {
+  return recordsFor(
+    'codex',
+    messages.filter((event) => event && typeof event === 'object')
+  ).some(
+    (record) =>
+      FIELDS.inputTokens.some((key) => typeof record[key] === 'number') ||
+      FIELDS.outputTokens.some((key) => typeof record[key] === 'number')
+  );
+}
+
 export function nativeUsage(tool, messages) {
   const usage = emptyUsage(tool);
   for (const record of recordsFor(

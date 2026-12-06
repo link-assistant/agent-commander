@@ -12,6 +12,20 @@ repos:
 
   - repo: local
     hooks:
+      - id: js-lint
+        name: JavaScript lint and formatting
+        entry: npm --prefix js run lint
+        language: system
+        files: ^js/.*\.[cm]?js$
+        pass_filenames: false
+
+      - id: rust-file-size
+        name: Rust file size limit
+        entry: bash -c 'cd rust && node ../scripts/rust/check-file-size.mjs'
+        language: system
+        types: [rust]
+        pass_filenames: false
+
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --manifest-path rust/Cargo.toml --all --

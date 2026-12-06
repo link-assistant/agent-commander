@@ -1,6 +1,6 @@
 /**
  * Verify the actual Agent and OpenCode CLIs against a loopback mock gateway.
- * Usage: node experiments/issue-79-gateway.mjs [js|rust]
+ * Usage: node experiments/issue-79-gateway.mjs [js|rust] [--web-access=true|false]
  */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -14,6 +14,8 @@ import { promisify } from 'node:util';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const runtime = process.argv[2] ?? 'js';
 assert.ok(['js', 'rust'].includes(runtime));
+const webAccess = process.argv[3];
+assert.ok(webAccess === undefined || /^--web-access=(true|false)$/.test(webAccess));
 const [command, ...prefix] =
   runtime === 'rust'
     ? [join(root, 'rust/target/debug/start-agent')]
@@ -31,6 +33,7 @@ const gateway = createServer(async (request, response) => {
     path: request.url,
     authenticated: request.headers.authorization === 'Bearer synthetic-token',
     model: body.model,
+    tools: (body.tools ?? []).map(({ function: tool }) => tool?.name),
   });
   if (!requests.at(-1).authenticated) {
     response.writeHead(401, { 'content-type': 'application/json' });
@@ -75,6 +78,7 @@ try {
         ...prefix, '--tool', tool, '--working-directory', work, '--prompt', 'Say hi',
         '--model', model, '--gateway-base-url', `http://127.0.0.1:${port}/v1`,
         '--gateway-token-env', 'AC_PROBE_TOKEN', '--timeout-ms', '20000',
+        ...(webAccess === undefined ? [] : [webAccess]),
       ], {
         env: {
           ...process.env,
@@ -84,9 +88,16 @@ try {
           XDG_DATA_HOME: join(scratch, tool, 'data'),
           XDG_STATE_HOME: join(scratch, tool, 'state'),
           OPENCODE_DISABLE_MODELS_DEV: 'true',
+          OPENCODE_DISABLE_MODELS_FETCH: 'true',
           OPENCODE_DISABLE_AUTOUPDATE: 'true',
           LINK_ASSISTANT_AGENT_DISABLE_AUTOUPDATE: 'true',
-          [configVariable]: JSON.stringify({ permission: 'deny', enabled_providers: [] }),
+          ...(tool === 'agent' && webAccess !== undefined && {
+            LINK_ASSISTANT_AGENT_DISABLE_TOOLS: 'WebFetch,WebSearch',
+          }),
+          [configVariable]: JSON.stringify({
+            permission: webAccess === undefined ? 'deny' : { 'web*': 'deny' },
+            enabled_providers: [],
+          }),
         },
       });
       assert.match(stdout, /Gateway probe succeeded/);
@@ -96,7 +107,16 @@ try {
     }
     assert.ok(requests.length, `${tool} reached the gateway`);
     for (const request of requests) {
-      assert.deepEqual(request, { path: '/v1/chat/completions', authenticated: true, model });
+      const { tools: _tools, ...route } = request;
+      assert.deepEqual(route, { path: '/v1/chat/completions', authenticated: true, model });
+    }
+    if (webAccess !== undefined) {
+      const enabled = webAccess.endsWith('=true');
+      const tools = new Set(requests.flatMap((request) => request.tools));
+      assert.ok(tools.has('read'), `${tool} sent the agent tool list`);
+      for (const name of ['webfetch', 'websearch']) {
+        assert.equal(tools.has(name), enabled, `${tool} registers ${name}: ${enabled}`);
+      }
     }
     console.log(`${runtime} ${tool} sent the expected model and bearer header to the gateway`);
   }

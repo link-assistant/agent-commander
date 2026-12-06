@@ -55,6 +55,8 @@ Common options:
 - `--add-dir <dir>`: extra directory the agent may access, repeatable (claude, codex, gemini, qwen)
 - `--attach <file>`: attach a file to the prompt, repeatable (codex `--image`, opencode `--file`)
 - `--json-schema <json>`: JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)
+- `--input-file <path>`: stage a read-only input for this run, repeat for each file
+- `--web-access` or `--no-web-access`: enable or disable built-in web tools for Claude, Codex, OpenCode or Agent
 - `--gateway-base-url <url>` or `--gateway-router <origin>` with `--gateway-token-env <name>`: route Claude, Codex, Agent or OpenCode through an API gateway such as link-assistant/router; the token is read from the named variable
 - `--docker-image <image>`, `--docker-network <network>`, `--docker-memory <limit>`, `--docker-cpus <cpus>`, `--docker-arg <arg>` (repeatable), `--docker-keep-container` configure [Docker isolation](../docs/common-concepts.md#docker-isolation).
 - `--timeout-ms <ms>` and `--close-timeout-ms <ms>` configure the [attached run deadline](../docs/common-concepts.md#run-deadlines).
@@ -181,6 +183,16 @@ println!("{:?} {:?}", result.metadata.usage_windows, result.metadata.context_usa
 A tool without a native flag for a launch option is rejected before it starts; `launch_capabilities(tool)` reports what each tool supports. `attachments` works for Codex (`--image`) and OpenCode (`--file`). `launch.json_schema` (JSON text) asks Claude, Codex or Qwen for an answer that matches the schema and reports it as `metadata.structured_output`. `launch.gateway` (`GatewayOptions { base_url | router, token_env, standalone_web_search }`) routes Claude, Codex, Agent or OpenCode through an API gateway without putting the token on the command line; `standalone_web_search` (`None` = on with `router`) lets Codex Responses Lite models use the gateway's standalone web search. `AgentOptions::fail_fast_on_auth_error` (`None` = on with a gateway) stops Claude on its first 401/403 retry with `error_type: "auth_refused"`; `metadata.api_error_status` (for Codex too) and `metadata.api_retry_status` report the HTTP status. `interrupt().await` ends the running turn for Claude and Qwen; `end_input()` closes stdin. `metadata.usage_windows` comes from Claude `rate_limit_event` messages and Codex `rate_limits`; `metadata.context_usage` reports the last and peak context fill against the model's window. For Codex, `stop()` reads both from the thread's rollout file. See [launch options](../docs/common-concepts.md#launch-options) and the [upcomputer case study](../docs/case-studies/issue-57/README.md).
 
 Set `LaunchOptions::max_output_tokens` for Claude Code or OpenCode and `LaunchOptions::temperature` for `@link-assistant/agent`. Check the corresponding booleans on `launch_capabilities(tool)` before starting a run.
+
+Use `launch.input_files` with any built-in tool to stage private copies and include their paths in the prompt. PDFs with selectable text also get a text copy for agents with text-only file readers. Combining `input_files` with `read_only: true` requires Docker isolation. The container applies the native read-only policy and can read the staged copies without a host workspace mount.
+
+Set `launch.web_access` to `Some(false)` to disable the built-in web tools or `Some(true)` to enable them. Codex uses standalone search with a gateway. Leaving it as `None` preserves the tool's existing configuration. The switch controls built-in web tools. Network isolation uses Docker's network settings.
+
+OpenCode applies the switch as a global permission. Before sending the prompt, the controller checks the resolved OpenCode permissions and rejects conflicting agent policies, session resumption and remote attachment. Use `working_directory` to select the workspace for a run with the switch.
+
+For Codex, set `AgentOptions::pricing` to a map of model IDs to `CodexTokenPrice { input, cached_input, output }` using your own USD rates per million tokens. A priced run puts the estimate in `metadata.pricing_info` with source `"token-estimate"`. An unpriced model returns `None`.
+
+Claude's `launch.json_schema` limit is 131,071 UTF-8 bytes after compact serialization. An oversized schema fails before launch with a `json_schema_too_large` diagnostic. Reuse repeated definitions with `$defs` and `$ref` to fit the limit.
 
 ## Tool overrides
 

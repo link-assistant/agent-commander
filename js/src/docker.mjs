@@ -40,6 +40,12 @@ export function validateDockerOptions({
   }
 }
 
+function workspaceMount({ readOnly, inputDirectory }, workingDirectory) {
+  return readOnly && inputDirectory
+    ? []
+    : ['-v', `${workingDirectory}:${workingDirectory}`];
+}
+
 export function buildDockerCommand(baseCommand, options) {
   validateDockerOptions(options);
   const {
@@ -74,10 +80,9 @@ export function buildDockerCommand(baseCommand, options) {
   args.push(
     '--name',
     containerName,
-    '-v',
-    `${workingDirectory}:${workingDirectory}`,
     '-w',
-    workingDirectory
+    workingDirectory,
+    ...workspaceMount(options, workingDirectory)
   );
   for (const [flag, value] of [
     ['--network', dockerNetwork],

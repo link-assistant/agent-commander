@@ -150,6 +150,13 @@ fn docker_env_names(options: &AgentCommandOptions) -> Vec<String> {
             names.push(variable.to_owned());
         }
     }
+    if options.launch.web_environment_prepared {
+        for &name in crate::web_access::env_names(&options.tool) {
+            if !names.iter().any(|value| value == name) {
+                names.push(name.into());
+            }
+        }
+    }
     names
 }
 
@@ -199,6 +206,10 @@ pub fn build_agent_command(options: &AgentCommandOptions) -> String {
     {
         panic!("{error}");
     }
+    assert!(
+        options.launch.input_files.is_empty(),
+        "Use Agent::start to stage input_files"
+    );
 
     // A caller's builder replaces the tool-specific one (issue #57).
     let base_command = match &options.overrides.build_command {
@@ -247,32 +258,41 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
         .unwrap_or_else(|error| panic!("{error}"))
     };
     match options.tool.as_str() {
-        "claude" => claude::build_command(&ClaudeBuildOptions {
-            prompt: options.prompt.clone(),
-            prompt_file: options.prompt_file.clone(),
-            system_prompt: options.system_prompt.clone(),
-            append_system_prompt: options.append_system_prompt.clone(),
-            model: options.model.clone(),
-            fallback_model: options.fallback_model.clone(),
-            json: options.json,
-            json_input: options.stream_input,
-            verbose: options.verbose,
-            replay_user_messages: options.replay_user_messages,
-            resume: options.resume.clone(),
-            session_id: options.session_id.clone(),
-            fork_session: options.fork_session,
-            print: false,
-            read_only: read_only_requested,
-            approve_each: options.approve_each,
-            executable: options.executable.clone(),
-            extra_env: options.extra_env.clone(),
-            unset_env: options.unset_env.clone(),
-            extra_args: options.extra_args.clone(),
-            skip_default_safety_flags: options.skip_default_safety_flags,
-            permission_mode: None,
-            stream_input: options.stream_input,
-            launch: options.launch.clone(),
-        }),
+        "claude" => {
+            if let Some(file) = &options.launch.json_schema_file {
+                let path = std::path::Path::new(&options.working_directory).join(file);
+                if path.try_exists().unwrap_or(true) {
+                    crate::claude_schema::check_file(&path)
+                        .unwrap_or_else(|error| panic!("{error}"));
+                }
+            }
+            claude::build_command(&ClaudeBuildOptions {
+                prompt: options.prompt.clone(),
+                prompt_file: options.prompt_file.clone(),
+                system_prompt: options.system_prompt.clone(),
+                append_system_prompt: options.append_system_prompt.clone(),
+                model: options.model.clone(),
+                fallback_model: options.fallback_model.clone(),
+                json: options.json,
+                json_input: options.stream_input,
+                verbose: options.verbose,
+                replay_user_messages: options.replay_user_messages,
+                resume: options.resume.clone(),
+                session_id: options.session_id.clone(),
+                fork_session: options.fork_session,
+                print: false,
+                read_only: read_only_requested,
+                approve_each: options.approve_each,
+                executable: options.executable.clone(),
+                extra_env: options.extra_env.clone(),
+                unset_env: options.unset_env.clone(),
+                extra_args: options.extra_args.clone(),
+                skip_default_safety_flags: options.skip_default_safety_flags,
+                permission_mode: None,
+                stream_input: options.stream_input,
+                launch: options.launch.clone(),
+            })
+        }
         "codex" => codex::build_command(&CodexBuildOptions {
             prompt: options.prompt.clone(),
             prompt_file: options.prompt_file.clone(),
@@ -318,6 +338,8 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
             approve_each: options.approve_each,
             permission_mode: None,
             permission: None,
+            web_access: options.launch.web_access,
+            web_environment_prepared: options.launch.web_environment_prepared,
             stream_input: options.stream_input,
             json_input: options.stream_input,
             executable: options.executable.clone(),

@@ -1,4 +1,5 @@
 import { nativeUsage } from './usage.mjs';
+import { validateWebAccess } from '../web-access.mjs';
 /**
  * Codex CLI tool configuration
  * Based on hive-mind's codex.lib.mjs implementation
@@ -58,6 +59,15 @@ export const modelMap = {
  */
 export const mapModelToId = createModelMapper(modelMap);
 
+function pushWebAccessOverrides(args, { gateway, webAccess }) {
+  if (webAccess !== undefined) {
+    pushRepeatedFlag(args, '-c', [
+      `web_search="${webAccess ? 'live' : 'disabled'}"`,
+      ...(webAccess && gateway ? ['features.standalone_web_search=true'] : []),
+    ]);
+  }
+}
+
 /**
  * Build command line arguments for Codex
  * @param {Object} options - Options
@@ -96,6 +106,7 @@ export function buildArgs(options) {
   } = options;
 
   const args = ['exec'];
+  validateWebAccess('codex', options.webAccess, options.extraArgs);
 
   // `--sandbox` and `--add-dir` belong to `codex exec` only: `codex exec
   // resume` rejects them, so they go before the `resume` subcommand.
@@ -138,6 +149,7 @@ export function buildArgs(options) {
   }
 
   args.push(...normalizeExtraArgs(options.extraArgs));
+  pushWebAccessOverrides(args, options);
 
   return args;
 }
@@ -147,7 +159,7 @@ export function buildArgs(options) {
  * @param {Object} options - buildArgs options
  * @returns {string[]} Override values, in flag order
  */
-function configOverrides({ reasoningEffort, mcpConfig, gateway }) {
+function configOverrides({ reasoningEffort, mcpConfig, gateway, webAccess }) {
   const overrides = [];
   if (reasoningEffort) {
     overrides.push(
@@ -160,7 +172,13 @@ function configOverrides({ reasoningEffort, mcpConfig, gateway }) {
   }
 
   if (gateway) {
-    overrides.push(...codexGatewayOverrides(resolveGateway(gateway, 'codex')));
+    const resolved = resolveGateway(gateway, 'codex');
+    overrides.push(
+      ...codexGatewayOverrides({
+        ...resolved,
+        standaloneWebSearch: webAccess ?? resolved.standaloneWebSearch,
+      })
+    );
   }
   return overrides;
 }
@@ -294,6 +312,8 @@ export const codexTool = {
   supportsMcpConfig: true, // -c mcp_servers={...}
   supportsStrictMcpConfig: false, // -c overrides merge into the user's servers
   supportsAdditionalDirectories: true, // codex exec --add-dir <dir>
+  supportsInputFiles: true,
+  supportsWebAccess: true,
   supportsAttachments: true, // --image <file> (exec and exec resume)
   supportsJsonSchema: true, // --output-schema <(printf ...) (exec and exec resume)
   supportsGateway: true, // -c model_provider + model_providers.<id> (env_key)

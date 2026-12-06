@@ -25,6 +25,8 @@ const EQUALS_OPTION_KEYS = new Set([
   'docker-network',
   'docker-memory',
   'docker-cpus',
+  'input-file',
+  'web-access',
 ]);
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
@@ -47,6 +49,14 @@ export function parseArgs(args) {
 
     if (arg.startsWith('--')) {
       const key = arg.slice(2);
+      if (key === 'web-access' || key === 'no-web-access') {
+        setOptionValue(
+          options,
+          'web-access',
+          key === 'web-access' ? 'true' : 'false'
+        );
+        continue;
+      }
       const equals = key.indexOf('=');
       if (equals !== -1 && EQUALS_OPTION_KEYS.has(key.slice(0, equals))) {
         setOptionValue(options, key.slice(0, equals), key.slice(equals + 1));
@@ -62,7 +72,7 @@ export function parseArgs(args) {
       ) {
         setOptionValue(options, key, nextArg);
         i++; // Skip next arg as it's the value
-      } else if (NUMERIC_OPTION_KEYS.has(key)) {
+      } else if (NUMERIC_OPTION_KEYS.has(key) || key === 'input-file') {
         setOptionValue(options, key, true);
       } else {
         options[key] = true;
@@ -184,6 +194,7 @@ function parsePermissionFlags(parsed) {
  */
 export function parseStartAgentArgs(args) {
   const parsed = parseArgs(args);
+  const webAccess = getOptionValues(parsed, 'web-access').at(-1);
 
   return {
     tool: parsed.tool,
@@ -204,6 +215,11 @@ export function parseStartAgentArgs(args) {
     strictMcpConfig: parsed['strict-mcp-config'] || false,
     additionalDirectories: getOptionValues(parsed, 'add-dir'),
     attachments: getOptionValues(parsed, 'attach'),
+    inputFiles: [parsed['input-file']]
+      .flat()
+      .filter((value) => value !== undefined),
+    webAccess:
+      webAccess === 'true' ? true : webAccess === 'false' ? false : webAccess,
     jsonSchema: parsed['json-schema'],
     gateway: parseGatewayOption(parsed, args),
     verbose: parsed.verbose || false,
@@ -280,6 +296,8 @@ Options:
                                    claude, codex, gemini, qwen)
   --attach <file>                  Attach a file to the prompt (repeatable;
                                    codex --image, opencode --file)
+  --input-file <file>              Stage an input file for this run (repeatable)
+  --[no-]web-access                Enable or disable native web tools
   --json-schema <json>             JSON Schema for the final answer (claude, qwen
                                    --json-schema; codex --output-schema)
   --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
@@ -388,6 +406,20 @@ Examples:
 `);
 }
 
+function validateInputAndWebOptions(options, errors) {
+  if (
+    options.inputFiles?.some((file) => typeof file !== 'string' || !file.trim())
+  ) {
+    errors.push('--input-file requires a path');
+  }
+  if (
+    options.webAccess !== undefined &&
+    typeof options.webAccess !== 'boolean'
+  ) {
+    errors.push('--web-access must be true or false');
+  }
+}
+
 /**
  * Validate start-agent options
  * @param {Object} options - Parsed options
@@ -395,6 +427,7 @@ Examples:
  */
 export function validateStartAgentOptions(options) {
   const errors = [];
+  validateInputAndWebOptions(options, errors);
 
   for (const [validate, value] of [
     [validateMaxOutputTokens, options.maxOutputTokens],

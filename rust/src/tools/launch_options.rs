@@ -20,6 +20,16 @@ pub struct LaunchOptions {
     /// Files attached to the prompt (`--attach`): Codex `--image`, OpenCode
     /// `--file`. Relative paths resolve against the working directory.
     pub attachments: Vec<String>,
+    /// Local files copied by the controller to a private per-run input directory.
+    pub input_files: Vec<String>,
+    /// Staged input directory, forwarded into Docker by the command builder.
+    #[doc(hidden)]
+    pub input_directory: Option<String>,
+    /// Enable or disable the tool's built-in web search and fetch.
+    pub web_access: Option<bool>,
+    /// The controller passes web permissions in the child environment.
+    #[doc(hidden)]
+    pub web_environment_prepared: bool,
     /// JSON Schema text the final answer must match (`--json-schema`):
     /// Claude and Qwen `--json-schema`, Codex `--output-schema`. The result
     /// is reported as `metadata.structured_output`.
@@ -272,6 +282,10 @@ impl PartialEq for LaunchOptions {
             strict_mcp_config,
             additional_directories,
             attachments,
+            input_files,
+            input_directory,
+            web_access,
+            web_environment_prepared,
             json_schema,
             json_schema_file,
             system_prompt_file,
@@ -294,6 +308,10 @@ impl PartialEq for LaunchOptions {
             && strict_mcp_config == &other.strict_mcp_config
             && additional_directories == &other.additional_directories
             && attachments == &other.attachments
+            && input_files == &other.input_files
+            && input_directory == &other.input_directory
+            && web_access == &other.web_access
+            && web_environment_prepared == &other.web_environment_prepared
             && json_schema == &other.json_schema
             && json_schema_file == &other.json_schema_file
             && system_prompt_file == &other.system_prompt_file
@@ -318,6 +336,10 @@ pub struct LaunchCapabilities {
     pub strict_mcp_config: bool,
     pub additional_directories: bool,
     pub attachments: bool,
+    /// Whether the controller can provide staged input files to the tool.
+    pub input_files: bool,
+    /// Whether both states of the native web switch are supported.
+    pub web_access: bool,
     pub json_schema: bool,
     /// Whether the tool can be routed through an API gateway (`gateway`)
     pub gateway: bool,
@@ -391,6 +413,8 @@ pub fn launch_capabilities(tool: &str) -> LaunchCapabilities {
         strict_mcp_config: strict,
         additional_directories: dirs,
         attachments,
+        input_files: TOOLS.contains(&tool),
+        web_access: matches!(tool, "claude" | "codex" | "agent" | "opencode"),
         json_schema,
         gateway: matches!(tool, "claude" | "codex" | "agent" | "opencode"),
         timeout: true,
@@ -425,7 +449,7 @@ pub fn check_launch_options_against(
     if let Some(gateway) = &launch.gateway {
         normalize_gateway(gateway, Some(tool))?;
     }
-    let checks: [(bool, Pick, &str); 9] = [
+    let checks: [(bool, Pick, &str); 11] = [
         (
             launch.max_output_tokens.is_some(),
             |c| c.max_output_tokens,
@@ -460,6 +484,16 @@ pub fn check_launch_options_against(
             !launch.attachments.is_empty(),
             |c| c.attachments,
             "file attachments (--attach)",
+        ),
+        (
+            !launch.input_files.is_empty(),
+            |c| c.input_files,
+            "input_files (--input-file)",
+        ),
+        (
+            launch.web_access.is_some(),
+            |c| c.web_access,
+            "web_access (--[no-]web-access)",
         ),
         (
             launch.json_schema.is_some(),

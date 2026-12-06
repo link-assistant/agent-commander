@@ -1,253 +1,182 @@
 #!/usr/bin/env node
 
-/**
- * Detect code changes for CI/CD pipeline
- *
- * This script detects what types of files have changed between two commits
- * and outputs the results for use in GitHub Actions workflow conditions.
- *
- * Key behavior:
- * - For PRs: compares PR head against base branch
- * - For pushes: compares HEAD against HEAD^
- * - Excludes certain folders and file types from "code changes" detection
- *
- * Excluded from code changes (don't require changelog/changeset):
- * - Markdown files (*.md) in any folder
- * - changelog.d/ folder (changelog fragments - Rust)
- * - .changeset/ folder (changeset metadata - JS)
- * - docs/ folder (documentation)
- * - experiments/ folder (experimental scripts)
- * - examples/ folder (example scripts)
- * - .gitkeep placeholder files
- *
- * When nothing but excluded files changed, every job except this detection is
- * skipped, and a notice on the run says why.
- *
- * Usage:
- *   node scripts/shared/detect-code-changes.mjs
- *
- * Environment variables (set by GitHub Actions):
- *   - GITHUB_EVENT_NAME: 'pull_request' or 'push'
- *   - GITHUB_BASE_SHA: Base commit SHA for PR
- *   - GITHUB_HEAD_SHA: Head commit SHA for PR
- *
- * Outputs (written to GITHUB_OUTPUT):
- *   - rs-changed: 'true' if any .rs files changed
- *   - toml-changed: 'true' if any .toml files changed
- *   - mjs-changed: 'true' if any .mjs files changed
- *   - js-changed: 'true' if any .js files changed
- *   - package-changed: 'true' if any package.json files changed
- *   - docs-changed: 'true' if any .md files changed
- *   - js-docs-changed: 'true' if any .md files under js/ changed
- *   - workflow-changed: 'true' if any .github/workflows/ files changed
- *   - any-rust-code-changed: 'true' if any Rust code files changed
- *   - any-js-code-changed: 'true' if any JS code files changed
- *   - any-code-changed: 'true' if any code files changed (excludes docs, changelog, changesets, experiments, examples)
- */
+import { execFileSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { describe, githubApi } from "./github-api.mjs";
 
-import { execSync } from "child_process";
-import { appendFileSync } from "fs";
+const SHA = /^[a-f0-9]{40}$/i;
+const WORKFLOWS = {
+  "JavaScript CI/CD": "js.yml",
+  "Rust CI/CD": "rust.yml",
+};
 
-/**
- * Execute a shell command and return trimmed output
- * @param {string} command - The command to execute
- * @returns {string} - The trimmed command output
- */
-function exec(command) {
-  // Let failures propagate: returning "" here made a failed `git diff` look
-  // like "no files changed", which skipped every job (issue #72), and kept the
-  // HEAD^ fallback below from ever running.
-  return execSync(command, { encoding: "utf-8" }).trim();
+function git(...args) {
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 }
 
-/**
- * Write output to GitHub Actions output file
- * @param {string} name - Output name
- * @param {string} value - Output value
- */
-function setOutput(name, value) {
-  const outputFile = process.env.GITHUB_OUTPUT;
-  if (outputFile) {
-    appendFileSync(outputFile, `${name}=${value}\n`);
-  }
-  console.log(`${name}=${value}`);
-}
-
-/**
- * Get the list of changed files between two commits
- * @returns {string[]} Array of changed file paths
- */
-function getChangedFiles() {
-  const eventName = process.env.GITHUB_EVENT_NAME || "local";
-
-  if (eventName === "pull_request") {
-    const baseSha = process.env.GITHUB_BASE_SHA;
-    const headSha = process.env.GITHUB_HEAD_SHA;
-
-    if (baseSha && headSha) {
-      console.log(`Comparing PR: ${baseSha}...${headSha}`);
-      try {
-        try {
-          execSync(`git cat-file -e ${baseSha}`, { stdio: "ignore" });
-        } catch {
-          console.log("Base commit not available locally, attempting fetch...");
-          execSync(`git fetch origin ${baseSha}`, { stdio: "inherit" });
-        }
-        const output = exec(`git diff --name-only ${baseSha} ${headSha}`);
-        return output ? output.split("\n").filter(Boolean) : [];
-      } catch (error) {
-        console.error(`Git diff failed: ${error.message}`);
-      }
-    }
-  }
-
-  console.log("Comparing HEAD^ to HEAD");
+function isAncestor(base, head) {
+  if (!SHA.test(base ?? "") || !SHA.test(head ?? "")) return false;
   try {
-    const output = exec("git diff --name-only HEAD^ HEAD");
-    return output ? output.split("\n").filter(Boolean) : [];
+    git("merge-base", "--is-ancestor", base, head);
+    return true;
   } catch {
-    console.log("HEAD^ not available, listing all files in HEAD");
-    const output = exec("git ls-tree --name-only -r HEAD");
-    return output ? output.split("\n").filter(Boolean) : [];
+    return false;
   }
 }
 
-/**
- * Check if a file should be excluded from code changes detection
- * @param {string} filePath - The file path to check
- * @returns {boolean} True if the file should be excluded
- */
-function isExcludedFromCodeChanges(filePath) {
-  if (filePath.endsWith(".md")) {
-    return true;
+// A workflow success on an ancestor is a usable comparison point. Checking
+// ancestry accounts for queued runs, force pushes and out-of-order finishes.
+export function lastGreenBase(before, head, runs, ancestor = isAncestor) {
+  return runs.some(({ head_sha }) => head_sha === before) &&
+    ancestor(before, head)
+    ? before
+    : runs.find(({ head_sha }) => head_sha !== head && ancestor(head_sha, head))
+        ?.head_sha;
+}
+
+async function pushBase(event, head, env) {
+  const branch = event.ref?.replace(/^refs\/heads\//, "");
+  const workflow = WORKFLOWS[env.GITHUB_WORKFLOW];
+  if (!branch || !workflow || !env.GH_TOKEN) return undefined;
+  try {
+    const api = githubApi({
+      token: env.GH_TOKEN,
+      apiUrl: env.GITHUB_API_URL,
+      timeoutMs: 10000,
+    });
+    const query = new URLSearchParams({
+      branch,
+      event: "push",
+      status: "success",
+      per_page: "50",
+    });
+    const { workflow_runs } = await api(
+      "GET",
+      `/repos/${env.GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?${query}`,
+    );
+    return lastGreenBase(event.before, head, workflow_runs);
+  } catch (error) {
+    console.log(
+      `::warning title=Could not look up a green push::${describe(error)}`,
+    );
+    return undefined;
   }
+}
 
-  // Placeholder files have no functional impact.
-  if (filePath === ".gitkeep" || filePath.endsWith("/.gitkeep")) {
-    return true;
-  }
+// The two packages build independently. Shared fixtures, CI configuration
+// and unknown project files can affect both, so schedule both in those cases.
+export function classify(paths) {
+  const plan = {
+    "any-js-code-changed": false,
+    "any-rust-code-changed": false,
+    "js-docs-changed": false,
+    "rust-readme-changed": false,
+    "rust-lockfile-changed": false,
+    "js-release-changed": false,
+    "rust-release-changed": false,
+    "shared-changed": false,
+  };
+  if (paths === null) return { ...plan, "shared-changed": true };
 
-  const excludedFolders = [
-    "changelog.d/",
-    ".changeset/",
-    "docs/",
-    "experiments/",
-    "examples/",
-    "js/examples/",
-    "rust/examples/",
-  ];
+  for (const path of paths) {
+    if (path === ".gitkeep" || path.endsWith("/.gitkeep")) continue;
 
-  for (const folder of excludedFolders) {
-    if (filePath.startsWith(folder)) {
-      return true;
+    if (path === "rust/Cargo.lock") plan["rust-lockfile-changed"] = true;
+    if (
+      /^(js\/\.changeset|rust\/changelog\.d)\/[^/]+\.md$/.test(path) &&
+      !path.endsWith("/README.md")
+    ) {
+      plan[
+        path.startsWith("js/") ? "js-release-changed" : "rust-release-changed"
+      ] = true;
+    }
+    if (path.endsWith(".md")) {
+      if (path === "js/README.md") plan["js-docs-changed"] = true;
+      if (path === "rust/README.md") plan["rust-readme-changed"] = true;
+      continue;
+    }
+
+    if (
+      path.startsWith("docs/case-studies/issue-57/data/cli-help/") ||
+      path === "experiments/issue-79-docker.sh" ||
+      path === "experiments/issue-85-docker-inputs.mjs"
+    ) {
+      plan["shared-changed"] = true;
+    } else if (path === "docs/case-studies/issue-55/data/model-catalog.json") {
+      plan["any-js-code-changed"] = true;
+    } else if (
+      /^(docs|dev|examples|experiments|js\/experiments)\//.test(path) ||
+      path === "LICENSE"
+    ) {
+      continue;
+    } else if (/^(js|scripts\/js)\//.test(path) || path === "package.json") {
+      plan["any-js-code-changed"] = true;
+    } else if (/^(rust|scripts\/rust)\//.test(path)) {
+      plan["any-rust-code-changed"] = true;
+    } else {
+      plan["shared-changed"] = true;
     }
   }
-
-  return false;
+  return plan;
 }
 
-/**
- * Main function to detect changes
- */
-function detectChanges() {
-  console.log("Detecting file changes for CI/CD...\n");
+export function changedPaths(base, head) {
+  if (!isAncestor(base, head)) return null;
+  // Disable rename collapsing so a move out of a package shows as a deletion.
+  return git("diff", "--name-only", "--no-renames", "-z", base, head, "--")
+    .split("\0")
+    .filter(Boolean);
+}
 
-  const changedFiles = getChangedFiles();
-
-  console.log("Changed files:");
-  if (changedFiles.length === 0) {
-    console.log("  (none)");
-  } else {
-    changedFiles.forEach((file) => console.log(`  ${file}`));
+async function main(env) {
+  const event = env.GITHUB_EVENT_PATH
+    ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"))
+    : {};
+  const head = git("rev-parse", "HEAD").trim();
+  const isPR = env.GITHUB_EVENT_NAME === "pull_request";
+  const fullSuite = !isPR || event.action === "ready_for_review";
+  const base = isPR
+    ? event.pull_request?.base.sha
+    : await pushBase(event, head, env);
+  let paths = null;
+  try {
+    paths = changedPaths(base, head);
+  } catch (error) {
+    console.log(`::warning title=Git comparison failed::${error.message}`);
   }
-  console.log("");
-
-  // Detect .rs file changes (Rust source)
-  const rsChanged = changedFiles.some((file) => file.endsWith(".rs"));
-  setOutput("rs-changed", rsChanged ? "true" : "false");
-
-  // Detect .toml file changes (Cargo.toml, etc.)
-  const tomlChanged = changedFiles.some((file) => file.endsWith(".toml"));
-  setOutput("toml-changed", tomlChanged ? "true" : "false");
-
-  // Detect .mjs file changes
-  const mjsChanged = changedFiles.some((file) => file.endsWith(".mjs"));
-  setOutput("mjs-changed", mjsChanged ? "true" : "false");
-
-  // Detect .js file changes
-  const jsChanged = changedFiles.some((file) => file.endsWith(".js"));
-  setOutput("js-changed", jsChanged ? "true" : "false");
-
-  // Detect package.json changes
-  const packageChanged = changedFiles.some((file) =>
-    file.endsWith("package.json"),
-  );
-  setOutput("package-changed", packageChanged ? "true" : "false");
-
-  // Detect documentation changes (any .md file)
-  const docsChanged = changedFiles.some((file) => file.endsWith(".md"));
-  setOutput("docs-changed", docsChanged ? "true" : "false");
-
-  // Detect JS package documentation changes (checked by prettier in js/)
-  const jsDocsChanged = changedFiles.some(
-    (file) => file.startsWith("js/") && file.endsWith(".md"),
-  );
-  setOutput("js-docs-changed", jsDocsChanged ? "true" : "false");
-
-  // Detect workflow changes
-  const workflowChanged = changedFiles.some((file) =>
-    file.startsWith(".github/workflows/"),
-  );
-  setOutput("workflow-changed", workflowChanged ? "true" : "false");
-
-  // Detect code changes (excluding docs, changelog, changesets, experiments, examples)
-  const codeChangedFiles = changedFiles.filter(
-    (file) => !isExcludedFromCodeChanges(file),
-  );
-
-  console.log("\nFiles considered as code changes:");
-  if (codeChangedFiles.length === 0) {
-    console.log("  (none)");
-  } else {
-    codeChangedFiles.forEach((file) => console.log(`  ${file}`));
-  }
-  console.log("");
-
-  // Check if any Rust code files changed
-  const rustPattern = /\.(rs|toml)$/;
-  const rustCodeFiles = codeChangedFiles.filter(
-    (file) =>
-      (file.startsWith("rust/") && rustPattern.test(file)) ||
-      (file.startsWith("scripts/shared/") && file.endsWith(".mjs")) ||
-      (file.startsWith("scripts/rust/") && file.endsWith(".mjs")),
-  );
-  const anyRustCodeChanged = rustCodeFiles.length > 0;
-  setOutput("any-rust-code-changed", anyRustCodeChanged ? "true" : "false");
-
-  // Check if any JS code files changed
-  const jsPattern = /\.(mjs|js|json)$/;
-  const jsCodeFiles = codeChangedFiles.filter(
-    (file) =>
-      (file.startsWith("js/") && jsPattern.test(file)) ||
-      file === "package.json" ||
-      (file.startsWith("scripts/shared/") && file.endsWith(".mjs")) ||
-      (file.startsWith("scripts/js/") && file.endsWith(".mjs")),
-  );
-  const anyJsCodeChanged = jsCodeFiles.length > 0;
-  setOutput("any-js-code-changed", anyJsCodeChanged ? "true" : "false");
-
-  // Check if any code files changed
-  const codePattern = /\.(rs|toml|mjs|js|json|yml|yaml)$|\.github\/workflows\//;
-  const codeChanged = codeChangedFiles.some((file) => codePattern.test(file));
-  setOutput("any-code-changed", codeChanged ? "true" : "false");
-
-  if (!anyRustCodeChanged && !anyJsCodeChanged && !workflowChanged) {
+  const plan = classify(paths);
+  const outputs = {
+    ...plan,
+    "compare-base": paths === null ? "" : base,
+    "full-suite": fullSuite,
+  };
+  const output = Object.entries(outputs)
+    .map(([key, value]) => `${key}=${value}\n`)
+    .join("");
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, output);
+  console.log(output.trimEnd());
+  if (paths === null) {
     console.log(
-      "::notice title=No code changes::Only non-code files changed: lint, test and build jobs are skipped.",
+      "::notice title=No verified comparison base::All relevant package checks are selected.",
+    );
+  } else if (!Object.values(plan).some(Boolean)) {
+    console.log(
+      "::notice title=No package changes::Only non-package files changed. Package lint, tests and builds are skipped.",
+    );
+  } else if (!fullSuite) {
+    console.log(
+      "::notice title=Commit checks::Selected packages run lint and Linux tests. Mark the pull request ready or dispatch checks for the full matrix.",
     );
   }
-
-  console.log("\nChange detection completed.");
 }
 
-detectChanges();
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  await main(process.env);
+}

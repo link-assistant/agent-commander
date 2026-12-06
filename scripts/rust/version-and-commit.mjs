@@ -26,6 +26,12 @@ import {
   selectRustReleaseVersion,
 } from "./release-registry.mjs";
 import { hasStagedChanges } from "./staged-changes.mjs";
+import {
+  assertReleaseMetadata,
+  commitRelease,
+  prepareReleaseGit,
+  resumePushedRelease,
+} from "../shared/release-git.mjs";
 
 import { checked } from "../shared/checked-command.mjs";
 
@@ -282,14 +288,15 @@ async function main() {
       "git config user.email",
     );
 
+    if (resumePushedRelease("rust")) {
+      const { major, minor, patch } = getCurrentVersion();
+      setOutput("already_released", "true");
+      setOutput("new_version", `${major}.${minor}.${patch}`);
+      return;
+    }
+    const pushRelease = prepareReleaseGit("rust");
     const current = getCurrentVersion();
     const packageName = getPackageName();
-
-    try {
-      await checked($`git fetch --tags origin`, "git fetch --tags");
-    } catch (error) {
-      console.warn(`Warning: Could not fetch remote tags: ${error.message}`);
-    }
 
     const existingTags = await listRustReleaseTags();
     const publishedVersions = await fetchCratesVersions(packageName);
@@ -316,6 +323,7 @@ async function main() {
 
     // Stage Cargo.toml, collected changelog, and removed fragments
     await checked($`git add Cargo.toml CHANGELOG.md changelog.d`, "git add");
+    assertReleaseMetadata("rust");
 
     // command-stream returns non-zero exit codes instead of throwing. Exit 1
     // from `git diff --quiet` means that the staged release commit is needed.
@@ -330,20 +338,15 @@ async function main() {
     const commitMsg = description
       ? `chore: release v${newVersion}\n\n${description}`
       : `chore: release v${newVersion}`;
-    await checked($`git commit -m ${commitMsg}`, "git commit");
+    commitRelease("rust", commitMsg);
     console.log(`Committed version ${newVersion}`);
 
     // Create tag
     const tagMsg = description
       ? `[Rust] v${newVersion}\n\n${description}`
       : `[Rust] v${newVersion}`;
-    await checked($`git tag -a ${tag} -m ${tagMsg}`, "git tag");
-    console.log(`Created tag ${tag}`);
-
-    // Push changes and tag
-    await checked($`git push`, "git push");
-    await checked($`git push --tags`, "git push --tags");
-    console.log("Pushed changes and tags");
+    pushRelease(tag, tagMsg);
+    console.log(`Pushed changes and tag ${tag}`);
 
     setOutput("version_committed", "true");
     setOutput("new_version", newVersion);
