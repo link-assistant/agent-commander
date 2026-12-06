@@ -23,10 +23,11 @@ pub async fn create_prompt_temp_dir(parent: &Path, nanos: u128) -> Result<PathBu
             "agent-commander-{}-{nanos}-{sequence}",
             std::process::id()
         ));
-        let mut builder = tokio::fs::DirBuilder::new();
         #[cfg(unix)]
-        builder.mode(0o700);
-        match builder.create(&dir).await {
+        let result = tokio::fs::DirBuilder::new().mode(0o700).create(&dir).await;
+        #[cfg(not(unix))]
+        let result = tokio::fs::create_dir(&dir).await;
+        match result {
             Ok(()) => return Ok(dir),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.to_string()),
