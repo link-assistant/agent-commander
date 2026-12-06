@@ -25,6 +25,7 @@ test("package selection includes lockfiles, scripts, fixtures and unknown paths"
     "scripts/shared/github-api.mjs",
     "docs/case-studies/issue-57/data/cli-help/codex.version",
     "experiments/issue-79-docker.sh",
+    "experiments/issue-85-docker-inputs.mjs",
     "Dockerfile",
   ]) {
     assert.equal(classify([path])["shared-changed"], true, path);
@@ -49,7 +50,7 @@ test("placeholders and research notes select no package, while fragments select 
   ]);
   assert.equal(plan["js-release-changed"], true);
   assert.equal(plan["rust-release-changed"], true);
-  assert.equal(plan["js-docs-changed"], true);
+  assert.equal(plan["js-docs-changed"], false);
   assert.equal(plan["any-js-code-changed"], false);
   assert.equal(plan["any-rust-code-changed"], false);
   const docs = classify(["js/README.md", "rust/README.md"]);

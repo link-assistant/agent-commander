@@ -93,14 +93,15 @@ export function classify(paths) {
       ] = true;
     }
     if (path.endsWith(".md")) {
-      if (path.startsWith("js/")) plan["js-docs-changed"] = true;
+      if (path === "js/README.md") plan["js-docs-changed"] = true;
       if (path === "rust/README.md") plan["rust-readme-changed"] = true;
       continue;
     }
 
     if (
       path.startsWith("docs/case-studies/issue-57/data/cli-help/") ||
-      path === "experiments/issue-79-docker.sh"
+      path === "experiments/issue-79-docker.sh" ||
+      path === "experiments/issue-85-docker-inputs.mjs"
     ) {
       plan["shared-changed"] = true;
     } else if (path === "docs/case-studies/issue-55/data/model-catalog.json") {

@@ -129,8 +129,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-js-code-changed == 'true' ||
         needs.detect-changes.outputs.shared-changed == 'true' ||
-        (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true') ||
-        needs.detect-changes.outputs.js-docs-changed == 'true'
+        (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true')
       )
     steps:
       - uses: actions/checkout@v7
@@ -154,11 +153,6 @@ jobs:
         working-directory: js
         run: npm run format:check
 
-      - name: Validate package documentation
-        if: needs.detect-changes.outputs.js-docs-changed == 'true'
-        working-directory: js
-        run: node --test test/package-readme.test.mjs
-
       - name: Check code duplication
         working-directory: js
         run: npm run check:duplication
@@ -166,6 +160,25 @@ jobs:
       - name: Audit dependencies
         working-directory: js
         run: npm audit --package-lock-only --audit-level=high
+
+  js-package-docs:
+    name: JS Package Documentation
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.js-docs-changed == 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.x"
+
+      - name: Validate package documentation
+        working-directory: js
+        run: node --test test/package-readme.test.mjs
 
   js-scheduled-audit:
     name: Audit JS Lockfile
@@ -189,7 +202,7 @@ jobs:
     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
     timeout-minutes: 20
     runs-on: ${{ matrix.os }}
-    needs: [detect-changes, js-changeset-check, js-lint]
+    needs: [detect-changes, js-changeset-check, js-package-docs, js-lint]
     if: |
       !cancelled() &&
       (
@@ -199,6 +212,7 @@ jobs:
         (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true')
       ) &&
       (needs.js-changeset-check.result == 'success' || needs.js-changeset-check.result == 'skipped') &&
+      (needs.js-package-docs.result == 'success' || needs.js-package-docs.result == 'skipped') &&
       needs.js-lint.result == 'success'
     strategy:
       fail-fast: false
