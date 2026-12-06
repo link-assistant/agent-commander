@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.18.0
+
+### Minor Changes
+
+- c7640da: Add per-run staged input files, built-in web tool controls, and caller-supplied Codex token pricing. Detect oversized Claude structured-output schemas before launch.
+
 ## 0.17.0
 
 ### Minor Changes
