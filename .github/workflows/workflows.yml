@@ -14,7 +14,7 @@ on:
       - 'scripts/shared/rerun-unacquired.mjs'
       - 'scripts/shared/github-api.mjs'
       - 'scripts/shared/detect-code-changes*.mjs'
-      - 'scripts/shared/check-workflow-timeouts.rb'
+      - 'scripts/shared/check-workflow-jobs.rb'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -23,7 +23,7 @@ on:
       - 'scripts/shared/rerun-unacquired.mjs'
       - 'scripts/shared/github-api.mjs'
       - 'scripts/shared/detect-code-changes*.mjs'
-      - 'scripts/shared/check-workflow-timeouts.rb'
+      - 'scripts/shared/check-workflow-jobs.rb'
   workflow_dispatch:
 
 # Least-privilege default; these jobs only need to read the checked-out tree.
@@ -57,8 +57,8 @@ jobs:
 
       - run: node --test scripts/shared/detect-code-changes.test.mjs
 
-      - name: Check workflow timeouts
-        run: ruby scripts/shared/check-workflow-timeouts.rb .github/workflows
+      - name: Check workflow job configuration
+        run: ruby scripts/shared/check-workflow-jobs.rb .github/workflows
 
   actionlint:
     name: actionlint

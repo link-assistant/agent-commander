@@ -380,6 +380,7 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
+      queue: max
     needs: [rust-lint, rust-test, rust-build, rust-release-preflight]
     if: |
       !cancelled() &&
@@ -514,6 +515,7 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
+      queue: max
     needs: [rust-lint, rust-test, rust-build, rust-release-preflight]
     if: |
       !cancelled() &&
@@ -623,6 +625,7 @@ jobs:
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
+      queue: max
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_mode == 'changelog-pr'
     runs-on: ubuntu-24.04
     permissions:

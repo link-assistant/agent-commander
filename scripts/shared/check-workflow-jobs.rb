@@ -8,7 +8,14 @@ maximum_timeout = 30
 violations = []
 
 workflows.each do |path|
-  YAML.safe_load_file(path, aliases: true).fetch('jobs').each do |job_id, job|
+  workflow = YAML.safe_load_file(path, aliases: true)
+  workflow.fetch('jobs').each do |job_id, job|
+    concurrency = job.fetch('concurrency', {})
+    if concurrency.is_a?(Hash) && concurrency.fetch('group', '').start_with?('main-writer-') &&
+       (concurrency['queue'] != 'max' || concurrency['cancel-in-progress'] != false)
+      violations << "#{path}: writer job #{job_id} must queue pending jobs and keep active jobs running"
+    end
+
     # Reusable workflows set timeouts on their own jobs.
     next if job.key?('uses')
 
@@ -20,4 +27,4 @@ workflows.each do |path|
 end
 
 abort violations.join("\n") unless violations.empty?
-puts "Checked job timeouts in #{workflows.length} workflows"
+puts "Checked job timeouts and writer queues in #{workflows.length} workflows"

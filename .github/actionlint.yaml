@@ -1,0 +1,9 @@
+# actionlint 1.7.12 predates GitHub's concurrency queue setting.
+# https://github.com/rhysd/actionlint/issues/657
+paths:
+  .github/workflows/js.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'
+  .github/workflows/rust.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'
