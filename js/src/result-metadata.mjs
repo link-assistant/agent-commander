@@ -1,4 +1,5 @@
 import { completionState, outcomeMessages } from './completion.mjs';
+import { estimateCodexCost } from './codex-pricing.mjs';
 import { assessBackgroundTasks } from './background-tasks.mjs';
 import { firstErrorText } from './error-text.mjs';
 import {
@@ -498,7 +499,10 @@ function extractSessionId({ explicitSessionId, messages }) {
   return null;
 }
 
-function publicPricingEstimate({ tool, usage }) {
+function publicPricingEstimate({ tool, usage, ...codexOptions }) {
+  if (tool === 'codex') {
+    return estimateCodexCost({ ...codexOptions, usage });
+  }
   if (!usage || typeof usage !== 'object') {
     return null;
   }
@@ -521,7 +525,7 @@ function pricingInfoFor(tool, estimate) {
     ? null
     : {
         totalCostUSD: estimate,
-        source: `${tool}-stream-usage`,
+        source: tool === 'codex' ? 'token-estimate' : `${tool}-stream-usage`,
       };
 }
 
@@ -580,6 +584,8 @@ export function buildNormalizedResultMetadata(options) {
     parsedOutput = null,
     sessionId = null,
     usage = null,
+    model,
+    pricing,
     toolConfig = null,
     terminatedAfterResult = false,
     structuredOutputRequested = false,
@@ -620,7 +626,15 @@ export function buildNormalizedResultMetadata(options) {
     'totalCostUsd',
     'anthropicTotalCostUSD',
   ]);
-  const estimate = publicPricingEstimate({ tool, usage });
+  const observed = extractObservedModels(allMessages);
+  const estimate = publicPricingEstimate({
+    tool,
+    usage,
+    pricing,
+    model,
+    observedModel: observed.observedModel,
+    messages,
+  });
 
   return {
     tool,
@@ -653,7 +667,7 @@ export function buildNormalizedResultMetadata(options) {
       requested: structuredOutputRequested,
     }),
     resultModelUsage: extractResultModelUsage(messages),
-    ...extractObservedModels(allMessages),
+    ...observed,
     streamTokenUsage: usage,
     subAgentCalls: extractSubAgentCalls(allMessages),
     errorDuringExecution: error.hasError,

@@ -217,7 +217,9 @@ pub fn build_args(options: &CodexBuildOptions) -> Vec<String> {
     if let Some(ref gateway) = launch.gateway {
         let (base_url, token_env) =
             resolve_gateway(gateway, "codex").unwrap_or_else(|error| panic!("{error}"));
-        let search = gateway.serves_standalone_web_search();
+        let search = launch
+            .web_access
+            .unwrap_or_else(|| gateway.serves_standalone_web_search());
         for value in codex_gateway_overrides(&base_url, &token_env, search) {
             args.push("-c".to_string());
             args.push(value);
@@ -247,6 +249,15 @@ pub fn build_args(options: &CodexBuildOptions) -> Vec<String> {
     }
 
     args.extend(options.extra_args.clone());
+    crate::web_access::check_args("codex", launch.web_access, &options.extra_args)
+        .unwrap_or_else(|error| panic!("{error}"));
+    if let Some(enabled) = launch.web_access {
+        let mode = if enabled { "live" } else { "disabled" };
+        args.extend(["-c".into(), format!("web_search=\"{mode}\"")]);
+        if enabled && launch.gateway.is_some() {
+            args.extend(["-c".into(), "features.standalone_web_search=true".into()]);
+        }
+    }
 
     args
 }

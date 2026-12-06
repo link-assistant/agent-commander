@@ -80,14 +80,10 @@ pub(crate) fn build_command(
     } else if options.docker_tty {
         args.push("-t".into());
     }
-    args.extend([
-        "--name".into(),
-        name,
-        "-v".into(),
-        format!("{directory}:{directory}"),
-        "-w".into(),
-        directory.clone(),
-    ]);
+    args.extend(["--name".into(), name, "-w".into(), directory.clone()]);
+    if options.launch.input_directory.is_none() || !(options.read_only || options.plan_only) {
+        args.extend(["-v".into(), format!("{directory}:{directory}")]);
+    }
     for (flag, value) in [
         ("--network", &settings.network),
         ("--memory", &settings.memory),
@@ -106,6 +102,7 @@ pub(crate) fn build_command(
         &options.launch.system_prompt_file,
         &options.launch.append_system_prompt_file,
         &options.launch.json_schema_file,
+        &options.launch.input_directory,
     ]
     .into_iter()
     .flatten()

@@ -4,8 +4,8 @@
 use super::usage::{self, count};
 use crate::streaming::parse_json_records;
 use crate::tools::launch_options::{
-    claude_gateway_settings, json_schema_arg, normalize_reasoning_effort, push_directories,
-    resolve_gateway, validate_max_output_tokens, LaunchOptions, CLAUDE_GATEWAY_UNSET_ENV,
+    claude_gateway_settings, normalize_reasoning_effort, push_directories, resolve_gateway,
+    validate_max_output_tokens, LaunchOptions, CLAUDE_GATEWAY_UNSET_ENV,
 };
 use crate::tools::shell::{build_command_head, escape_arg, file_content_arg, lookup_model_alias};
 use serde_json::Value;
@@ -245,11 +245,24 @@ pub fn build_args(options: &ClaudeBuildOptions) -> Vec<String> {
         args.push(normalize_reasoning_effort(effort));
     }
     // The answer is reported as `structured_output` on the result message.
+    crate::web_access::check_args("claude", launch.web_access, &options.extra_args)
+        .unwrap_or_else(|error| panic!("{error}"));
+    if let Some(enabled) = launch.web_access {
+        let flag = if enabled {
+            "--allowedTools"
+        } else {
+            "--disallowedTools"
+        };
+        args.extend([flag.into(), "WebSearch,WebFetch".into()]);
+    }
     if launch.json_schema_file.is_some() {
         // Appended by `build_command` as `"$(cat <file>)"`.
     } else if let Some(ref json_schema) = launch.json_schema {
         args.push("--json-schema".to_string());
-        args.push(json_schema_arg(json_schema));
+        args.push(
+            crate::claude_schema::checked_arg(json_schema)
+                .unwrap_or_else(|error| panic!("{error}")),
+        );
     }
 
     if let Some(ref model) = options.model {

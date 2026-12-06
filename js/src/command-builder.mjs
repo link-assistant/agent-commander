@@ -80,7 +80,6 @@ export function buildAgentCommand(options) {
   // A planning request implies a read-only restriction for tools that do not
   // distinguish the two modes.
   const readOnlyRequested = readOnly || planOnly;
-
   // Build base command using tool-specific builder if available
   let baseCommand;
   const toolConfig = resolveToolConfig({ toolName: tool, toolOverrides });
@@ -97,6 +96,7 @@ export function buildAgentCommand(options) {
     readOnly: readOnlyRequested,
     approveEach,
   });
+  assertStagedInputFiles(toolOptions);
 
   if (toolConfig?.buildCommand) {
     // Use tool-specific command builder
@@ -139,6 +139,8 @@ export function buildAgentCommand(options) {
       dockerKeepContainer,
       dockerTty,
       dockerCidFile,
+      readOnly: readOnlyRequested,
+      inputDirectory: toolOptions.inputDirectory,
       streamInput: toolOptions.streamInput,
       envNames: dockerEnvNames(tool, toolOptions),
       files: [
@@ -146,6 +148,7 @@ export function buildAgentCommand(options) {
         toolOptions.jsonSchemaFile,
         toolOptions.systemPromptFile,
         toolOptions.appendSystemPromptFile,
+        toolOptions.inputDirectory,
       ],
     });
   }
@@ -157,6 +160,12 @@ export function buildAgentCommand(options) {
     });
   }
   return fullCommand;
+}
+
+function assertStagedInputFiles({ inputFiles }) {
+  if (inputFiles?.length) {
+    throw new Error('Use agent().start() to stage inputFiles');
+  }
 }
 
 /**
@@ -255,7 +264,11 @@ function dockerEnvNames(tool, toolOptions) {
     tool,
     toolOptions.gateway
   );
-  for (const name of [tokenEnv, configVariable]) {
+  for (const name of [
+    tokenEnv,
+    configVariable,
+    ...(toolOptions.webEnvironmentNames ?? []),
+  ]) {
     if (name && !names.includes(name)) {
       names.push(name);
     }

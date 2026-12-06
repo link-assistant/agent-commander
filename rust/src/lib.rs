@@ -11,15 +11,22 @@
 
 pub mod api_status;
 pub mod background_tasks;
+mod claude_schema;
 pub mod claude_transcript;
 pub mod cli_parser;
+mod codex_pricing;
 pub mod codex_rollout;
+pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
 mod completion;
 pub mod context_usage;
 pub mod docker;
 mod isolation;
+mod prompt_files;
+use prompt_files::{create_prompt_temp_dir, write_prompt_file};
+mod input_files;
 mod openai_compatible_gateway;
+mod pdf_text;
 mod run_deadline;
 pub use docker::DockerOptions;
 use std::io::IsTerminal;
@@ -38,12 +45,11 @@ pub mod tools;
 pub mod tui;
 pub mod usage_limit;
 pub mod usage_windows;
+mod web_access;
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::io::AsyncWriteExt;
 
 pub use cli_parser::{
     parse_args, parse_start_agent_args, parse_stop_agent_args, show_start_agent_help,
@@ -181,6 +187,8 @@ pub struct AgentOptions {
     pub append_system_prompt: Option<String>,
     /// Model to use (tool-specific)
     pub model: Option<String>,
+    /// Codex model IDs mapped to caller-supplied USD rates per million tokens.
+    pub pricing: std::collections::HashMap<String, CodexTokenPrice>,
     /// Fallback model to use when the primary model is overloaded (tool-specific)
     pub fallback_model: Option<String>,
     /// Isolation mode: 'none', 'screen', 'docker'
@@ -299,6 +307,7 @@ pub struct Agent {
     output_stream: Option<JsonOutputStream>,
     session_id: Option<String>,
     prompt_temp_dir: Option<PathBuf>,
+    input_parent: Option<PathBuf>,
     close_timeout: Option<std::time::Duration>,
 }
 
@@ -327,53 +336,6 @@ fn build_prompt_file_content(
 }
 
 /// Names of prompt directories created by this process
-static PROMPT_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
-/// Names tried before a prompt directory is given up
-const PROMPT_DIR_ATTEMPTS: usize = 16;
-
-/// Create a new directory for a prompt file under `parent`.
-///
-/// The name holds the pid, the clock and a per-process sequence, because
-/// controllers started in parallel can read the same clock tick (macOS clocks
-/// are coarse). A name that already exists, such as a leftover from a reused
-/// pid, is skipped.
-async fn create_prompt_temp_dir(parent: &Path, nanos: u128) -> Result<PathBuf, String> {
-    for _ in 0..PROMPT_DIR_ATTEMPTS {
-        let sequence = PROMPT_DIR_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let dir = parent.join(format!(
-            "agent-commander-{}-{nanos}-{sequence}",
-            std::process::id()
-        ));
-        match tokio::fs::create_dir(&dir).await {
-            Ok(()) => return Ok(dir),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-    Err(format!(
-        "could not create a prompt directory in {}",
-        parent.display()
-    ))
-}
-
-/// Write a new, owner-only prompt file and return once all of it is on disk.
-async fn write_prompt_file(path: &Path, content: &str) -> Result<(), String> {
-    let mut open_options = tokio::fs::OpenOptions::new();
-    open_options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        open_options.mode(0o600);
-    }
-    let mut file = open_options.open(path).await.map_err(|e| e.to_string())?;
-    file.write_all(content.as_bytes())
-        .await
-        .map_err(|e| e.to_string())?;
-    // tokio writes at most 2 MiB per background operation and `write_all`
-    // returns once the last one is queued; `flush` waits for it to finish.
-    file.flush().await.map_err(|e| e.to_string())
-}
-
 fn should_create_prompt_file(options: &AgentOptions, dry_run: bool) -> bool {
     if dry_run || options.prompt_file.is_some() || !supports_prompt_file_input(&options.tool) {
         return false;
@@ -432,11 +394,15 @@ impl Agent {
             output_stream: None,
             session_id: None,
             prompt_temp_dir: None,
+            input_parent: None,
             close_timeout: None,
         })
     }
 
     async fn cleanup_prompt_temp_dir(&mut self) {
+        if let Some(dir) = self.input_parent.take() {
+            let _ = input_files::remove(&dir).await;
+        }
         if let Some(dir) = self.prompt_temp_dir.take() {
             let _ = tokio::fs::remove_dir_all(dir).await;
         }
@@ -497,8 +463,8 @@ impl Agent {
                 files.push(("append-system-prompt.txt", text));
             }
         }
-        if schema_tool {
-            if let Some(schema) = options.launch.json_schema.clone() {
+        if schema_tool && options.launch.json_schema_file.is_none() {
+            if let Some(schema) = options.launch.json_schema.take() {
                 files.push(("schema.json", json_schema_arg(&schema)));
             }
         }
@@ -521,20 +487,31 @@ impl Agent {
         Ok(())
     }
 
-    async fn prepare_prompt_file(&mut self, dry_run: bool) -> Result<Option<String>, String> {
-        if !should_create_prompt_file(&self.options, dry_run) {
+    async fn prepare_prompt_file(
+        &mut self,
+        dry_run: bool,
+        prompt: Option<&str>,
+        input_notice: &str,
+    ) -> Result<Option<String>, String> {
+        if !should_create_prompt_file(&self.options, dry_run)
+            && (dry_run || input_notice.is_empty())
+        {
             return Ok(self.options.prompt_file.clone());
         }
 
         let temp_dir = self.ensure_prompt_temp_dir().await?;
         let prompt_file = temp_dir.join("prompt.txt");
-        let content = build_prompt_file_content(
-            &self.options.tool,
-            self.options.prompt.as_deref(),
-            self.options.system_prompt.as_deref(),
-        );
-
-        write_prompt_file(&prompt_file, &content).await?;
+        if let Some(source) = &self.options.prompt_file {
+            let source = Path::new(&self.options.working_directory).join(source);
+            input_files::append_input_notice(&source, &prompt_file, input_notice).await?;
+        } else {
+            let content = build_prompt_file_content(
+                &self.options.tool,
+                prompt,
+                self.options.system_prompt.as_deref(),
+            );
+            write_prompt_file(&prompt_file, &content).await?;
+        }
 
         Ok(Some(prompt_file.to_string_lossy().into_owned()))
     }
@@ -557,6 +534,19 @@ impl Agent {
             .launch_capabilities
             .unwrap_or_else(|| launch_capabilities(&self.options.tool));
         check_launch_options_against(&self.options.tool, &self.options.launch, &capabilities)?;
+        web_access::check_args(
+            &self.options.tool,
+            self.options.launch.web_access,
+            &self.options.extra_args,
+        )?;
+        if self.options.tool == "claude" && self.options.tool_overrides.build_command.is_none() {
+            let launch = &self.options.launch;
+            if let Some(file) = &launch.json_schema_file {
+                claude_schema::check_file(&Path::new(&self.options.working_directory).join(file))?;
+            } else if let Some(schema) = &launch.json_schema {
+                claude_schema::checked_arg(schema)?;
+            }
+        }
         let live = self.options.live_input;
         if live && !supports_live_input(&self.options.tool) {
             return Err(live_input_unsupported_error(&self.options.tool));
@@ -577,6 +567,21 @@ impl Agent {
 
         // Fail on an invalid environment before any side effects (issue #60).
         let mut child_env = self.child_environment()?;
+        if let Some(enabled) = self.options.launch.web_access {
+            let overrides = web_access::overrides(
+                &self.options.tool,
+                enabled,
+                self.options.read_only || self.options.plan_only,
+                |name| {
+                    child_env
+                        .iter()
+                        .find(|(key, _)| key == name)
+                        .map_or_else(String::new, |(_, value)| value.clone())
+                },
+            )?;
+            child_env.retain(|(name, _)| !overrides.iter().any(|(key, _)| key == name));
+            child_env.extend(overrides);
+        }
         if !start_options.dry_run {
             check_gateway_token(self.options.launch.gateway.as_ref(), &child_env)?;
         }
@@ -594,35 +599,11 @@ impl Agent {
             self.output_stream = Some(create_output_stream());
         }
 
-        // Live input writes the prompt as the first stdin frame instead.
-        let prepared_prompt_file = match self
-            .prepare_prompt_file(start_options.dry_run || live)
-            .await
-        {
-            Ok(prompt_file) => prompt_file,
-            Err(error) => {
-                self.cleanup_prompt_temp_dir().await;
-                return Err(error);
-            }
-        };
-        let prompt_handled_by_temp_file =
-            prepared_prompt_file.is_some() && self.options.prompt_file.is_none();
-
         // Build the command
-        let command_options = AgentCommandOptions {
+        let mut command_options = AgentCommandOptions {
             tool: self.options.tool.clone(),
             working_directory: self.options.working_directory.clone(),
-            prompt: if prompt_handled_by_temp_file || live {
-                None
-            } else {
-                self.options.prompt.clone()
-            },
-            prompt_file: prepared_prompt_file,
-            system_prompt: if prompt_handled_by_temp_file && self.options.tool != "claude" {
-                None
-            } else {
-                self.options.system_prompt.clone()
-            },
+            system_prompt: self.options.system_prompt.clone(),
             append_system_prompt: self.options.append_system_prompt.clone(),
             model,
             fallback_model: self.options.fallback_model.clone(),
@@ -662,9 +643,38 @@ impl Agent {
                 .collect(),
             launch: self.options.launch.clone(),
             overrides: self.options.tool_overrides.clone(),
+            ..Default::default()
         };
+        command_options.launch.web_environment_prepared =
+            self.options.launch.web_access.is_some() && !start_options.dry_run;
 
-        let mut command_options = command_options;
+        let preparation = async {
+            let notice = self
+                .stage_input_files(&mut command_options, start_options.dry_run)
+                .await?;
+            let prompt = input_files::prompt_with_inputs(self.options.prompt.as_deref(), &notice);
+            if !live {
+                command_options.prompt_file = self
+                    .prepare_prompt_file(start_options.dry_run, prompt.as_deref(), &notice)
+                    .await?;
+                let private_prompt = command_options.prompt_file != self.options.prompt_file;
+                if private_prompt && self.options.tool != "claude" {
+                    command_options.system_prompt = None;
+                }
+                if !private_prompt {
+                    command_options.prompt.clone_from(&prompt);
+                }
+            }
+            Ok::<_, String>(prompt)
+        }
+        .await;
+        let prompt = match preparation {
+            Ok(prompt) => prompt,
+            Err(error) => {
+                self.cleanup_prompt_temp_dir().await;
+                return Err(error);
+            }
+        };
         if !start_options.dry_run && self.options.tool_overrides.build_command.is_none() {
             if let Err(error) = self.move_inline_values_to_files(&mut command_options).await {
                 self.cleanup_prompt_temp_dir().await;
@@ -701,7 +711,7 @@ impl Agent {
             }
             self.process_handle = Some(handle);
             if live {
-                self.write_initial_input_frame().await?;
+                self.write_initial_input_frame(prompt).await?;
             }
         }
 
@@ -834,6 +844,14 @@ impl Agent {
                 structured_output_requested: self.options.launch.json_schema.is_some(),
                 auth_refusal: outcome.auth_refusal,
             });
+            if self.options.tool == "codex" && !self.options.pricing.is_empty() {
+                codex_pricing::apply_estimate(
+                    &mut metadata,
+                    &self.options.pricing,
+                    self.options.model.as_deref(),
+                    stdout,
+                );
+            }
             // Codex and Claude can leave a usage limit only in their session
             // files (hive-mind#3570)
             let rollout_options =
@@ -941,51 +959,3 @@ pub fn agent(options: AgentOptions) -> Result<Agent, String> {
 }
 
 // Tests are in rust/tests/lib_tests.rs
-
-#[cfg(test)]
-mod prompt_dir_tests {
-    use super::{create_prompt_temp_dir, write_prompt_file, PROMPT_DIR_SEQUENCE};
-    use std::sync::atomic::Ordering;
-
-    #[tokio::test]
-    async fn prompt_dirs_are_unique_within_one_clock_tick() {
-        let parent = tempfile::tempdir().expect("parent directory");
-        let first = create_prompt_temp_dir(parent.path(), 7).await.unwrap();
-        let second = create_prompt_temp_dir(parent.path(), 7).await.unwrap();
-        assert_ne!(first, second);
-        assert!(first.is_dir() && second.is_dir());
-    }
-
-    #[tokio::test]
-    async fn existing_prompt_dir_names_are_skipped() {
-        let parent = tempfile::tempdir().expect("parent directory");
-        let next = PROMPT_DIR_SEQUENCE.load(Ordering::Relaxed);
-        for sequence in next..next + 3 {
-            std::fs::create_dir(parent.path().join(format!(
-                "agent-commander-{}-9-{sequence}",
-                std::process::id()
-            )))
-            .unwrap();
-        }
-        let dir = create_prompt_temp_dir(parent.path(), 9).await.unwrap();
-        assert!(dir.is_dir());
-        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 4);
-    }
-
-    /// A tokio `File` writes at most 2 MiB per background operation, so a
-    /// larger prompt must be complete before the agent is spawned to read it.
-    #[tokio::test]
-    async fn large_prompt_files_are_complete_when_written() {
-        let parent = tempfile::tempdir().expect("parent directory");
-        let content = "x".repeat(3 * 1024 * 1024 + 37);
-        for attempt in 0..20 {
-            let path = parent.path().join(format!("prompt-{attempt}.txt"));
-            write_prompt_file(&path, &content).await.unwrap();
-            assert_eq!(
-                std::fs::metadata(&path).unwrap().len(),
-                content.len() as u64,
-                "attempt {attempt}"
-            );
-        }
-    }
-}

@@ -290,6 +290,7 @@ export const qwenTool = {
   supportsMcpConfig: true, // --mcp-config <path|json>
   supportsStrictMcpConfig: false, // No flag that drops settings.json servers
   supportsAdditionalDirectories: true, // --include-directories <dir>
+  supportsInputFiles: true,
   supportsAttachments: false, // Images go through liveInput content blocks
   supportsJsonSchema: true, // --json-schema <json>; result.structured_result
   supportsGateway: false, // No per-run base URL with an env-name token

@@ -1,3 +1,4 @@
+import { validateWebAccess } from '../web-access.mjs';
 /**
  * Shared launch options and their native tool capabilities.
  */
@@ -441,6 +442,8 @@ export function getLaunchCapabilities(toolConfig) {
     strictMcpConfig: Boolean(toolConfig?.supportsStrictMcpConfig),
     additionalDirectories: Boolean(toolConfig?.supportsAdditionalDirectories),
     attachments: Boolean(toolConfig?.supportsAttachments),
+    inputFiles: Boolean(toolConfig?.supportsInputFiles),
+    webAccess: Boolean(toolConfig?.supportsWebAccess),
     jsonSchema: Boolean(toolConfig?.supportsJsonSchema),
     gateway: Boolean(toolConfig?.supportsGateway),
     timeoutMs: true,
@@ -526,6 +529,12 @@ export function assertLaunchOptionsSupported({
 }) {
   validateMaxOutputTokens(requested.maxOutputTokens);
   validateTemperature(requested.temperature);
+  validateWebAccess(tool, requested.webAccess, requested.extraArgs);
+  if (requested.webAccess !== undefined && !toolConfig?.supportsWebAccess) {
+    throw new Error(
+      `Tool "${tool}" does not support webAccess (--[no-]web-access).`
+    );
+  }
   if (
     requested.gateway !== undefined &&
     requested.gateway !== null &&

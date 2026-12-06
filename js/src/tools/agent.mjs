@@ -1,3 +1,4 @@
+import { agentWebArgs, validateWebAccess } from '../web-access.mjs';
 /**
  * Agent CLI tool configuration (@link-assistant/agent)
  * Based on hive-mind's agent.lib.mjs implementation
@@ -74,7 +75,10 @@ export function buildArgs(options) {
     args.push('--input-format', 'stream-json');
   }
 
-  if (permission) {
+  validateWebAccess('agent', options.webAccess, options.extraArgs);
+  if (options.webAccess !== undefined && !options.webEnvironmentNames?.length) {
+    args.push(...agentWebArgs(options));
+  } else if (permission && options.webAccess === undefined) {
     args.push('--permission', permission);
   }
 
@@ -156,7 +160,7 @@ export function buildCommand(options) {
     streamInput = false,
     ...argOptions
   } = options;
-  const args = buildArgs(argOptions);
+  const args = buildArgs({ ...argOptions, extraEnv });
 
   const commandHead = `${buildCommandHead({
     executable,
@@ -376,6 +380,8 @@ export const agentTool = {
   supportsMcpConfig: false, // No MCP config flag
   supportsStrictMcpConfig: false,
   supportsAdditionalDirectories: false, // No extra workspace directory flag
+  supportsInputFiles: true,
+  supportsWebAccess: true,
   supportsAttachments: false, // No attachment flag
   supportsJsonSchema: false, // No structured-output flag (agent 0.26)
   supportsGateway: true, // LINK_ASSISTANT_AGENT_CONFIG_CONTENT

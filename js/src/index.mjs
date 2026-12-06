@@ -36,6 +36,7 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @param {boolean} [options.json=false] - Enable JSON output mode
  * @param {string} [options.resume] - Resume a previous session (tool-specific)
  * @param {boolean} [options.readOnly=false] - Enforce native read-only/planning mode
+ * @param {Object<string, {input: number, cachedInput: number, output: number}>} [options.pricing] - Codex model rates in USD per million tokens
  * @param {boolean} [options.planOnly=false] - Enforce native planning mode (where the tool distinguishes it)
  * @param {boolean} [options.approveEach=false] - Enforce per-command approval (ask mode)
  * @param {Function} [options.onPermissionRequest] - async (normalizedRequest) => 'once'|'always'|'reject';
@@ -48,6 +49,8 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @param {boolean} [options.strictMcpConfig=false] - Use only the servers from `mcpConfig`
  * @param {string|string[]} [options.additionalDirectories] - Extra directories the agent may access
  * @param {string|string[]} [options.attachments] - Files attached to the prompt (codex images, opencode files)
+ * @param {string[]} [options.inputFiles] - Files copied to a private per-run read-only input directory
+ * @param {boolean} [options.webAccess] - Enable or disable native web search and fetch tools
  * @param {string|Object} [options.jsonSchema] - JSON Schema the final answer must match (claude, qwen `--json-schema`; codex `--output-schema`); read it from `metadata.structuredOutput`
  * @param {{baseUrl?: string, router?: string, tokenEnv: string, standaloneWebSearch?: boolean}} [options.gateway] - Route the tool
  *   through an API gateway (claude, codex, agent, opencode): `baseUrl` as is, or the link-assistant/router

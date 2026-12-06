@@ -119,6 +119,8 @@ async function main() {
       strictMcpConfig: options.strictMcpConfig,
       additionalDirectories: options.additionalDirectories,
       attachments: options.attachments,
+      inputFiles: options.inputFiles,
+      webAccess: options.webAccess,
       jsonSchema: options.jsonSchema,
       gateway: options.gateway,
       toolOptions: {

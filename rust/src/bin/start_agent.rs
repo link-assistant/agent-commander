@@ -82,6 +82,8 @@ async fn main() {
             strict_mcp_config: options.strict_mcp_config,
             additional_directories: options.additional_directories,
             attachments: options.attachments,
+            input_files: options.input_files,
+            web_access: options.web_access,
             json_schema: options.json_schema,
             gateway: options.gateway,
             ..Default::default()

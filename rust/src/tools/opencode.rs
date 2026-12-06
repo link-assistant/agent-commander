@@ -141,7 +141,18 @@ pub fn build_command(options: &OpencodeBuildOptions) -> String {
     );
     let executable = options.executable.as_deref().unwrap_or("opencode");
     let mut extra_env = Vec::new();
-    if options.read_only {
+    crate::web_access::check_args("opencode", options.launch.web_access, &options.extra_args)
+        .unwrap_or_else(|error| panic!("{error}"));
+    if let Some(enabled) = options.launch.web_access {
+        if !options.launch.web_environment_prepared {
+            extra_env.extend(
+                crate::web_access::overrides("opencode", enabled, options.read_only, |name| {
+                    crate::web_access::native_env(name, &options.extra_env, &options.unset_env)
+                })
+                .unwrap_or_else(|error| panic!("{error}")),
+            );
+        }
+    } else if options.read_only {
         extra_env.push((
             "OPENCODE_PERMISSION".to_string(),
             READ_ONLY_PERMISSION.to_string(),

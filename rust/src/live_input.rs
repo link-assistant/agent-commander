@@ -88,8 +88,11 @@ pub fn build_interrupt_frame(tool: &str, request_id: Option<&str>) -> Result<Val
 }
 
 impl Agent {
-    pub(crate) async fn write_initial_input_frame(&mut self) -> Result<(), String> {
-        let prompt = self.options.prompt.clone().map_or(Value::Null, Value::from);
+    pub(crate) async fn write_initial_input_frame(
+        &mut self,
+        prompt: Option<String>,
+    ) -> Result<(), String> {
+        let prompt = prompt.map_or(Value::Null, Value::from);
         let frame = build_user_input_frame(
             &self.options.tool,
             &prompt,

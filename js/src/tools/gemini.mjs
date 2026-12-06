@@ -245,6 +245,7 @@ export const geminiTool = {
   supportsMcpConfig: false, // MCP servers come from settings.json only
   supportsStrictMcpConfig: false,
   supportsAdditionalDirectories: true, // --include-directories <dir>
+  supportsInputFiles: true,
   supportsAttachments: false, // No attachment flag (@path in the prompt)
   supportsJsonSchema: false, // No structured-output flag (gemini 0.64)
   supportsGateway: false, // No per-run base URL with an env-name token

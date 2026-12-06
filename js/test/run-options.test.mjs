@@ -1,0 +1,381 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { URL } from 'node:url';
+import {
+  agent,
+  buildAgentCommand,
+  getLaunchCapabilities,
+  getTool,
+} from '../src/index.mjs';
+import { parseStartAgentArgs } from '../src/cli-parser.mjs';
+
+const tools = ['agent', 'claude', 'codex', 'gemini', 'opencode', 'qwen'];
+const supportsWeb = ['agent', 'claude', 'codex', 'opencode'];
+const processTest = {
+  skip: process.platform === 'win32' || typeof globalThis.Deno !== 'undefined',
+};
+
+async function workspace(t) {
+  const path = await mkdtemp(join(tmpdir(), 'commander-run-options-'));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  return path;
+}
+
+async function fakeTool(dir, name, script) {
+  const file = join(dir, name);
+  await writeFile(file, `#!/bin/bash\nset -eu\n${script}`);
+  await chmod(file, 0o700);
+  return { extraEnv: { PATH: `${dir}:${process.env.PATH}`, RECORD_DIR: dir } };
+}
+
+test(
+  'Codex estimates exact-model costs from a real result stream',
+  processTest,
+  async (t) => {
+    const dir = await workspace(t);
+    const toolOptions = await fakeTool(
+      dir,
+      'codex',
+      `
+printf '%s\n' '{"type":"thread.started","thread_id":"thread-options"}'
+if [[ -n "${'$'}{MOCK_USAGE:-}" ]]; then
+  printf '%s\n' "$MOCK_USAGE"
+fi
+`
+    );
+    const model = 'gateway/example';
+    const pricing = { [model]: { input: 4, cachedInput: 1, output: 12 } };
+    const run = async (configured, priceTable, usage) => {
+      const controller = agent({
+        tool: 'codex',
+        workingDirectory: dir,
+        model: configured,
+        prompt: 'go',
+        pricing: priceTable,
+        json: true,
+        toolOptions: {
+          extraEnv: {
+            ...toolOptions.extraEnv,
+            MOCK_USAGE:
+              usage && JSON.stringify({ type: 'turn.completed', usage }),
+          },
+        },
+      });
+      await controller.start({ attached: false });
+      return (await controller.stop()).metadata;
+    };
+    const usage = {
+      input_tokens: 1_000_000,
+      cached_input_tokens: 250_000,
+      output_tokens: 100_000,
+      reasoning_output_tokens: 20_000,
+    };
+    const metadata = await run(model, pricing, usage);
+    assert.equal(metadata.streamTokenUsage.inputTokens, 750_000);
+    assert.equal(metadata.streamTokenUsage.cacheReadTokens, 250_000);
+    assert.deepEqual(metadata.pricingInfo, {
+      totalCostUSD: 4.45,
+      source: 'token-estimate',
+    });
+    assert.equal(metadata.publicPricingEstimate, 4.45);
+    assert.equal((await run('other', pricing, usage)).pricingInfo, null);
+    assert.equal((await run(model, undefined, usage)).pricingInfo, null);
+    assert.equal((await run(model, pricing, null)).pricingInfo, null);
+    assert.equal(
+      (await run(model, pricing, { input_tokens: 0, output_tokens: 0 }))
+        .pricingInfo.totalCostUSD,
+      0
+    );
+  }
+);
+
+test(
+  'each built-in launches with private copies and a manifest',
+  processTest,
+  async (t) => {
+    const dir = await workspace(t);
+    await mkdir(join(dir, 'other'));
+    const pdf = await readFile(
+      new URL('../../rust/tests/fixtures/input-document.pdf', import.meta.url)
+    );
+    const files = [
+      'sample résumé.json',
+      'other/sample résumé.json',
+      'scan.png',
+      'notes.txt',
+      'document.pdf',
+    ];
+    const contents = [
+      '{"candidate":1}',
+      '{"candidate":2}',
+      'image data',
+      'some text\n',
+      pdf,
+    ];
+    await Promise.all(
+      files.map((file, i) => writeFile(join(dir, file), contents[i]))
+    );
+    await writeFile(join(dir, 'caller-prompt'), 'Review the inputs');
+    for (const tool of tools) {
+      const toolOptions = await fakeTool(
+        dir,
+        tool,
+        `
+printf '%s\\0' "$@" > "$RECORD_DIR/argv"
+cat > "$RECORD_DIR/prompt"
+printf '%s\\n' '{"type":"result","subtype":"success","result":"ok"}'
+`
+      );
+      const controller = agent({
+        tool,
+        workingDirectory: dir,
+        promptFile: 'caller-prompt',
+        inputFiles: files,
+        json: true,
+        toolOptions,
+      });
+      await controller.start({ attached: false });
+      const staging = (await readdir(dir)).find((name) =>
+        name.startsWith('.agent-commander-')
+      );
+      assert.ok(staging, tool);
+      const inputDirectory = join(dir, staging, 'inputs');
+      const originals = [
+        'sample résumé.json',
+        '2-sample résumé.json',
+        'scan.png',
+        'notes.txt',
+        'document.pdf',
+      ];
+      assert.equal((await stat(inputDirectory)).mode & 0o777, 0o500);
+      for (const [i, file] of originals.entries()) {
+        const copy = join(inputDirectory, file);
+        assert.equal((await stat(copy)).mode & 0o777, 0o400, tool);
+        assert.deepEqual(await readFile(copy), Buffer.from(contents[i]), tool);
+      }
+      const pdfText = join(inputDirectory, 'document.pdf.txt');
+      assert.match(await readFile(pdfText, 'utf8'), /Portable PDF text/);
+      assert.equal((await stat(pdfText)).mode & 0o777, 0o400);
+      await controller.stop();
+      const argv = (await readFile(join(dir, 'argv'), 'utf8')).split('\0');
+      const prompt = await readFile(join(dir, 'prompt'), 'utf8');
+      assert.match(prompt, /Review the inputs[\s\S]*Read-only input files/);
+      assert.ok(prompt.includes(`PDF text: ${JSON.stringify(pdfText)}`), tool);
+      for (const name of originals) {
+        assert.ok(
+          prompt.includes(JSON.stringify(join(inputDirectory, name))),
+          tool
+        );
+      }
+      if (tool === 'opencode') {
+        assert.equal(
+          argv.filter((arg) => arg === '--file').length,
+          files.length
+        );
+      } else if (tool === 'codex') {
+        assert.equal(argv.filter((arg) => arg === '--image').length, 1);
+        assert.equal(
+          argv[argv.indexOf('--image') + 1],
+          join(inputDirectory, 'scan.png')
+        );
+      } else if (tool === 'claude') {
+        assert.equal(argv[argv.indexOf('--add-dir') + 1], inputDirectory);
+      }
+      await assert.rejects(stat(inputDirectory), { code: 'ENOENT' });
+    }
+    assert.equal(
+      await readFile(join(dir, 'caller-prompt'), 'utf8'),
+      'Review the inputs'
+    );
+    assert.equal(await readFile(join(dir, files[0]), 'utf8'), contents[0]);
+  }
+);
+
+test('input and web options are typed and unsupported values fail before launch', async () => {
+  const parsed = parseStartAgentArgs([
+    '--input-file',
+    'a',
+    '--input-file=b',
+    '--no-web-access',
+  ]);
+  assert.deepEqual(parsed.inputFiles, ['a', 'b']);
+  assert.equal(parsed.webAccess, false);
+  assert.equal(parseStartAgentArgs(['--web-access']).webAccess, true);
+  assert.equal(parseStartAgentArgs([]).webAccess, undefined);
+  for (const toolName of tools) {
+    const capabilities = getLaunchCapabilities(getTool({ toolName }));
+    assert.equal(capabilities.inputFiles, true, toolName);
+    assert.equal(
+      capabilities.webAccess,
+      supportsWeb.includes(toolName),
+      toolName
+    );
+  }
+  const opts = { workingDirectory: process.cwd(), prompt: 'go' };
+  await assert.rejects(
+    agent({ ...opts, tool: 'custom-tool', inputFiles: ['a'] }).start(),
+    /does not support inputFiles/
+  );
+  await assert.rejects(
+    agent({ ...opts, tool: 'claude', inputFiles: ['.'] }).start(),
+    /regular files/
+  );
+  await assert.rejects(
+    agent({ ...opts, tool: 'claude', inputFiles: 'a' }).start(),
+    /array/
+  );
+  for (const tool of ['qwen', 'gemini', 'custom-tool']) {
+    for (const webAccess of [false, true]) {
+      await assert.rejects(
+        agent({ ...opts, tool, webAccess }).start(),
+        /does not support.*webAccess/i
+      );
+    }
+  }
+});
+
+test('typed web switch uses each native control without changing the omitted command', () => {
+  const command = (tool, options) =>
+    buildAgentCommand({
+      tool,
+      workingDirectory: process.cwd(),
+      prompt: 'go',
+      ...options,
+    });
+  assert.doesNotMatch(command('codex'), /web_search/);
+  assert.doesNotMatch(command('claude'), /WebSearch/);
+  const gateway = {
+    baseUrl: 'http://127.0.0.1:8080/v1',
+    tokenEnv: 'TEST_GATEWAY',
+  };
+  assert.match(
+    command('codex', { webAccess: true, gateway }),
+    /supports_standalone_web_search=true[\s\S]*web_search=.{1,5}live/
+  );
+  assert.match(
+    command('codex', { webAccess: false, gateway }),
+    /web_search=.{1,5}disabled/
+  );
+  assert.match(
+    command('claude', { webAccess: false }),
+    /--disallowedTools WebSearch,WebFetch/
+  );
+  assert.match(
+    command('claude', { webAccess: true }),
+    /--allowedTools WebSearch,WebFetch/
+  );
+  assert.match(
+    command('agent', { webAccess: false }),
+    /--disable-tools webfetch,websearch/
+  );
+  assert.match(
+    command('opencode', { webAccess: true, readOnly: true }),
+    /OPENCODE_ENABLE_EXA=true/
+  );
+  const readonly = command('opencode', { webAccess: false, readOnly: true });
+  assert.ok(
+    readonly.includes('webfetch') &&
+      readonly.includes('websearch') &&
+      readonly.includes('edit')
+  );
+});
+
+test('Docker read-only input runs mount only the inputs, with a read-only bind', async (t) => {
+  const dir = await workspace(t);
+  const inputDirectory = join(dir, '.private', 'inputs');
+  const command = buildAgentCommand({
+    tool: 'claude',
+    workingDirectory: dir,
+    prompt: 'go',
+    isolation: 'docker',
+    dockerImage: 'example/tool:1',
+    readOnly: true,
+    inputDirectory,
+  });
+  assert.ok(
+    command.includes(`${inputDirectory}:${inputDirectory}:ro`),
+    command
+  );
+  assert.ok(!command.includes(` ${dir}:${dir} `), command);
+});
+
+test(
+  'Claude rejects oversized UTF-8 schemas before exec and accepts the argv limit',
+  processTest,
+  async (t) => {
+    const dir = await workspace(t);
+    const schemaForBytes = (size) => {
+      const prefix = '{"type":"object","description":"';
+      const suffix = '"}';
+      const padding = size - prefix.length - suffix.length;
+      return (
+        prefix +
+        'é'.repeat(Math.floor(padding / 2)) +
+        'x'.repeat(padding % 2) +
+        suffix
+      );
+    };
+    const limit = 131_071;
+    const toolOptions = await fakeTool(
+      dir,
+      'claude',
+      `
+while [ $# -gt 0 ]; do
+  if [[ "$1" == "--json-schema" ]]; then
+    printf '%s' "$2" | wc -c > "$RECORD_DIR/schema-bytes"
+    shift
+  fi
+  shift
+done
+`
+    );
+    const options = {
+      tool: 'claude',
+      prompt: 'go',
+      workingDirectory: dir,
+      toolOptions,
+      json: true,
+    };
+    const oversized = schemaForBytes(limit + 1);
+    assert.equal(Buffer.byteLength(oversized), limit + 1);
+    await assert.rejects(agent({ ...options, jsonSchema: oversized }).start(), {
+      code: 'json_schema_too_large',
+      message: /131072 bytes.*\$defs\/\$ref/,
+    });
+    await assert.rejects(stat(join(dir, 'schema-bytes')), { code: 'ENOENT' });
+    const below = schemaForBytes(limit);
+    const schemaPath = join(dir, 'schema.json');
+    await writeFile(schemaPath, `${below}\n\n`);
+    const accepted = agent({
+      ...options,
+      toolOptions: { ...toolOptions, jsonSchemaFile: schemaPath },
+    });
+    await accepted.start({ attached: false });
+    assert.equal((await accepted.stop()).exitCode, 0);
+    assert.equal(
+      Number(await readFile(join(dir, 'schema-bytes'), 'utf8')),
+      limit
+    );
+    assert.match(
+      buildAgentCommand({
+        ...options,
+        tool: 'codex',
+        jsonSchemaFile: schemaPath,
+      }),
+      /--output-schema/
+    );
+  }
+);
