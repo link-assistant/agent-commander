@@ -2,7 +2,14 @@
  * The run state and operations behind the controller returned by `agent()`.
  */
 
-import { appendFile, copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  chmod,
+  copyFile,
+  mkdtemp,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { validateDockerOptions } from './docker.mjs';
@@ -437,6 +444,7 @@ export class AgentController {
     if (!dryRun && promptFile && this.inputFileNotice) {
       const file = await this.writePrivateFile('prompt.txt', '');
       await copyFile(resolve(workingDirectory, promptFile), file);
+      await chmod(file, 0o600);
       await appendFile(file, `\n\n${this.inputFileNotice}\n`);
       return file;
     }

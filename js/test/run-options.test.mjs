@@ -130,7 +130,8 @@ test(
     await Promise.all(
       files.map((file, i) => writeFile(join(dir, file), contents[i]))
     );
-    await writeFile(join(dir, 'caller-prompt'), 'Review the inputs');
+    const callerPrompt = join(dir, 'caller-prompt');
+    await writeFile(callerPrompt, 'Review the inputs', { mode: 0o400 });
     for (const tool of tools) {
       const toolOptions = await fakeTool(
         dir,
@@ -174,6 +175,7 @@ printf '%s\\n' '{"type":"result","subtype":"success","result":"ok"}'
       await controller.stop();
       const argv = (await readFile(join(dir, 'argv'), 'utf8')).split('\0');
       const prompt = await readFile(join(dir, 'prompt'), 'utf8');
+      assert.equal((await stat(callerPrompt)).mode & 0o777, 0o400);
       assert.match(prompt, /Review the inputs[\s\S]*Read-only input files/);
       assert.ok(prompt.includes(`PDF text: ${JSON.stringify(pdfText)}`), tool);
       for (const name of originals) {
