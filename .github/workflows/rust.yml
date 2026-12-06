@@ -185,6 +185,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check file size limit
+        working-directory: rust
+        run: node ../scripts/rust/check-file-size.mjs
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # safely handle action inputs (#187)
         with:
@@ -209,10 +213,6 @@ jobs:
       - name: Run Clippy
         working-directory: rust
         run: cargo clippy --all-targets --all-features
-
-      - name: Check file size limit
-        working-directory: rust
-        run: node ../scripts/rust/check-file-size.mjs
 
   rust-test:
     name: Rust Test (${{ matrix.os }})
