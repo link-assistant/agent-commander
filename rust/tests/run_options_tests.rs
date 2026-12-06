@@ -1,6 +1,6 @@
 use agent_commander::{
-    agent, build_agent_command, launch_capabilities, parse_start_agent_args, AgentCommandOptions,
-    AgentOptions, AgentStartOptions, GatewayOptions, LaunchOptions,
+    agent, build_agent_command, escape_arg, launch_capabilities, parse_start_agent_args,
+    AgentCommandOptions, AgentOptions, AgentStartOptions, GatewayOptions, LaunchOptions,
 };
 
 const TOOLS: [&str; 6] = ["claude", "codex", "opencode", "agent", "gemini", "qwen"];
@@ -122,9 +122,14 @@ async fn unsupported_and_invalid_inputs_fail_before_launch() {
 
 #[test]
 fn docker_read_only_input_mount_excludes_the_original_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = std::path::absolute(temp.path()).unwrap().join("host work");
+    let inputs = workspace.join("private").join("inputs");
+    let workspace = workspace.to_str().unwrap();
+    let inputs = inputs.to_str().unwrap();
     let command = build_agent_command(&AgentCommandOptions {
         tool: "claude".into(),
-        working_directory: "/host/work".into(),
+        working_directory: workspace.into(),
         read_only: true,
         isolation: "docker".into(),
         docker: agent_commander::DockerOptions {
@@ -132,13 +137,21 @@ fn docker_read_only_input_mount_excludes_the_original_workspace() {
             ..Default::default()
         },
         launch: LaunchOptions {
-            input_directory: Some("/host/work/private/inputs".into()),
+            input_directory: Some(inputs.into()),
             ..Default::default()
         },
         ..Default::default()
     });
-    assert!(command.contains("/host/work/private/inputs:/host/work/private/inputs:ro"));
-    assert!(!command.contains("/host/work:/host/work "));
+    let input_mount = escape_arg(&format!("{inputs}:{inputs}:ro"));
+    let workspace_mount = escape_arg(&format!("{workspace}:{workspace}"));
+    assert!(
+        command.contains(&format!(" -v {input_mount} ")),
+        "{command}"
+    );
+    assert!(
+        !command.contains(&format!(" -v {workspace_mount} ")),
+        "{command}"
+    );
 }
 
 #[cfg(unix)]
