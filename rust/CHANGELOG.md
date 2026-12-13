@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.8.1] - 2026-12-13
+
+### Fixed
+- Automatically compact oversized Claude JSON Schemas by sharing repeated subschemas with `$defs` and `$ref`.
+- Allow `web_access` to compose with Claude's native tool lists and deny rules, including tool-less runs with `--tools ""`.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added
