@@ -173,11 +173,13 @@ Use `inputFiles: ['resume.pdf', 'criteria.json']` with any built-in tool to stag
 
 Set `webAccess: false` to disable the built-in web tools or `webAccess: true` to enable them. Codex uses standalone search with a gateway. Leaving the option unset preserves the tool's existing configuration. The switch controls built-in web tools. Network isolation uses Docker's network settings.
 
+For Claude, set `toolOptions.extraArgs: ['--tools', '']` with `webAccess: false` to run with no built-in tools. With a nonempty tool list or the default tool set, the switch adds `WebSearch` and `WebFetch` to any existing `--disallowedTools` or `--disallowed-tools` rules. With `webAccess: true`, an explicit `--tools` list must contain both web tools or be `default`, and native deny rules must permit both tools.
+
 OpenCode applies the switch as a global permission. Before sending the prompt, the controller checks the resolved OpenCode permissions and rejects conflicting agent policies, session resumption and remote attachment. Use `workingDirectory` to select the workspace for a run with the switch.
 
 For Codex, pass `pricing: { 'gateway-model': { input: 4, cachedInput: 1, output: 12 } }` with your own USD rates per million tokens. A priced run puts the estimate in `metadata.pricingInfo` with `source: 'token-estimate'`. An unpriced model returns `null`.
 
-Claude's `jsonSchema` limit is 131,071 UTF-8 bytes after compact serialization. An oversized schema fails before launch with `error.code === 'json_schema_too_large'`. Reuse repeated definitions with `$defs` and `$ref` to fit the limit.
+Claude's `jsonSchema` limit is 131,071 UTF-8 bytes after compact serialization. Above the limit, agent-commander uses root `$defs` and `$ref` to share repeated subschemas where references can be preserved and sharing saves bytes. Real launches also compact oversized schemas supplied through `toolOptions.jsonSchemaFile` into a private copy. If the result still exceeds the limit, launch fails with `error.code === 'json_schema_too_large'` and reports the sizes before and after compaction.
 
 ### Tool overrides
 

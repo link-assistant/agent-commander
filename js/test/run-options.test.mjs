@@ -450,8 +450,31 @@ done
     assert.equal(Buffer.byteLength(oversized), limit + 1);
     await assert.rejects(agent({ ...options, jsonSchema: oversized }).start(), {
       code: 'json_schema_too_large',
-      message: /131072 bytes.*\$defs\/\$ref/,
+      message:
+        /131072 bytes before compaction.*131072 bytes after compaction.*\$defs\/\$ref/,
     });
+    const repeated = { type: 'string', description: 'repeat'.repeat(1_000) };
+    const reducible = {
+      ...JSON.parse(oversized),
+      properties: { first: repeated, second: repeated },
+    };
+    await assert.rejects(
+      agent({ ...options, jsonSchema: reducible }).start(),
+      (error) => {
+        const sizes = error.message.match(
+          /(\d+) bytes before compaction and (\d+) bytes after compaction/
+        );
+        assert.equal(error.code, 'json_schema_too_large');
+        assert.equal(
+          Number(sizes?.[1]),
+          Buffer.byteLength(JSON.stringify(reducible))
+        );
+        assert.ok(
+          Number(sizes?.[2]) > limit && Number(sizes?.[2]) < Number(sizes?.[1])
+        );
+        return true;
+      }
+    );
     await assert.rejects(stat(join(dir, 'schema-bytes')), { code: 'ENOENT' });
     const below = schemaForBytes(limit);
     const schemaPath = join(dir, 'schema.json');
@@ -474,5 +497,190 @@ done
       }),
       /--output-schema/
     );
+  }
+);
+
+test('Claude composes its web switch with native tool lists and permission flags', () => {
+  const args = (webAccess, extraArgs) =>
+    getTool({ toolName: 'claude' }).buildArgs({ webAccess, extraArgs });
+  for (const emptyList of [['--tools', ''], ['--tools=']]) {
+    assert.deepEqual(args(false, emptyList).slice(1), emptyList);
+    assert.throws(() => args(true, emptyList), /webAccess conflicts.*--tools/);
+  }
+  assert.deepEqual(
+    args(false, [
+      '--disallowed-tools=Bash(git log *)',
+      'Edit',
+      '--verbose',
+      '--disallowedTools',
+      'Read',
+      '--tools',
+      'WebFetch,Bash',
+    ]).slice(1),
+    [
+      '--verbose',
+      '--tools',
+      'WebFetch,Bash',
+      '--disallowedTools',
+      'Bash(git log *)',
+      'Edit',
+      'Read',
+      'WebSearch,WebFetch',
+    ]
+  );
+  assert.deepEqual(
+    args(true, [
+      '--tools=Read,WebFetch',
+      'WebSearch',
+      '--disallowed-tools',
+      'Bash(git *)',
+      '--allowed-tools=Read',
+    ]).slice(1),
+    [
+      '--tools=Read,WebFetch',
+      'WebSearch',
+      '--allowedTools',
+      'Read',
+      'WebSearch,WebFetch',
+      '--disallowedTools',
+      'Bash(git *)',
+    ]
+  );
+  assert.doesNotThrow(() => args(true, ['--tools', 'default']));
+  assert.deepEqual(
+    args(false, ['--disallowedTools', 'Bash', '--', '--tools']).slice(1),
+    ['--disallowedTools', 'Bash', 'WebSearch,WebFetch', '--', '--tools']
+  );
+  for (const extra of [
+    ['--tools', 'Read,WebSearch'],
+    ['--tools', ''],
+    ['--disallowedTools', 'Bash,WebFetch(domain:example.com)'],
+    ['--disallowed-tools=Web*'],
+  ]) {
+    assert.throws(() => args(true, extra), /webAccess conflicts/);
+  }
+  assert.deepEqual(args(undefined, ['--tools', '']).slice(1), ['--tools', '']);
+});
+
+test(
+  'Claude starts a tool-less offline run with the empty tool argument',
+  processTest,
+  async (t) => {
+    const dir = await workspace(t);
+    const toolOptions = await fakeTool(
+      dir,
+      'claude',
+      `printf '%s\\0' "$@" > "$RECORD_DIR/argv"`
+    );
+    const options = {
+      tool: 'claude',
+      workingDirectory: dir,
+      prompt: 'go',
+      handleSignals: false,
+      toolOptions: { ...toolOptions, extraArgs: ['--tools', ''] },
+    };
+    await assert.rejects(
+      agent({ ...options, webAccess: true }).start(),
+      /webAccess conflicts.*--tools/
+    );
+    await assert.rejects(stat(join(dir, 'argv')), { code: 'ENOENT' });
+    const offline = agent({ ...options, webAccess: false });
+    await offline.start({ attached: false });
+    assert.equal((await offline.stop()).exitCode, 0);
+    const args = (await readFile(join(dir, 'argv'), 'utf8'))
+      .split('\0')
+      .slice(0, -1);
+    assert.deepEqual(args.slice(-2), ['--tools', '']);
+    assert.ok(!args.some((arg) => /WebSearch|WebFetch/.test(arg)));
+  }
+);
+
+test(
+  'Claude launches with losslessly compacted schemas',
+  processTest,
+  async (t) => {
+    const dir = await workspace(t);
+    const toolOptions = await fakeTool(
+      dir,
+      'claude',
+      `
+while [ $# -gt 0 ]; do
+  if [[ "$1" == "--json-schema" ]]; then
+    printf '%s' "$2" > "$RECORD_DIR/argv-schema.json"
+    exit
+  fi
+  shift
+done
+`
+    );
+    const leaf = { enum: [`東京${'é'.repeat(9100)}`, 'second'] };
+    const repeated = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        'a/b~c': leaf,
+        second: leaf,
+        third: { $ref: '#/$defs/shared1' },
+      },
+    };
+    const original = {
+      type: 'object',
+      $defs: { shared1: { type: 'boolean' } },
+      properties: {
+        pinned: repeated,
+        referencesPinned: { $ref: '#/properties/pinned/properties/a~1b~0%63' },
+        ...Object.fromEntries(
+          Array.from({ length: 5 }, (_, i) => [`copy${i}`, repeated])
+        ),
+        instance: { const: { properties: { embedded: repeated } } },
+      },
+    };
+    const input = JSON.stringify(original);
+    assert.ok(Buffer.byteLength(input) > 131_071);
+    const options = {
+      tool: 'claude',
+      workingDirectory: dir,
+      prompt: 'go',
+      toolOptions,
+    };
+    const path = join(dir, 'input-schema.json');
+    await writeFile(path, input);
+    for (const configured of [
+      { ...options, jsonSchema: original },
+      { ...options, toolOptions: { ...toolOptions, jsonSchemaFile: path } },
+    ]) {
+      const run = agent(configured);
+      await run.start({ attached: false });
+      assert.equal((await run.stop()).exitCode, 0);
+      const text = await readFile(join(dir, 'argv-schema.json'), 'utf8');
+      assert.ok(Buffer.byteLength(text) <= 131_071);
+      const output = JSON.parse(text);
+      assert.deepEqual(output.$defs.shared1, original.$defs.shared1);
+      assert.deepEqual(output.properties.pinned.properties['a/b~c'], leaf);
+      assert.deepEqual(
+        output.properties.instance,
+        original.properties.instance
+      );
+      const expand = (value) => {
+        if (Array.isArray(value)) {
+          return value.map(expand);
+        }
+        if (value && typeof value === 'object') {
+          const name = value.$ref?.match(/^#\/\$defs\/(.+)$/)?.[1];
+          if (name && !Object.hasOwn(original.$defs, name)) {
+            return expand(output.$defs[name]);
+          }
+          return Object.fromEntries(
+            Object.entries(value).map(([key, child]) => [key, expand(child)])
+          );
+        }
+        return value;
+      };
+      assert.deepEqual(
+        expand({ ...output, $defs: { shared1: output.$defs.shared1 } }),
+        original
+      );
+    }
+    assert.equal(await readFile(path, 'utf8'), input);
   }
 );

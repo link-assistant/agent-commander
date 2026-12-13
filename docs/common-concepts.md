@@ -69,6 +69,8 @@ Combining `readOnly` / `read_only` with staged inputs requires Docker isolation.
 
 `webAccess` / `launch.web_access` or `--web-access` / `--no-web-access` switches native web search and fetch on or off. An omitted setting preserves native defaults. Claude uses WebSearch and WebFetch tool controls. Codex sets `web_search` to `live` or `disabled` and advertises standalone search when enabled with a gateway. OpenCode and Agent receive permission rules for their built-in web tools, with explicit tool removal for Agent when disabled. Gemini, Qwen and unknown tools reject the switch. The setting governs built-in web tools. Use `dockerNetwork` / `--docker-network` for container network isolation.
 
+Claude accepts `--tools ""` when web access is disabled. Other tool lists and the default set receive `WebSearch` and `WebFetch` deny rules alongside any existing `--disallowedTools` rules. Enabling web access requires an explicit tool list to contain both web tools or use `default`, and deny rules must permit both.
+
 The controller checks OpenCode's resolved permissions before sending the prompt and rejects conflicting agent policies. The switch requires a new local OpenCode session with its workspace selected through the launcher's working directory.
 
 ### Codex pricing estimates
@@ -90,7 +92,7 @@ The base URL must be an `http(s)` URL with a host and without credentials, a que
 
 `jsonSchema` (a JSON Schema object or its JSON text; JSON text in Rust and on the CLI) asks the tool to shape its final answer to the schema. The answer is reported as `metadata.structuredOutput` / `metadata.structured_output`:
 
-- Claude Code reads the schema from `--json-schema` and reports the answer as `structured_output` on the `result` message. Its schema argument is limited to 131,071 UTF-8 bytes after compact serialization. Larger inputs fail before launch with `json_schema_too_large`. Define repeated sub-schemas with `$defs` and reference them with `$ref`.
+- Claude Code reads the schema from `--json-schema` and reports the answer as `structured_output` on the `result` message. Its schema argument is limited to 131,071 UTF-8 bytes after compact serialization. Agent-commander shares repeated subschemas using root `$defs` and `$ref` when that saves bytes and preserves existing references. Schemas that still exceed the limit fail before launch with `json_schema_too_large` and both byte counts.
 - Qwen Code takes the same flag and reports `structured_result`. A value starting with `@` would be read as a file path, so the schema is always passed as a JSON literal.
 - Codex `--output-schema` takes a file. The schema is passed as a bash process substitution, `--output-schema <(printf '%s' '<schema>')`, so no temporary file is left behind; codex 0.163 reads `/dev/fd/N` in `exec` and `exec resume`. Codex has no structured field: when a schema was requested, the final `agent_message` (or, without `--json`, the printed final message) is parsed as JSON.
 

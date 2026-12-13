@@ -55,6 +55,82 @@ fn cli_and_command_builders_expose_the_typed_web_switch() {
     assert!(policy.contains("edit") && policy.contains("webfetch") && policy.contains("websearch"));
 }
 
+#[test]
+fn claude_composes_web_access_with_native_tool_options() {
+    use agent_commander::tools::claude::{build_args, ClaudeBuildOptions};
+
+    let args = |web_access, extra: &[&str]| {
+        build_args(&ClaudeBuildOptions {
+            extra_args: extra.iter().map(|value| (*value).to_owned()).collect(),
+            launch: LaunchOptions {
+                web_access,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    };
+    for extra in [&["--tools", ""][..], &["--tools="]] {
+        assert_eq!(&args(Some(false), extra)[1..], extra);
+        assert_eq!(&args(None, extra)[1..], extra);
+    }
+    assert_eq!(
+        &args(
+            Some(false),
+            &[
+                "--disallowed-tools=Bash(git log *)",
+                "Edit",
+                "--verbose",
+                "--disallowedTools",
+                "Read",
+                "--tools",
+                "WebFetch,Bash",
+            ],
+        )[1..],
+        [
+            "--verbose",
+            "--tools",
+            "WebFetch,Bash",
+            "--disallowedTools",
+            "Bash(git log *)",
+            "Edit",
+            "Read",
+            "WebSearch,WebFetch",
+        ]
+    );
+    assert_eq!(
+        &args(
+            Some(true),
+            &[
+                "--tools=Read,WebFetch",
+                "WebSearch",
+                "--disallowed-tools",
+                "Bash(git *)",
+                "--allowed-tools=Read",
+            ],
+        )[1..],
+        [
+            "--tools=Read,WebFetch",
+            "WebSearch",
+            "--allowedTools",
+            "Read",
+            "WebSearch,WebFetch",
+            "--disallowedTools",
+            "Bash(git *)",
+        ]
+    );
+    assert!(args(Some(true), &["--tools", "default"]).contains(&"--allowedTools".into()));
+    assert_eq!(
+        &args(Some(false), &["--disallowedTools", "Bash", "--", "--tools"])[1..],
+        [
+            "--disallowedTools",
+            "Bash",
+            "WebSearch,WebFetch",
+            "--",
+            "--tools"
+        ]
+    );
+}
+
 #[tokio::test]
 async fn unsupported_and_invalid_inputs_fail_before_launch() {
     let cases = [
@@ -445,7 +521,8 @@ done
             .unwrap_err();
         assert!(
             error.contains("json_schema_too_large")
-                && error.contains("131072 bytes")
+                && error.contains("131072 bytes before compaction")
+                && error.contains("131072 bytes after compaction")
                 && error.contains("$defs/$ref"),
             "{error}"
         );
@@ -474,6 +551,172 @@ done
         assert_eq!(
             fs::read_to_string(dir.join("schema-bytes")).unwrap().trim(),
             limit.to_string()
+        );
+    }
+
+    #[tokio::test]
+    async fn claude_starts_tool_less_when_web_access_is_disabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let dir = directory.path();
+        let executable = fake_tool(dir, r#"printf '%s\0' "$@" > argv"#);
+        let options = AgentOptions {
+            tool: "claude".into(),
+            working_directory: dir.display().to_string(),
+            executable: Some(executable),
+            prompt: Some("go".into()),
+            ..Default::default()
+        };
+        for extra in [
+            &["--tools", ""][..],
+            &["--tools", "Read,WebSearch"],
+            &["--disallowedTools", "Bash,WebFetch(domain:example.com)"],
+            &["--disallowed-tools=Web*"],
+        ] {
+            let mut online = agent(AgentOptions {
+                extra_args: extra.iter().map(|value| (*value).to_owned()).collect(),
+                launch: LaunchOptions {
+                    web_access: Some(true),
+                    ..Default::default()
+                },
+                ..options.clone()
+            })
+            .unwrap();
+            let error = online
+                .start(AgentStartOptions::default())
+                .await
+                .unwrap_err();
+            assert!(error.contains("web_access conflicts"), "{error}");
+        }
+        assert!(!dir.join("argv").exists());
+        let mut offline = agent(AgentOptions {
+            extra_args: vec!["--tools".into(), String::new()],
+            launch: LaunchOptions {
+                web_access: Some(false),
+                ..Default::default()
+            },
+            ..options
+        })
+        .unwrap();
+        offline.start(AgentStartOptions::default()).await.unwrap();
+        assert_eq!(
+            offline
+                .stop(AgentStopOptions::default())
+                .await
+                .unwrap()
+                .exit_code,
+            Some(0)
+        );
+        let output = fs::read_to_string(dir.join("argv")).unwrap();
+        let args: Vec<_> = output.split_terminator('\0').collect();
+        assert_eq!(&args[args.len() - 2..], ["--tools", ""]);
+        assert!(!output.contains("WebSearch") && !output.contains("WebFetch"));
+    }
+
+    #[tokio::test]
+    async fn claude_launches_with_losslessly_compacted_schemas() {
+        use serde_json::{json, Value};
+
+        fn expand(value: &mut Value, defs: &Value) {
+            if let Some(name) = value
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|reference| reference.strip_prefix("#/$defs/"))
+                .filter(|name| *name != "shared1")
+            {
+                *value = defs.get(name).expect("added definition").clone();
+            }
+            if let Some(children) = value.as_object_mut() {
+                for child in children.values_mut() {
+                    expand(child, defs);
+                }
+            } else if let Some(children) = value.as_array_mut() {
+                for child in children {
+                    expand(child, defs);
+                }
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let dir = directory.path();
+        let executable = fake_tool(
+            dir,
+            r#"
+while [ $# -gt 0 ]; do
+  if [[ "$1" == "--json-schema" ]]; then
+    printf '%s' "$2" > argv-schema.json
+    exit
+  fi
+  shift
+done
+"#,
+        );
+        let leaf = json!({"enum": [format!("東京{}", "é".repeat(9100)), "second"]});
+        let repeated = json!({
+            "type": "object", "additionalProperties": false,
+            "properties": {"a/b~c": leaf, "second": leaf, "third": {"$ref": "#/$defs/shared1"}}
+        });
+        let mut original = json!({
+            "type": "object",
+            "$defs": {"shared1": {"type": "boolean"}},
+            "properties": {
+                "pinned": repeated,
+                "referencesPinned": {"$ref": "#/properties/pinned/properties/a~1b~0%63"},
+                "instance": {"const": {"properties": {"embedded": repeated}}}
+            }
+        });
+        for index in 0..5 {
+            original["properties"][format!("copy{index}")] = repeated.clone();
+        }
+        let input = original.to_string();
+        assert!(input.len() > 131_071);
+        fs::write(dir.join("input-schema.json"), &input).unwrap();
+        let options = AgentOptions {
+            tool: "claude".into(),
+            working_directory: dir.display().to_string(),
+            executable: Some(executable),
+            prompt: Some("go".into()),
+            ..Default::default()
+        };
+        for launch in [
+            LaunchOptions {
+                json_schema: Some(input.clone()),
+                ..Default::default()
+            },
+            LaunchOptions {
+                json_schema_file: Some("input-schema.json".into()),
+                ..Default::default()
+            },
+        ] {
+            let mut run = agent(AgentOptions {
+                launch,
+                ..options.clone()
+            })
+            .unwrap();
+            run.start(AgentStartOptions::default()).await.unwrap();
+            assert_eq!(
+                run.stop(AgentStopOptions::default())
+                    .await
+                    .unwrap()
+                    .exit_code,
+                Some(0)
+            );
+            let text = fs::read_to_string(dir.join("argv-schema.json")).unwrap();
+            assert!(text.len() <= 131_071);
+            let mut output: Value = serde_json::from_str(&text).unwrap();
+            let defs = output["$defs"].clone();
+            assert_eq!(defs["shared1"], original["$defs"]["shared1"]);
+            assert_eq!(output["properties"]["pinned"]["properties"]["a/b~c"], leaf);
+            assert_eq!(
+                output["properties"]["instance"],
+                original["properties"]["instance"]
+            );
+            output["$defs"] = json!({"shared1": defs["shared1"]});
+            expand(&mut output, &defs);
+            assert_eq!(output, original);
+        }
+        assert_eq!(
+            fs::read_to_string(dir.join("input-schema.json")).unwrap(),
+            input
         );
     }
 }
