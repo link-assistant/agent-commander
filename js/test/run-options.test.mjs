@@ -547,6 +547,10 @@ test('Claude composes its web switch with native tool lists and permission flags
     ]
   );
   assert.doesNotThrow(() => args(true, ['--tools', 'default']));
+  assert.deepEqual(
+    args(false, ['--disallowedTools', 'Bash', '--', '--tools']).slice(1),
+    ['--disallowedTools', 'Bash', 'WebSearch,WebFetch', '--', '--tools']
+  );
   for (const extra of [
     ['--tools', 'Read,WebSearch'],
     ['--tools', ''],

@@ -86,7 +86,7 @@ function claudeToolOptions(args, enabled) {
     const start = index++;
     const argument = args[start];
     const [flag] = argument.split('=', 1);
-    if (['--', '--restricted'].includes(flag)) {
+    if (flag === '--restricted') {
       throw claudeWebConflict(flag);
     }
     const permissionList = permissionFlags.get(flag);
@@ -132,8 +132,10 @@ export function claudeWebArgs(enabled, extraArgs) {
   if (typeof enabled !== 'boolean') {
     throw new TypeError('webAccess must be a boolean');
   }
+  const marker = args.indexOf('--');
+  const options = marker === -1 ? args : args.slice(0, marker);
   const { passthrough, tools, allowed, denied } = claudeToolOptions(
-    args,
+    options,
     enabled
   );
   const webTools = CLAUDE_WEB_TOOLS.join(',');
@@ -152,6 +154,9 @@ export function claudeWebArgs(enabled, extraArgs) {
   }
   if (denied.length) {
     passthrough.push(CLAUDE_DENY[0], ...denied);
+  }
+  if (marker !== -1) {
+    passthrough.push(...args.slice(marker));
   }
   return passthrough;
 }

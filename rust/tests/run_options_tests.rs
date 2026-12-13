@@ -119,6 +119,16 @@ fn claude_composes_web_access_with_native_tool_options() {
         ]
     );
     assert!(args(Some(true), &["--tools", "default"]).contains(&"--allowedTools".into()));
+    assert_eq!(
+        &args(Some(false), &["--disallowedTools", "Bash", "--", "--tools"])[1..],
+        [
+            "--disallowedTools",
+            "Bash",
+            "WebSearch,WebFetch",
+            "--",
+            "--tools"
+        ]
+    );
 }
 
 #[tokio::test]

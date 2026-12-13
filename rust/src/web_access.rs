@@ -75,7 +75,12 @@ pub fn claude_args(enabled: Option<bool>, extra_args: &[String]) -> Result<Vec<S
     let Some(enabled) = enabled else {
         return Ok(extra_args.to_vec());
     };
-    let mut args = extra_args.iter().map(String::as_str).peekable();
+    let marker = extra_args
+        .iter()
+        .position(|value| value == "--")
+        .unwrap_or(extra_args.len());
+    let (options, positional) = extra_args.split_at(marker);
+    let mut args = options.iter().map(String::as_str).peekable();
     let mut result = Vec::new();
     let mut allowed = Vec::new();
     let mut denied = Vec::new();
@@ -86,7 +91,7 @@ pub fn claude_args(enabled: Option<bool>, extra_args: &[String]) -> Result<Vec<S
             .split_once('=')
             .map_or((argument, None), |(flag, value)| (flag, Some(value)));
         let conflict = || format!("web_access conflicts with the native argument {flag}");
-        if matches!(flag, "--" | "--restricted") {
+        if flag == "--restricted" {
             return Err(conflict());
         }
         let merge_allow = enabled && matches!(flag, "--allowedTools" | "--allowed-tools");
@@ -146,6 +151,7 @@ pub fn claude_args(enabled: Option<bool>, extra_args: &[String]) -> Result<Vec<S
         result.push("--disallowedTools".into());
         result.extend(denied.into_iter().map(str::to_owned));
     }
+    result.extend_from_slice(positional);
     Ok(result)
 }
 
