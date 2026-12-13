@@ -49,7 +49,7 @@ import { prepareCompatibleGateway } from './openai-compatible-gateway.mjs';
 import { authRefusalStatus } from './api-status.mjs';
 import {
   checkClaudeSchemaArg,
-  checkClaudeSchemaFile,
+  compactClaudeSchemaFile,
 } from './claude-schema.mjs';
 import { webEnvironment } from './web-access.mjs';
 import { verifyOpenCodeWebPolicy } from './opencode-web-policy.mjs';
@@ -386,12 +386,18 @@ export class AgentController {
     }
     if (tool === 'claude') {
       if (commandOptions.jsonSchemaFile !== undefined) {
-        checkClaudeSchemaFile(
+        const compacted = compactClaudeSchemaFile(
           resolve(
             commandOptions.workingDirectory,
             commandOptions.jsonSchemaFile
           )
         );
+        if (compacted !== undefined) {
+          commandOptions.jsonSchemaFile = await this.writePrivateFile(
+            'schema.json',
+            compacted
+          );
+        }
       }
       await this.moveSystemPromptToFile(
         commandOptions,

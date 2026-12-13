@@ -5,10 +5,10 @@ use std::path::Path;
 // Linux with 4 KiB pages reserves one byte of MAX_ARG_STRLEN for the NUL.
 const MAX_SCHEMA_BYTES: u64 = 128 * 1024 - 1;
 
-fn check_size(bytes: u64) -> Result<(), String> {
+fn check_size(bytes: u64, original_bytes: u64) -> Result<(), String> {
     if bytes > MAX_SCHEMA_BYTES {
         return Err(format!(
-            "json_schema_too_large: Claude --json-schema is {bytes} bytes and must be at most {MAX_SCHEMA_BYTES} UTF-8 bytes. Reduce repeated schema definitions with $defs/$ref or use a tool that accepts a schema file directly."
+            "json_schema_too_large: Claude --json-schema is {original_bytes} bytes before compaction and {bytes} bytes after compaction and must be at most {MAX_SCHEMA_BYTES} UTF-8 bytes. Reduce repeated schema definitions with $defs/$ref or use a tool that accepts a schema file directly."
         ));
     }
     Ok(())
@@ -16,11 +16,24 @@ fn check_size(bytes: u64) -> Result<(), String> {
 
 pub fn checked_arg(schema: &str) -> Result<String, String> {
     let compact = json_schema_arg(schema);
-    check_size(compact.len() as u64)?;
+    let original_bytes = compact.len() as u64;
+    if original_bytes <= MAX_SCHEMA_BYTES {
+        return Ok(compact);
+    }
+    compact_schema_text(&compact, original_bytes)
+}
+
+fn compact_schema_text(text: &str, original_bytes: u64) -> Result<String, String> {
+    let Ok(mut value) = serde_json::from_str(text) else {
+        return check_size(original_bytes, original_bytes).map(|()| text.to_owned());
+    };
+    crate::compact_json_schema::compact(&mut value);
+    let compact = value.to_string();
+    check_size(compact.len() as u64, original_bytes)?;
     Ok(compact)
 }
 
-pub fn check_file(path: &Path) -> Result<(), String> {
+fn file_size(path: &Path) -> Result<u64, String> {
     let arg_size = || -> std::io::Result<u64> {
         let metadata = path.metadata()?;
         if !metadata.is_file() {
@@ -44,9 +57,24 @@ pub fn check_file(path: &Path) -> Result<(), String> {
         }
         Ok(size)
     };
-    check_size(
-        arg_size().map_err(|error| {
-            format!("Cannot read Claude schema file {}: {error}", path.display())
-        })?,
-    )
+    arg_size()
+        .map_err(|error| format!("Cannot read Claude schema file {}: {error}", path.display()))
+}
+
+pub fn check_file(path: &Path) -> Result<(), String> {
+    let bytes = file_size(path)?;
+    check_size(bytes, bytes)
+}
+
+// Only real runs can stage a private replacement of a caller-owned file.
+pub fn compact_file(path: &Path) -> Result<Option<String>, String> {
+    let bytes = file_size(path)?;
+    if bytes <= MAX_SCHEMA_BYTES {
+        return Ok(None);
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        check_size(bytes, bytes)?;
+        return Ok(None);
+    };
+    compact_schema_text(&text, bytes).map(Some)
 }

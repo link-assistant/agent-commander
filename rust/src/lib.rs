@@ -16,6 +16,7 @@ pub mod claude_transcript;
 pub mod cli_parser;
 mod codex_pricing;
 pub mod codex_rollout;
+mod compact_json_schema;
 pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
 mod completion;
@@ -448,6 +449,7 @@ impl Agent {
     async fn move_inline_values_to_files(
         &mut self,
         options: &mut AgentCommandOptions,
+        checked_claude_schema: Option<String>,
     ) -> Result<(), String> {
         let claude = options.tool == "claude";
         let schema_tool = matches!(options.tool.as_str(), "claude" | "codex" | "qwen");
@@ -464,7 +466,9 @@ impl Agent {
                 files.push(("append-system-prompt.txt", text));
             }
         }
-        if schema_tool && options.launch.json_schema_file.is_none() {
+        if let Some(schema) = checked_claude_schema {
+            files.push(("schema.json", schema));
+        } else if schema_tool && options.launch.json_schema_file.is_none() {
             if let Some(schema) = options.launch.json_schema.take() {
                 files.push(("schema.json", json_schema_arg(&schema)));
             }
@@ -545,12 +549,18 @@ impl Agent {
             self.options.launch.web_access,
             self.options.resume.as_deref(),
         )?;
+        let mut checked_claude_schema = None;
         if self.options.tool == "claude" && self.options.tool_overrides.build_command.is_none() {
             let launch = &self.options.launch;
             if let Some(file) = &launch.json_schema_file {
-                claude_schema::check_file(&Path::new(&self.options.working_directory).join(file))?;
+                let path = Path::new(&self.options.working_directory).join(file);
+                if start_options.dry_run {
+                    claude_schema::check_file(&path)?;
+                } else {
+                    checked_claude_schema = claude_schema::compact_file(&path)?;
+                }
             } else if let Some(schema) = &launch.json_schema {
-                claude_schema::checked_arg(schema)?;
+                checked_claude_schema = Some(claude_schema::checked_arg(schema)?);
             }
         }
         let live = self.options.live_input;
@@ -682,7 +692,10 @@ impl Agent {
             }
         };
         if !start_options.dry_run && self.options.tool_overrides.build_command.is_none() {
-            if let Err(error) = self.move_inline_values_to_files(&mut command_options).await {
+            if let Err(error) = self
+                .move_inline_values_to_files(&mut command_options, checked_claude_schema)
+                .await
+            {
                 self.cleanup_prompt_temp_dir().await;
                 return Err(error);
             }

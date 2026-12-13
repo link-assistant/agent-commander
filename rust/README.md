@@ -188,11 +188,13 @@ Use `launch.input_files` with any built-in tool to stage private copies and incl
 
 Set `launch.web_access` to `Some(false)` to disable the built-in web tools or `Some(true)` to enable them. Codex uses standalone search with a gateway. Leaving it as `None` preserves the tool's existing configuration. The switch controls built-in web tools. Network isolation uses Docker's network settings.
 
+For Claude, pass `--tools` and an empty string in `AgentOptions::extra_args` with `launch.web_access: Some(false)` to run with no built-in tools. With a nonempty tool list or the default tool set, the switch adds `WebSearch` and `WebFetch` to any existing `--disallowedTools` or `--disallowed-tools` rules. With `Some(true)`, an explicit `--tools` list must contain both web tools or be `default`, and native deny rules must permit both tools.
+
 OpenCode applies the switch as a global permission. Before sending the prompt, the controller checks the resolved OpenCode permissions and rejects conflicting agent policies, session resumption and remote attachment. Use `working_directory` to select the workspace for a run with the switch.
 
 For Codex, set `AgentOptions::pricing` to a map of model IDs to `CodexTokenPrice { input, cached_input, output }` using your own USD rates per million tokens. A priced run puts the estimate in `metadata.pricing_info` with source `"token-estimate"`. An unpriced model returns `None`.
 
-Claude's `launch.json_schema` limit is 131,071 UTF-8 bytes after compact serialization. An oversized schema fails before launch with a `json_schema_too_large` diagnostic. Reuse repeated definitions with `$defs` and `$ref` to fit the limit.
+Claude's `launch.json_schema` limit is 131,071 UTF-8 bytes after compact serialization. Above the limit, agent-commander uses root `$defs` and `$ref` to share repeated subschemas where references can be preserved and sharing saves bytes. Real launches also compact oversized schemas supplied through `launch.json_schema_file` into a private copy. If the result still exceeds the limit, launch fails with a `json_schema_too_large` diagnostic and reports the sizes before and after compaction.
 
 ## Tool overrides
 

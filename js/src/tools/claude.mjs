@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { validateWebAccess } from '../web-access.mjs';
+import { claudeWebArgs } from '../web-access.mjs';
 import {
   checkClaudeSchemaArg,
   checkClaudeSchemaFile,
@@ -13,12 +13,7 @@ import { nativeUsage } from './usage.mjs';
 import { syncedModels, syncedDefaults } from './model-catalog.mjs';
 import { createModelMapper, parseJsonLines } from './json-lines.mjs';
 
-import {
-  buildCommandHead,
-  escapeArg,
-  fileContentArg,
-  normalizeExtraArgs,
-} from './shell.mjs';
+import { buildCommandHead, escapeArg, fileContentArg } from './shell.mjs';
 import {
   CLAUDE_GATEWAY_UNSET_ENV,
   claudeGatewaySettings,
@@ -143,17 +138,11 @@ export function modelArg({ model }) {
  * @returns {string[]} Array of CLI arguments
  */
 export function buildArgs(options) {
+  const extraArgs = claudeWebArgs(options.webAccess, options.extraArgs);
   const args = [];
 
-  validateWebAccess('claude', options.webAccess, options.extraArgs);
   pushPermissionArgs(args, options);
   pushLaunchOptionArgs(args, options);
-  if (options.webAccess !== undefined) {
-    args.push(
-      options.webAccess ? '--allowedTools' : '--disallowedTools',
-      'WebSearch,WebFetch'
-    );
-  }
   pushFlags(args, options, [
     ['model', '--model', (model) => modelArg({ model })],
     ['fallbackModel', '--fallback-model', (model) => modelArg({ model })],
@@ -180,7 +169,7 @@ export function buildArgs(options) {
     ['forkSession', '--fork-session'],
   ]);
 
-  args.push(...normalizeExtraArgs(options.extraArgs));
+  args.push(...extraArgs);
 
   return args;
 }

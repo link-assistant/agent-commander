@@ -3,12 +3,6 @@ import { buildChildEnvironment, normalizeExtraArgs } from './tools/shell.mjs';
 const WEB_TOOLS = ['webfetch', 'websearch'];
 const CONFLICTS = {
   agent: ['--disable-tools', '--permission'],
-  claude: [
-    '--tools',
-    '--disallowedTools',
-    '--disallowed-tools',
-    '--restricted',
-  ],
   codex: ['--search'],
   opencode: ['--attach', '--continue', '--dir', '--session', '-c', '-s'],
 };
@@ -19,6 +13,10 @@ export function validateWebAccess(tool, enabled, extraArgs, resume) {
   }
   if (typeof enabled !== 'boolean') {
     throw new TypeError('webAccess must be a boolean');
+  }
+  if (tool === 'claude') {
+    claudeWebArgs(enabled, extraArgs);
+    return;
   }
   if (tool === 'opencode' && resume) {
     throw new Error(
@@ -32,6 +30,130 @@ export function validateWebAccess(tool, enabled, extraArgs, resume) {
       throw new Error(`webAccess conflicts with the native argument ${flag}`);
     }
   }
+}
+
+const CLAUDE_WEB_TOOLS = ['WebSearch', 'WebFetch'];
+const CLAUDE_ALLOW = ['--allowedTools', '--allowed-tools'];
+const CLAUDE_DENY = ['--disallowedTools', '--disallowed-tools'];
+
+// Permission rules can contain spaces and commas inside Tool(specifier).
+function* permissionToolNames(value) {
+  let start = 0;
+  let depth = 0;
+  for (let end = 0; end <= value.length; end++) {
+    const char = value[end];
+    if (depth === 0 && (char === undefined || /[\s,]/.test(char))) {
+      yield value.slice(start, end).split('(', 1)[0].toLowerCase();
+      start = end + 1;
+    }
+    if (char === '(') {
+      depth++;
+    } else if (char === ')' && depth > 0) {
+      depth--;
+    }
+  }
+}
+
+function deniesClaudeWebTool(rule) {
+  for (const name of permissionToolNames(rule)) {
+    if (!/^[a-z0-9_*-]+$/.test(name)) {
+      continue;
+    }
+    const glob = new RegExp(`^${name.replaceAll('*', '.*')}$`);
+    if (CLAUDE_WEB_TOOLS.some((tool) => glob.test(tool.toLowerCase()))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function claudeWebConflict(flag) {
+  return new Error(`webAccess conflicts with the native argument ${flag}`);
+}
+
+function claudeToolOptions(args, enabled) {
+  const passthrough = [];
+  const tools = [];
+  const allowed = [];
+  const denied = [];
+  const permissionFlags = new Map(CLAUDE_DENY.map((flag) => [flag, denied]));
+  if (enabled) {
+    for (const flag of CLAUDE_ALLOW) {
+      permissionFlags.set(flag, allowed);
+    }
+  }
+  for (let index = 0; index < args.length;) {
+    const start = index++;
+    const argument = args[start];
+    const [flag] = argument.split('=', 1);
+    if (['--', '--restricted'].includes(flag)) {
+      throw claudeWebConflict(flag);
+    }
+    const permissionList = permissionFlags.get(flag);
+    if (!permissionList && flag !== '--tools') {
+      passthrough.push(argument);
+      continue;
+    }
+    const values = flag === argument ? [] : [argument.slice(flag.length + 1)];
+    while (index < args.length && !args[index].startsWith('-')) {
+      values.push(args[index++]);
+    }
+    if (
+      values.length === 0 ||
+      (enabled && permissionList === denied && values.some(deniesClaudeWebTool))
+    ) {
+      throw claudeWebConflict(flag);
+    }
+    if (permissionList) {
+      permissionList.push(...values);
+    } else {
+      tools.push(values);
+      passthrough.push(...args.slice(start, index));
+    }
+  }
+  return { passthrough, tools, allowed, denied };
+}
+
+function includesClaudeWebTools(values) {
+  const tools = values
+    .flatMap((value) => value.split(/[\s,]+/))
+    .filter(Boolean);
+  return (
+    (tools.length === 1 && tools[0] === 'default') ||
+    CLAUDE_WEB_TOOLS.every((tool) => tools.includes(tool))
+  );
+}
+
+export function claudeWebArgs(enabled, extraArgs) {
+  const args = normalizeExtraArgs(extraArgs);
+  if (enabled === undefined) {
+    return args;
+  }
+  if (typeof enabled !== 'boolean') {
+    throw new TypeError('webAccess must be a boolean');
+  }
+  const { passthrough, tools, allowed, denied } = claudeToolOptions(
+    args,
+    enabled
+  );
+  const webTools = CLAUDE_WEB_TOOLS.join(',');
+  if (enabled) {
+    if (!tools.every(includesClaudeWebTools)) {
+      throw claudeWebConflict('--tools');
+    }
+    passthrough.push(CLAUDE_ALLOW[0], ...allowed, webTools);
+  } else if (
+    tools.length === 0 ||
+    !tools.every((list) => list.length === 1 && list[0] === '')
+  ) {
+    // Keep a deny rule unless every list is explicitly empty, regardless of
+    // how Claude combines repeated options.
+    denied.push(webTools);
+  }
+  if (denied.length) {
+    passthrough.push(CLAUDE_DENY[0], ...denied);
+  }
+  return passthrough;
 }
 
 function permissionPolicy(value, rules) {

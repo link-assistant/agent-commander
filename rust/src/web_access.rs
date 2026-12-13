@@ -21,14 +21,11 @@ pub fn check_args(tool: &str, enabled: Option<bool>, args: &[String]) -> Result<
     if enabled.is_none() {
         return Ok(());
     }
+    if tool == "claude" {
+        return claude_args(enabled, args).map(|_| ());
+    }
     let conflicts: &[&str] = match tool {
         "agent" => &["--disable-tools", "--permission"],
-        "claude" => &[
-            "--tools",
-            "--disallowedTools",
-            "--disallowed-tools",
-            "--restricted",
-        ],
         "codex" => &["--search"],
         "opencode" => &["--attach", "--continue", "--dir", "--session", "-c", "-s"],
         _ => &[],
@@ -42,6 +39,114 @@ pub fn check_args(tool: &str, enabled: Option<bool>, args: &[String]) -> Result<
         }
     }
     Ok(())
+}
+
+const CLAUDE_WEB_TOOLS: [&str; 2] = ["WebSearch", "WebFetch"];
+
+fn denies_claude_web_tool(rule: &str) -> bool {
+    let mut depth = 0_usize;
+    rule.split(|character: char| match character {
+        '(' => {
+            depth += 1;
+            false
+        }
+        ')' => {
+            depth = depth.saturating_sub(1);
+            false
+        }
+        ',' => depth == 0,
+        _ => character.is_whitespace() && depth == 0,
+    })
+    .any(|rule| {
+        let name = rule.split('(').next().unwrap_or_default();
+        let pattern = name
+            .split('*')
+            .map(regex::escape)
+            .collect::<Vec<_>>()
+            .join(".*");
+        regex::RegexBuilder::new(&format!(r"\A{pattern}\z"))
+            .case_insensitive(true)
+            .build()
+            .is_ok_and(|glob| CLAUDE_WEB_TOOLS.iter().any(|tool| glob.is_match(tool)))
+    })
+}
+
+pub fn claude_args(enabled: Option<bool>, extra_args: &[String]) -> Result<Vec<String>, String> {
+    let Some(enabled) = enabled else {
+        return Ok(extra_args.to_vec());
+    };
+    let mut args = extra_args.iter().map(String::as_str).peekable();
+    let mut result = Vec::new();
+    let mut allowed = Vec::new();
+    let mut denied = Vec::new();
+    let mut saw_tools = false;
+    let mut tool_less = true;
+    while let Some(argument) = args.next() {
+        let (flag, inline) = argument
+            .split_once('=')
+            .map_or((argument, None), |(flag, value)| (flag, Some(value)));
+        let conflict = || format!("web_access conflicts with the native argument {flag}");
+        if matches!(flag, "--" | "--restricted") {
+            return Err(conflict());
+        }
+        let merge_allow = enabled && matches!(flag, "--allowedTools" | "--allowed-tools");
+        let is_deny = matches!(flag, "--disallowedTools" | "--disallowed-tools");
+        if flag != "--tools" && !merge_allow && !is_deny {
+            result.push(argument.to_owned());
+            continue;
+        }
+        let mut values: Vec<_> = inline.into_iter().collect();
+        while args.peek().is_some_and(|value| !value.starts_with('-')) {
+            values.extend(args.next());
+        }
+        if values.is_empty() {
+            return Err(conflict());
+        }
+        if flag == "--tools" {
+            let tools: Vec<_> = values
+                .iter()
+                .flat_map(|value| value.split(|c: char| c == ',' || c.is_whitespace()))
+                .filter(|value| !value.is_empty())
+                .collect();
+            if enabled
+                && tools != ["default"]
+                && !CLAUDE_WEB_TOOLS.iter().all(|tool| tools.contains(tool))
+            {
+                return Err(conflict());
+            }
+            // Keep a deny rule unless every list is explicitly empty, regardless
+            // of how Claude combines repeated options.
+            saw_tools = true;
+            tool_less &= values == [""];
+            result.push(argument.to_owned());
+            result.extend(
+                values
+                    .into_iter()
+                    .skip(usize::from(inline.is_some()))
+                    .map(str::to_owned),
+            );
+        } else if merge_allow {
+            allowed.extend(values);
+        } else {
+            if enabled && values.iter().any(|rule| denies_claude_web_tool(rule)) {
+                return Err(conflict());
+            }
+            denied.extend(values);
+        }
+    }
+    let web_tools = CLAUDE_WEB_TOOLS.join(",");
+    if enabled {
+        result.push("--allowedTools".into());
+        result.extend(allowed.into_iter().map(str::to_owned));
+        result.push(web_tools);
+    } else if !saw_tools || !tool_less {
+        denied.push(&web_tools);
+    }
+    if !denied.is_empty() {
+        result.push("--disallowedTools".into());
+        result.extend(denied.into_iter().map(str::to_owned));
+    }
+    Ok(result)
 }
 
 pub fn check_opencode_resume(

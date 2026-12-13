@@ -210,6 +210,8 @@ impl ClaudeBuildOptions {
 /// # Returns
 /// Vector of CLI arguments
 pub fn build_args(options: &ClaudeBuildOptions) -> Vec<String> {
+    let extra_args = crate::web_access::claude_args(options.launch.web_access, &options.extra_args)
+        .unwrap_or_else(|error| panic!("{error}"));
     let mut args = Vec::new();
 
     if options.approve_each {
@@ -245,16 +247,6 @@ pub fn build_args(options: &ClaudeBuildOptions) -> Vec<String> {
         args.push(normalize_reasoning_effort(effort));
     }
     // The answer is reported as `structured_output` on the result message.
-    crate::web_access::check_args("claude", launch.web_access, &options.extra_args)
-        .unwrap_or_else(|error| panic!("{error}"));
-    if let Some(enabled) = launch.web_access {
-        let flag = if enabled {
-            "--allowedTools"
-        } else {
-            "--disallowedTools"
-        };
-        args.extend([flag.into(), "WebSearch,WebFetch".into()]);
-    }
     if launch.json_schema_file.is_some() {
         // Appended by `build_command` as `"$(cat <file>)"`.
     } else if let Some(ref json_schema) = launch.json_schema {
@@ -345,7 +337,7 @@ pub fn build_args(options: &ClaudeBuildOptions) -> Vec<String> {
         args.push("--fork-session".to_string());
     }
 
-    args.extend(options.extra_args.clone());
+    args.extend(extra_args);
 
     args
 }
