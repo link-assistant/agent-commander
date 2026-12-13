@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.18.1
+
+### Patch Changes
+
+- 39db46e: Automatically compact oversized Claude JSON Schemas by sharing repeated subschemas with `$defs` and `$ref`. Allow `webAccess` to compose with Claude's native tool lists and deny rules, including tool-less runs with `--tools ""`.
+
 ## 0.18.0
 
 ### Minor Changes
