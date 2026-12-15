@@ -22,6 +22,22 @@ pub fn completion_state(tool: &str, messages: &[Value]) -> Option<&'static str> 
             });
         }
         match tool {
+            "agy" | "antigravity" => {
+                let status = if event["event"] == "result" {
+                    &event["result"]["status"]
+                } else {
+                    &event["status"]
+                };
+                if let Some(value) = status.as_str() {
+                    state = Some(if value == "SUCCESS" {
+                        "completed"
+                    } else {
+                        "failed"
+                    });
+                } else if event["event"] == "init" {
+                    state = Some("incomplete");
+                }
+            }
             "codex" => match kind {
                 "thread.started" | "turn.started" => state = Some("incomplete"),
                 "turn.completed" => state = Some("completed"),

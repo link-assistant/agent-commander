@@ -1,0 +1,8 @@
+before: wrapper exit 0 group still exists true
+✔ wrapper exit reclaims descendants with redirected pipes (263.051917ms)
+✔ monitor correlates sessions, preserves active snapshots and requires evidence for cleanup (165.239958ms)
+✔ all native terminal events close immediately with zero grace (11.7265ms)
+✔ input prompt closes without claiming a completed turn (107.766042ms)
+ℹ tests 164
+ℹ pass 164
+ℹ fail 0

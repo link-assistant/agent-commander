@@ -30,6 +30,7 @@ const EQUALS_OPTION_KEYS = new Set([
 ]);
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
+  'json',
   'gateway-standalone-web-search',
   'docker-keep-container',
   'no-gateway-standalone-web-search',
@@ -220,6 +221,7 @@ export function parseStartAgentArgs(args) {
       .filter((value) => value !== undefined),
     webAccess:
       webAccess === 'true' ? true : webAccess === 'false' ? false : webAccess,
+    json: parsed.json === true,
     jsonSchema: parsed['json-schema'],
     gateway: parseGatewayOption(parsed, args),
     verbose: parsed.verbose || false,
@@ -331,8 +333,9 @@ Options:
   --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
   --docker-arg <arg>               Extra docker run argument (repeatable)
   --docker-keep-container          Keep the container after it exits
+  --json                            Request native JSON events for result monitoring
   --timeout-ms <ms>                 Overall deadline for an attached run
-  --close-timeout-ms <ms>           Grace before SIGKILL and after a final result
+  --close-timeout-ms <ms>           Result or input wait (default 60000, 0 immediate), also kill grace
   --detached                       Run in detached mode
   --dry-run                        Show command without executing
   --help, -h                       Show this help message

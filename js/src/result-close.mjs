@@ -13,10 +13,22 @@ import { createJsonRecordScanner } from './streaming/json-records.mjs';
 
 export const DEFAULT_RESULT_POLL_MS = 100;
 
-const delay = (ms) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms).unref?.();
-  });
+export const DEFAULT_RESULT_CLOSE_MS = 60_000;
+
+export function waitingForInput(messages, output) {
+  const last = messages.at(-1);
+  return (
+    [
+      'input_required',
+      'waiting_for_input',
+      'permission_request',
+      'control_request',
+    ].includes(last?.type) ||
+    /^(?:waiting for (?:user )?input[.:…]*|press enter to continue[.:…]*|[^\n]{0,160}\[y\/n\]\s*[:?]?)$/i.test(
+      output.slice(-256).trimEnd().split('\n').at(-1)?.trim()
+    )
+  );
+}
 
 /**
  * Read stream events incrementally from a growing stdout buffer
@@ -63,7 +75,7 @@ export function hasFinalResult(tool, messages) {
  * @param {Function} options.readMessages - Returns the events seen so far
  * @param {number} [options.closeTimeoutMs] - Time the process may stay after
  *   its result once no background task runs; not finite waits forever
- * @param {number} [options.backgroundWaitMs=Infinity] - Extra time granted
+ * @param {number} [options.backgroundWaitMs=0] - Extra time granted
  *   while background tasks still run; not finite leaves them to the tool's
  *   own ceiling
  * @param {number} [options.pollMs] - Poll interval
@@ -74,8 +86,9 @@ export async function waitForExitAfterResult({
   waitForExit,
   terminate,
   readMessages,
-  closeTimeoutMs,
-  backgroundWaitMs = Infinity,
+  closeTimeoutMs = DEFAULT_RESULT_CLOSE_MS,
+  readOutput = () => '',
+  backgroundWaitMs = 0,
   pollMs = DEFAULT_RESULT_POLL_MS,
 }) {
   const exit = waitForExit();
@@ -84,23 +97,28 @@ export async function waitForExitAfterResult({
   }
 
   let exited = false;
-  exit.then(
-    () => {
-      exited = true;
-    },
-    () => {
-      exited = true;
-    }
-  );
+  let wake;
+  const done = () => {
+    exited = true;
+    wake?.();
+  };
+  exit.then(done, done);
   let resultAt = null;
   let idleAt = null;
   while (!exited) {
-    await Promise.race([exit, delay(pollMs)]);
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, pollMs);
+      wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
     if (exited) {
       break;
     }
     const messages = readMessages();
-    if (!hasFinalResult(tool, messages)) {
+    const final = hasFinalResult(tool, messages);
+    if (!final && !waitingForInput(messages, readOutput())) {
       resultAt = null;
       idleAt = null;
       continue;
@@ -109,14 +127,20 @@ export async function waitForExitAfterResult({
     resultAt ??= now;
     const running = trackBackgroundTasks(messages).running.length > 0;
     idleAt = running ? null : (idleAt ?? now);
-    const idleExpired = idleAt !== null && now - idleAt >= closeTimeoutMs;
-    const backgroundExpired =
-      Number.isFinite(backgroundWaitMs) &&
-      now - resultAt >= backgroundWaitMs + closeTimeoutMs;
+    const idleExpired = elapsed(now, idleAt, closeTimeoutMs);
+    const backgroundExpired = elapsed(
+      now,
+      resultAt,
+      backgroundWaitMs + closeTimeoutMs
+    );
     if (idleExpired || backgroundExpired) {
       terminate();
-      return { exitCode: await exit, terminatedAfterResult: true };
+      return { exitCode: await exit, terminatedAfterResult: final };
     }
   }
   return { exitCode: await exit, terminatedAfterResult: false };
+}
+
+function elapsed(now, start, limit) {
+  return start !== null && Number.isFinite(limit) && now - start >= limit;
 }

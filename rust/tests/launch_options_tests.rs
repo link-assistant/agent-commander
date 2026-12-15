@@ -372,7 +372,7 @@ fn unsupported_options_name_the_supporting_tools() {
     )
     .unwrap_err();
     assert!(error.contains("Tool \"agent\" does not support reasoning effort"));
-    assert!(error.contains("claude, codex, opencode;"));
+    assert!(error.contains("claude, codex, opencode, agy, antigravity;"));
 
     let error = check_launch_options_supported(
         "codex",

@@ -95,6 +95,7 @@ export function buildAgentCommand(options) {
     tool,
     toolConfig,
     readOnly: readOnlyRequested,
+    planOnly,
     approveEach,
   });
   assertStagedInputFiles(toolOptions);
@@ -181,9 +182,14 @@ function assertPermissionModesSupported({
   tool,
   toolConfig,
   readOnly,
+  planOnly,
   approveEach,
 }) {
-  if (readOnly && !toolConfig?.supportsReadOnly) {
+  if (
+    readOnly &&
+    !toolConfig?.supportsReadOnly &&
+    !(planOnly && toolConfig?.supportsPlanOnly)
+  ) {
     throw new Error(readOnlyUnsupportedError(tool));
   }
   if (approveEach && !toolConfig?.supportsAsk) {

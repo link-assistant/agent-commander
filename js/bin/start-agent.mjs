@@ -121,6 +121,7 @@ async function main() {
       attachments: options.attachments,
       inputFiles: options.inputFiles,
       webAccess: options.webAccess,
+      json: options.json,
       jsonSchema: options.jsonSchema,
       gateway: options.gateway,
       toolOptions: {
@@ -153,7 +154,11 @@ async function main() {
         console.error(result.metadata.errorMessage);
       }
       process.exitCode =
-        result.errorType === 'timeout' ? 124 : (result.exitCode ?? 1);
+        result.errorType === 'timeout'
+          ? 124
+          : result.metadata.terminatedAfterResult && result.metadata.success
+            ? 0
+            : (result.exitCode ?? 1);
     }
   } catch (error) {
     console.error('Error:', error.message);

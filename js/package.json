@@ -9,6 +9,7 @@
   },
   "bin": {
     "start-agent": "./bin/start-agent.mjs",
+    "monitor-agent": "./bin/monitor-agent.mjs",
     "stop-agent": "./bin/stop-agent.mjs"
   },
   "files": [

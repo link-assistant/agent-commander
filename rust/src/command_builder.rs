@@ -184,7 +184,9 @@ pub fn build_agent_command(options: &AgentCommandOptions) -> String {
     let read_only_requested = options.read_only || options.plan_only;
 
     assert!(
-        !(read_only_requested && !supports_read_only(&options.tool)),
+        !read_only_requested
+            || supports_read_only(&options.tool)
+            || (options.plan_only && matches!(options.tool.as_str(), "agy" | "antigravity")),
         "{}",
         read_only_unsupported_error(&options.tool)
     );
@@ -366,6 +368,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
             };
             gemini::build_command(&options)
         }
+        "agy" | "antigravity" => crate::tools::agy::build_command(options),
         "qwen" => {
             let options = QwenBuildOptions {
                 prompt: options.prompt.clone(),

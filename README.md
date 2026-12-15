@@ -5,7 +5,7 @@
 [![JavaScript CI/CD](https://github.com/link-assistant/agent-commander/actions/workflows/js.yml/badge.svg)](https://github.com/link-assistant/agent-commander/actions/workflows/js.yml)
 [![Rust CI/CD](https://github.com/link-assistant/agent-commander/actions/workflows/rust.yml/badge.svg)](https://github.com/link-assistant/agent-commander/actions/workflows/rust.yml)
 
-A JavaScript and Rust library to control agents enclosed in CLI commands like Anthropic Claude Code CLI, OpenAI Codex, OpenCode, Qwen Code, Gemini CLI, and @link-assistant/agent.
+A JavaScript and Rust library for Claude Code, Codex, OpenCode, Qwen Code, Gemini CLI, Antigravity (agy), and @link-assistant/agent.
 
 Built on the success of [hive-mind](https://github.com/link-assistant/hive-mind), `agent-commander` provides flexible language bindings and CLI tools for managing agent processes with various isolation levels.
 
@@ -26,6 +26,7 @@ Language-specific package documentation:
   - `codex` - OpenAI Codex CLI
   - `opencode` - OpenCode CLI
   - `qwen` - Qwen Code CLI (Alibaba's AI coding agent)
+  - `agy` or `antigravity` - Google Antigravity CLI
   - `gemini` - Gemini CLI (Google's AI coding agent)
   - `agent` - @link-assistant/agent (OpenCode fork with native permission modes)
 - **Multiple Isolation Modes**:
@@ -201,7 +202,7 @@ start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the iss
 - `--docker-arg <arg>` - Extra Docker argument (repeatable)
 - `--docker-keep-container` - Keep the container after exit
 - `--timeout-ms <ms>` - Overall deadline for an attached run
-- `--close-timeout-ms <ms>` - Grace before forced termination at the deadline
+- `--close-timeout-ms <ms>` - Wait after a final result or recognized input prompt (default 60000 ms, 0 for immediate shutdown). Also sets termination grace at the deadline.
 - `--detached` - Run in detached mode
 - `--dry-run` - Show command without executing
 - `--help, -h` - Show help message
@@ -963,3 +964,31 @@ This is free and unencumbered software released into the public domain. See [LIC
 - [hive-mind](https://github.com/link-assistant/hive-mind) - Multi-agent GitHub issue solver
 - [@link-assistant/agent](https://github.com/link-assistant/agent) - OpenCode fork for autonomous agents with a native permission system
 - [test-anywhere](https://github.com/link-foundation/test-anywhere) - Universal JavaScript testing
+
+## Monitoring and maintenance
+
+Both distributions install `monitor-agent`. It needs Linux procfs, procps and Python 3.9+ with SQLite. Use `--help` for the complete option list. It reports the current user's native and Node/Bun agent processes, including agy, with parent PID, CPU and memory percentages, uptime in seconds, process state, session and health. Zombies, confirmed orphans and suspects appear first. Unknown means there is insufficient evidence. A zombie needs its parent to reap it.
+
+```sh
+monitor-agent --json
+monitor-agent --pid 1234 --verbose
+monitor-agent --db ~/.local/share/opencode/opencode.db --port 4096
+monitor-agent --sessions sessions.json --kill-orphaned-agents
+monitor-agent --prune-snapshots
+monitor-agent --repair-claude /path/to/session.jsonl
+monitor-agent --update agy --update codex
+```
+
+OpenCode lookup uses an exact session ID from launch arguments, the local read-only database and optionally a specified loopback server. A recent event in the last 20,000 rows counts as activity. Use `--details` only in private to include title and message excerpts. Missing evidence stays unknown. `--verbose` reports lookup errors on stderr.
+
+Maintenance previews changes by default. Review the report before adding `--apply`. Use a trusted, current JSON array such as `[{"sessionId":"ses_123","status":"completed","live":false}]` for orphan cleanup. This sends SIGTERM to a revalidated tree only for a reparented agent with a matching terminal session and no active evidence. Linux pidfd support is required. Narrow the selection with `--pid` and choose a different signal with `--signal`. Snapshot pruning retains stores modified within 15 minutes, existing worktrees and stores with unreadable records. Stop agents before applying maintenance. Claude repair backs up the transcript to a new `.bak` file before removing empty thinking blocks. Explicit updates use the installed Claude or agy updater and Bun global installs for other tools.
+
+### Attached runs
+
+```sh
+start-agent --tool agy --working-directory . --prompt "Summarize this project" --plan-only --json --close-timeout-ms 0
+```
+
+Use `agy` or `antigravity` for a current CLI with headless print support. It accepts model, reasoning effort, additional directories and conversation resume. Use planning mode or `--skip-default-safety-flags` to avoid automatic permission bypass. The native print argument can be visible in the process list.
+
+`--json` requests native events for reliable completion detection. During attached collection, the default wait after a terminal event or recognized input request is 60 seconds. Set `--close-timeout-ms 0` to signal on the next poll. The library settings are `closeTimeoutMs` and `close_timeout`. Extra background wait defaults to zero. A successful native result survives commander-initiated termination. Prompts like “Waiting for user input” and “Press enter to continue” can be detected in plain output. Silence alone does not establish an input wait. Use `--timeout-ms` for an absolute deadline. Detached runs have their own lifecycle. Unix group cleanup cannot reach a descendant that creates a separate session.

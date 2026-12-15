@@ -1,3 +1,4 @@
+import { agyTool } from './agy.mjs';
 /**
  * Tool configurations and utilities
  * Provides configuration for different CLI agents: claude, codex, opencode, agent, gemini, qwen
@@ -20,6 +21,8 @@ export const tools = {
   agent: agentTool,
   gemini: geminiTool,
   qwen: qwenTool,
+  agy: agyTool,
+  antigravity: { ...agyTool, name: 'antigravity' },
 };
 
 /**

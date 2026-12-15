@@ -34,11 +34,11 @@ impl StdoutMessageReader {
         Self::default()
     }
 
-    /// Scan the complete lines added since the last call and return every
-    /// event parsed so far. A trailing partial line (or UTF-8 sequence) waits
+    /// Scan the balanced records added since the last call and return every
+    /// event parsed so far. A trailing partial value (or UTF-8 sequence) waits
     /// for the next call.
     pub fn read(&mut self, stdout: &str) -> &[Value] {
-        let end = stdout.rfind('\n').map_or(0, |index| index + 1);
+        let end = stdout.trim_end_matches(char::REPLACEMENT_CHARACTER).len();
         if end > self.scanned {
             for event in self.scanner.write(&stdout[self.scanned..end]) {
                 if let JsonRecordEvent::Json { value, .. } = event {
@@ -92,8 +92,8 @@ pub struct ResultCloseOutcome {
 impl Default for ResultCloseOptions {
     fn default() -> Self {
         Self {
-            close_timeout: None,
-            background_wait: None,
+            close_timeout: Some(Duration::from_secs(60)),
+            background_wait: Some(Duration::ZERO),
             poll: DEFAULT_RESULT_POLL,
             fail_fast_on_auth_error: false,
         }
@@ -130,6 +130,7 @@ pub async fn watch_process_exit(
     }
     let mut reader = StdoutMessageReader::new();
     let mut checked = 0;
+    let mut sizes = None;
     let mut result_at: Option<Instant> = None;
     let mut idle_at: Option<Instant> = None;
     while !handle.try_wait()? {
@@ -137,7 +138,13 @@ pub async fn watch_process_exit(
         if handle.try_wait()? {
             break;
         }
-        let messages = reader.read(&handle.peek_stdout());
+        let lengths = handle.output_lengths();
+        if result_at.is_none() && sizes == Some(lengths) {
+            continue;
+        }
+        sizes = Some(lengths);
+        let stdout = handle.peek_stdout();
+        let messages = reader.read(&stdout);
         if options.fail_fast_on_auth_error {
             let refusal = messages[checked..]
                 .iter()
@@ -152,7 +159,8 @@ pub async fn watch_process_exit(
         let Some(close_timeout) = options.close_timeout else {
             continue;
         };
-        if !has_final_result(tool, messages) {
+        let finished = has_final_result(tool, messages);
+        if !finished && !waiting_for_input(messages, &stdout, &handle.peek_stderr()) {
             result_at = None;
             idle_at = None;
             continue;
@@ -171,8 +179,32 @@ pub async fn watch_process_exit(
             .is_some_and(|wait| now - first_result >= wait + close_timeout);
         if idle_expired || background_expired {
             handle.terminate().await?;
-            return Ok(finish(handle.wait_for_exit().await?, true, None));
+            return Ok(finish(handle.wait_for_exit().await?, finished, None));
         }
     }
     Ok(finish(handle.wait_for_exit().await?, false, None))
+}
+
+fn waiting_for_input(messages: &[Value], stdout: &str, stderr: &str) -> bool {
+    static PROMPT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^(?:waiting for (?:user )?input[.:…]*|press enter to continue[.:…]*|.{0,160}\[y/n\]\s*[:?]?)$").expect("valid prompt pattern")
+    });
+    if matches!(
+        messages.last().and_then(|m| m["type"].as_str()),
+        Some("input_required" | "waiting_for_input" | "permission_request" | "control_request")
+    ) {
+        return true;
+    }
+    let line = if stderr.trim().is_empty() {
+        stdout
+    } else {
+        stderr
+    }
+    .trim_end()
+    .lines()
+    .next_back()
+    .unwrap_or("")
+    .trim();
+
+    line.len() < 256 && PROMPT.is_match(line)
 }

@@ -353,7 +353,16 @@ pub const CLAUDE_REASONING_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh"
 /// Codex `model_reasoning_effort` levels
 pub const CODEX_REASONING_EFFORTS: &[&str] = &["none", "minimal", "low", "medium", "high", "xhigh"];
 
-const TOOLS: &[&str] = &["claude", "codex", "opencode", "agent", "gemini", "qwen"];
+const TOOLS: &[&str] = &[
+    "claude",
+    "codex",
+    "opencode",
+    "agent",
+    "gemini",
+    "qwen",
+    "agy",
+    "antigravity",
+];
 
 pub(crate) const MAX_OUTPUT_TOKENS_ERROR: &str =
     "--max-output-tokens must be a positive safe integer";
@@ -401,6 +410,7 @@ pub fn launch_capabilities(tool: &str) -> LaunchCapabilities {
         // `--variant` names are defined by the model provider.
         "opencode" => (true, None, false, false, false, true, false),
         "gemini" => (false, None, false, false, true, false, false),
+        "agy" | "antigravity" => (true, None, false, false, true, false, false),
         "qwen" => (false, None, true, false, true, false, true),
         _ => (false, None, false, false, false, false, false),
     };

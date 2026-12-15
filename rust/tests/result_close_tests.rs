@@ -168,3 +168,52 @@ fn the_stdout_reader_waits_for_complete_lines() {
         2
     );
 }
+
+#[tokio::test]
+async fn immediate_input_wait_is_not_success() {
+    use agent_commander::{wait_for_exit_after_result, ResultCloseOptions};
+    assert_eq!(
+        ResultCloseOptions::default().close_timeout,
+        Some(Duration::from_secs(60))
+    );
+    let mut handle = agent_commander::executor::start_command(
+        "printf 'Waiting for user input' >&2; sleep 5",
+        false,
+    )
+    .await
+    .unwrap();
+    let (code, completed) = wait_for_exit_after_result(
+        &mut handle,
+        "opencode",
+        ResultCloseOptions {
+            close_timeout: Some(Duration::ZERO),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_ne!(code, 0);
+    assert!(!completed);
+}
+#[test]
+fn agy_native_turn() {
+    use agent_commander::{
+        command_builder::{build_agent_command, AgentCommandOptions},
+        has_final_result,
+    };
+    for name in ["agy", "antigravity"] {
+        let command = build_agent_command(&AgentCommandOptions {
+            tool: name.into(),
+            working_directory: ".".into(),
+            prompt: Some("hello".into()),
+            json: true,
+            ..Default::default()
+        });
+        assert!(command.contains("--print=hello"));
+        assert!(command.contains("--output-format stream-json"));
+        assert!(has_final_result(
+            name,
+            &[json!({"event":"result","result":{"status":"SUCCESS"}})]
+        ));
+    }
+}

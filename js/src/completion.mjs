@@ -51,6 +51,17 @@ function resultTurnState(event, type) {
 }
 
 function toolTurnState(tool, event, type) {
+  if (tool === 'agy' || tool === 'antigravity') {
+    const status =
+      event?.event === 'result' ? event.result?.status : event?.status;
+    return status
+      ? status === 'SUCCESS'
+        ? 'completed'
+        : 'failed'
+      : event?.event === 'init'
+        ? 'incomplete'
+        : null;
+  }
   if (tool === 'codex') {
     return codexTurnState(type);
   }

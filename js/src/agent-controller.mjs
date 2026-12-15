@@ -64,6 +64,7 @@ import {
   createStdoutMessageReader,
   hasFinalResult,
   waitForExitAfterResult,
+  DEFAULT_RESULT_CLOSE_MS,
 } from './result-close.mjs';
 import { PermissionRelay, askUnsupportedError } from './permissions/index.mjs';
 import {
@@ -79,6 +80,8 @@ const PROMPT_FILE_TOOLS = new Set([
   'opencode',
   'agent',
   'qwen',
+  'agy',
+  'antigravity',
   'gemini',
 ]);
 
@@ -698,6 +701,7 @@ export class AgentController {
       attached: true,
       signalHandlers: this.config.handleSignals,
       timeoutMs: this.config.timeoutMs,
+      closeTimeoutMs: this.config.closeTimeoutMs,
     });
 
     const launchOptions = this.launchOptions();
@@ -867,7 +871,18 @@ export class AgentController {
     if (this.relayActive) {
       this.permissionRelay = new PermissionRelay({
         tool,
-        onRequest: this.config.onPermissionRequest,
+        onRequest: async (request) => {
+          this.permissionPendingSince ??= Date.now();
+          this.pendingPermissions = (this.pendingPermissions ?? 0) + 1;
+          try {
+            return await this.config.onPermissionRequest(request);
+          } finally {
+            this.pendingPermissions -= 1;
+            if (this.pendingPermissions === 0) {
+              this.permissionPendingSince = null;
+            }
+          }
+        },
         write: (line) => this.processHandle.writeStdin(line),
       });
     }
@@ -949,6 +964,14 @@ export class AgentController {
           this.currentMessages().slice(this.messagesAtLastInput)
         )
       ) {
+        if (
+          Number.isFinite(this.permissionPendingSince) &&
+          Date.now() - this.permissionPendingSince >=
+            (this.closeTimeoutMs ?? DEFAULT_RESULT_CLOSE_MS)
+        ) {
+          this.processHandle.terminate();
+          break;
+        }
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }
@@ -1055,6 +1078,10 @@ export class AgentController {
       waitForExit: () => processHandle.waitForExit(),
       terminate: () => processHandle.terminate(),
       readMessages: () => this.currentMessages(),
+      readOutput: () => {
+        const { stdout, stderr } = processHandle.getOutput();
+        return stderr?.trimEnd() || stdout || '';
+      },
       closeTimeoutMs,
       backgroundWaitMs,
     });
