@@ -293,10 +293,10 @@ pub struct AgentStopOptions {
     /// If true, just show the command
     pub dry_run: bool,
     /// Stop a process that stays this long after its final result once no
-    /// background task runs (hive-mind#1280); `None` waits for it to exit
+    /// background task runs. Defaults to the start setting or 60 seconds.
     pub close_timeout: Option<std::time::Duration>,
     /// Extra time a process may stay after its result while background tasks
-    /// run; `None` leaves them to the tool's own ceiling
+    /// run. No extra time by default.
     pub background_wait: Option<std::time::Duration>,
     /// The caller already stopped the process after its final result
     pub terminated_after_result: bool,
@@ -316,7 +316,7 @@ pub struct Agent {
 fn supports_prompt_file_input(tool: &str) -> bool {
     matches!(
         tool,
-        "claude" | "codex" | "opencode" | "agent" | "qwen" | "gemini"
+        "claude" | "codex" | "opencode" | "agent" | "qwen" | "gemini" | "agy" | "antigravity"
     )
 }
 
@@ -383,7 +383,10 @@ impl Agent {
         if options.isolation == "docker" && options.container_name.is_none() {
             return Err("container_name is required for docker isolation".to_string());
         }
-        if (options.read_only || options.plan_only) && !supports_read_only(&options.tool) {
+        if (options.read_only || options.plan_only)
+            && !supports_read_only(&options.tool)
+            && !(options.plan_only && matches!(options.tool.as_str(), "agy" | "antigravity"))
+        {
             return Err(read_only_unsupported_error(&options.tool));
         }
         if options.approve_each && !supports_ask(&options.tool) {
@@ -785,8 +788,11 @@ impl Agent {
                 handle.set_deadline_grace(grace);
             }
             let close = ResultCloseOptions {
-                close_timeout,
-                background_wait: stop_options.background_wait,
+                close_timeout: close_timeout
+                    .or_else(|| ResultCloseOptions::default().close_timeout),
+                background_wait: stop_options
+                    .background_wait
+                    .or(Some(std::time::Duration::ZERO)),
                 fail_fast_on_auth_error: self.options.fail_fast_on_auth_error.unwrap_or(gateway),
                 ..Default::default()
             };
@@ -847,6 +853,9 @@ impl Agent {
                     }
                     "agent" => {
                         self.session_id = tools::agent::extract_session_id(stdout);
+                    }
+                    "agy" | "antigravity" => {
+                        self.session_id = tools::agy::extract_session_id(stdout);
                     }
                     "qwen" => self.session_id = tools::qwen::extract_session_id(stdout),
                     "gemini" => self.session_id = tools::gemini::extract_session_id(stdout),

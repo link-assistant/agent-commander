@@ -77,3 +77,7 @@ default_trait_access = "allow"
 lto = true
 codegen-units = 1
 strip = true
+
+[[bin]]
+name = "monitor-agent"
+path = "src/bin/monitor_agent.rs"

@@ -110,6 +110,18 @@ export async function executeCommand(command, options = {}) {
   return { exitCode, signal, stdout, stderr, command };
 }
 
+// A descendant can redirect both pipes and survive the wrapper.
+async function closeDescendants(pid, signalGroup) {
+  if (process.platform === 'win32' || !isProcessGroupAlive(pid)) {
+    return;
+  }
+  signalGroup('SIGTERM');
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  if (isProcessGroupAlive(pid)) {
+    signalGroup('SIGKILL');
+  }
+}
+
 /**
  * Start a command execution without waiting for completion
  * @param {string} command - Command to execute
@@ -238,15 +250,15 @@ export async function startCommand(command, options = {}) {
     drainTimer.unref?.();
   });
 
-  child.on('close', (code, exitSignal) => {
+  child.on('close', async (code, exitSignal) => {
+    if (!hasExited) {
+      await closeDescendants(child.pid, signalGroup);
+    }
     for (const timer of killTimers) {
       clearTimeout(timer);
     }
     finish({ code, signal: exitSignal });
   });
-
-  // Give the stream a moment to start
-  await Promise.resolve();
 
   return {
     command,

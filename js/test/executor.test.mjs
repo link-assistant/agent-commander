@@ -170,3 +170,16 @@ test(
     assert.ok(await groupGone(pid));
   }
 );
+
+test(
+  'wrapper exit reclaims descendants with redirected pipes',
+  unix,
+  async () => {
+    const handle = await startCommand(
+      'sleep 10 </dev/null >/dev/null 2>&1 & exit 0',
+      { attached: false }
+    );
+    assert.strictEqual(await handle.waitForExit(), 0);
+    assert.ok(await groupGone(handle.process.pid));
+  }
+);

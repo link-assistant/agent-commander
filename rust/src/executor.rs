@@ -303,6 +303,15 @@ impl ProcessHandle {
                 }
             }
         }
+        // Redirected descendants may outlive both pipe readers.
+        #[cfg(unix)]
+        if let Some(pid) = self.pid {
+            if is_process_group_alive(pid).await {
+                let _ = kill_group(pid, "TERM").await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                let _ = kill_group(pid, "KILL").await;
+            }
+        }
         self.stdout = read_buffer(&self.stdout_buffer);
         self.stderr = read_buffer(&self.stderr_buffer);
         let (code, signal) = normalize_exit(status);
@@ -382,6 +391,13 @@ impl ProcessHandle {
     /// Stdout read so far, also while the process runs.
     pub fn peek_stdout(&self) -> String {
         read_buffer(&self.stdout_buffer)
+    }
+    pub(crate) fn output_lengths(&self) -> (usize, usize) {
+        let len = |b: &Buffer| b.lock().unwrap_or_else(|e| e.into_inner()).len();
+        (len(&self.stdout_buffer), len(&self.stderr_buffer))
+    }
+    pub(crate) fn peek_stderr(&self) -> String {
+        read_buffer(&self.stderr_buffer)
     }
     /// Signal that ended the process, after waiting for completion.
     pub const fn signal(&self) -> Option<&'static str> {

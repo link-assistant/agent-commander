@@ -63,6 +63,7 @@ async fn main() {
         replay_user_messages: options.replay_user_messages,
         session_id: options.session_id,
         fork_session: options.fork_session,
+        json: options.json,
         read_only: options.read_only,
         plan_only: options.plan_only,
         approve_each: options.approve_each,
@@ -119,6 +120,9 @@ async fn main() {
             Ok(result) => {
                 if result.error_type.as_deref() == Some("timeout") {
                     eprintln!("The agent exceeded its run deadline.");
+                }
+                if result.metadata.terminated_after_result && result.metadata.success {
+                    std::process::exit(0);
                 }
                 std::process::exit(result.exit_code.unwrap_or(124));
             }

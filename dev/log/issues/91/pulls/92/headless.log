@@ -1,0 +1,6 @@
+{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-91"}}
+Terminated
+js/bin/start-agent.mjs passed
+{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-91"}}
+Terminated
+rust/target/debug/start-agent passed

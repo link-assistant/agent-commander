@@ -2,6 +2,7 @@
 //! Provides configuration for different CLI agents: claude, codex, opencode, agent, gemini, qwen
 
 pub mod agent;
+pub mod agy;
 pub mod claude;
 pub mod codex;
 pub mod gemini;
@@ -215,6 +216,9 @@ impl ToolRegistry {
         tools.insert("agent", Box::new(AgentTool::default()));
         tools.insert("gemini", Box::new(GeminiTool::default()));
         tools.insert("qwen", Box::new(QwenTool::default()));
+        for name in ["agy", "antigravity"] {
+            tools.insert(name, Box::new(agy::Agy(name)));
+        }
         Self { tools }
     }
 
@@ -249,8 +253,9 @@ pub fn get_tool(tool_name: &str) -> Result<Box<dyn Tool + Send + Sync>, String> 
         "agent" => Ok(Box::new(AgentTool::default())),
         "gemini" => Ok(Box::new(GeminiTool::default())),
         "qwen" => Ok(Box::new(QwenTool::default())),
+        "agy"=>Ok(Box::new(agy::Agy("agy"))), "antigravity"=>Ok(Box::new(agy::Agy("antigravity"))),
         _ => Err(format!(
-            "Unknown tool: {}. Available tools: claude, codex, opencode, agent, gemini, qwen",
+            "Unknown tool: {}. Available tools: claude, codex, opencode, agent, gemini, qwen, agy, antigravity",
             tool_name
         )),
     }
@@ -258,7 +263,16 @@ pub fn get_tool(tool_name: &str) -> Result<Box<dyn Tool + Send + Sync>, String> 
 
 /// List available tools
 pub fn list_tools() -> Vec<&'static str> {
-    vec!["claude", "codex", "opencode", "agent", "gemini", "qwen"]
+    vec![
+        "claude",
+        "codex",
+        "opencode",
+        "agent",
+        "gemini",
+        "qwen",
+        "agy",
+        "antigravity",
+    ]
 }
 
 /// Check if a tool is supported
@@ -269,7 +283,17 @@ pub fn list_tools() -> Vec<&'static str> {
 /// # Returns
 /// True if tool is supported
 pub fn is_tool_supported(tool_name: &str) -> bool {
-    ["claude", "codex", "opencode", "agent", "gemini", "qwen"].contains(&tool_name)
+    [
+        "claude",
+        "codex",
+        "opencode",
+        "agent",
+        "gemini",
+        "qwen",
+        "agy",
+        "antigravity",
+    ]
+    .contains(&tool_name)
 }
 
 // Tests are in rust/tests/tools_tests.rs

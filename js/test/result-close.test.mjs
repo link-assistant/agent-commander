@@ -130,3 +130,84 @@ test('cancel() before the result is a failure', unix, async () => {
   assert.strictEqual(result.metadata.signal, 'SIGTERM');
   assert.strictEqual(result.metadata.errorType, 'signal');
 });
+
+test(
+  'all native terminal events close immediately with zero grace',
+  unix,
+  async () => {
+    const { DEFAULT_RESULT_CLOSE_MS, waitForExitAfterResult } =
+      await import('../src/result-close.mjs');
+    assert.strictEqual(DEFAULT_RESULT_CLOSE_MS, 60000);
+    for (const tool of [
+      'claude',
+      'codex',
+      'opencode',
+      'agent',
+      'gemini',
+      'qwen',
+      'agy',
+      'antigravity',
+    ]) {
+      const event =
+        {
+          codex: { type: 'turn.completed' },
+          agent: { type: 'step_finish' },
+          opencode: { type: 'step_finish' },
+          agy: { event: 'result', result: { status: 'SUCCESS' } },
+          antigravity: { status: 'SUCCESS' },
+        }[tool] ?? events.result;
+      let resolve;
+      const exit = new Promise((done) => {
+        resolve = done;
+      });
+      const result = await waitForExitAfterResult({
+        tool,
+        waitForExit: () => exit,
+        terminate: () => resolve(143),
+        readMessages: () => [event],
+        pollMs: 1,
+        closeTimeoutMs: 0,
+      });
+      assert.strictEqual(result.terminatedAfterResult, true, tool);
+    }
+  }
+);
+test(
+  'input prompt closes without claiming a completed turn',
+  unix,
+  async () => {
+    const controller = agent({
+      tool: 'opencode',
+      workingDirectory: tmpdir(),
+      prompt: 'hi',
+      toolOverrides: {
+        buildCommand: () => "printf 'Waiting for user input' >&2; sleep 5",
+      },
+    });
+    await controller.start({ attached: false, closeTimeoutMs: 0 });
+    const result = await controller.stop();
+    assert.notStrictEqual(result.exitCode, 0);
+  }
+);
+test('Antigravity parses the conversation and launches in print mode', async () => {
+  const { getTool } = await import('../src/tools/index.mjs');
+  const tool = getTool({ toolName: 'antigravity' });
+  const command = tool.buildCommand({
+    prompt: 'hello',
+    json: true,
+    resume: 'conv1234',
+    additionalDirectories: 'workspace',
+    model: 'gemini-3-pro',
+    reasoningEffort: 'max',
+  });
+  assert.match(
+    command,
+    /agy .*--effort xhigh --conversation conv1234 --add-dir workspace --output-format stream-json --print=hello/
+  );
+  assert.strictEqual(
+    tool.extractSessionId({
+      output: '{"event":"result","result":{"conversation_id":"abc"}}',
+    }),
+    'abc'
+  );
+});

@@ -102,11 +102,10 @@ export function agent(options) {
      * @param {Object} [stopOptions] - Stop options
      * @param {boolean} [stopOptions.dryRun] - If true, just show the command
      * @param {number} [stopOptions.closeTimeoutMs] - Stop a process that stays
-     *   this long after its final result. This also overrides the deadline
+     *   this long after its final result (default 60000 ms). This also overrides the deadline
      *   termination grace when collection begins before expiry
      * @param {number} [stopOptions.backgroundWaitMs] - Extra time granted while
-     *   Claude background tasks still run; leaves them to Claude's own print
-     *   wait ceiling when omitted
+     *   Claude background tasks still run (default 0)
      * @returns {Promise<Object>} Result with exitCode, output, session info, usage, and metadata
      */
     stop: (stopOptions) => controller.stop(stopOptions),
