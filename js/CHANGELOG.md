@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.19.0
+
+### Minor Changes
+
+- 753d1ee: Add monitor-agent and Antigravity support. Close lingering attached runs after one minute and clean up surviving process group members.
+
 ## 0.18.1
 
 ### Patch Changes
