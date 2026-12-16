@@ -1,0 +1,309 @@
+Scan changed commits for secrets	Set up job	﻿2026-12-16T09:23:00.3995822Z Current runner version: '2.338.2'
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4024133Z ##[group]Runner Image Provisioner
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4025576Z Hosted Compute Agent
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4026298Z Version: 20261111.635
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4027039Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4028099Z Build Date: 2026-11-11T01:49:01Z
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4028936Z Worker ID: {a8fce6f3-2e75-456b-b373-2cc29fa159fc}
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4029867Z Region: eastus2
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4030697Z Cloud: Azure
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4031327Z ##[endgroup]
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4033166Z ##[group]Operating System
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4033946Z Ubuntu
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4034706Z 24.04.5
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4035322Z LTS
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4035984Z ##[endgroup]
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4036721Z ##[group]Runner Image
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4037457Z Image: ubuntu-24.04
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4038228Z Version: 20261129.29.1
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4039539Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4042313Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4043599Z ##[endgroup]
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4044993Z ##[group]GITHUB_TOKEN Permissions
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4047112Z Contents: read
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4047874Z Metadata: read
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4048647Z ##[endgroup]
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4051371Z Secret source: Actions
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4052581Z Cache mode: write
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4053464Z Prepare workflow directory
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4416045Z Prepare all required actions
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.4496224Z Getting action download info
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:00.7527767Z Download action repository 'actions/checkout@v7' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+Scan changed commits for secrets	Set up job	2026-12-16T09:23:01.1352107Z Complete job name: Scan changed commits for secrets
+Scan changed commits for secrets	Run actions/checkout@v7	﻿2026-12-16T09:23:01.2361106Z ##[group]Run actions/checkout@v7
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2361818Z with:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2362180Z   persist-credentials: false
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2362617Z   fetch-depth: 0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2363006Z   repository: link-assistant/agent-commander
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2365923Z   token: ***
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2366271Z   ssh-strict: true
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2366622Z   ssh-user: git
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2366968Z   clean: true
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2367337Z   sparse-checkout-cone-mode: true
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2367768Z   fetch-tags: false
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2368121Z   show-progress: true
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2368475Z   lfs: false
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2368807Z   submodules: false
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2369165Z   set-safe-directory: true
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2369563Z   allow-unsafe-pr-checkout: false
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.2370109Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.6623759Z Syncing repository: link-assistant/agent-commander
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.6625239Z ##[group]Getting Git version info
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.6625859Z Working directory is '/home/runner/work/agent-commander/agent-commander'
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.6626786Z [command]/usr/bin/git version
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7244792Z git version 2.56.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7267454Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7275932Z Temporarily overriding HOME='/home/runner/work/_temp/add92df4-99fe-4524-bdc8-1d406c8f1f96' before making global git config changes
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7277740Z Adding repository directory to the temporary git global config as a safe directory
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7279632Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/agent-commander/agent-commander
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7331775Z Deleting the contents of '/home/runner/work/agent-commander/agent-commander'
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7336474Z ##[group]Determining repository object format
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7337911Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7339161Z ##[group]Initializing the repository
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7341271Z [command]/usr/bin/git init /home/runner/work/agent-commander/agent-commander
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7468443Z hint: Using 'master' as the name for the initial branch. This default branch name
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7469675Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7470994Z hint: to use in all of your new repositories, which will suppress this warning,
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7471616Z hint: call:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7471979Z hint:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7472607Z hint: 	git config --global init.defaultBranch <name>
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7473149Z hint:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7473651Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7474408Z hint: 'development'. The just-created branch can be renamed via this command:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7475020Z hint:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7475566Z hint: 	git branch -m <name>
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7476161Z hint:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7476941Z hint: Disable this message with "git config set advice.defaultBranchName false"
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7478295Z Initialized empty Git repository in /home/runner/work/agent-commander/agent-commander/.git/
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7487102Z [command]/usr/bin/git remote add origin https://github.com/link-assistant/agent-commander
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7650491Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7651777Z ##[group]Disabling automatic garbage collection
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7653624Z [command]/usr/bin/git config --local gc.auto 0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7690765Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7692171Z ##[group]Setting up auth
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7692875Z Removing SSH command configuration
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7696048Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.7749056Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8073131Z Removing HTTP extra header
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8077785Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8117074Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8315211Z Removing includeIf entries pointing to credentials config files
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8319952Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8357551Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8559416Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8599808Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/agent-commander/agent-commander/.git.path /home/runner/work/_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8635800Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/agent-commander/agent-commander/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8672129Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8709355Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8742712Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8743318Z ##[group]Fetching the repository
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:01.8747873Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +2f323138f4516a56ff08afbff90034d13bcb1fc8:refs/remotes/pull/94/merge
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5325705Z From https://github.com/link-assistant/agent-commander
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5327660Z  * [new branch]      issue-1-c8d1af916e89                     -> origin/issue-1-c8d1af916e89
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5329827Z  * [new branch]      issue-11-eb21e33818d4                    -> origin/issue-11-eb21e33818d4
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5331802Z  * [new branch]      issue-13-220067e99d36                    -> origin/issue-13-220067e99d36
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5333488Z  * [new branch]      issue-15-47049ece53b4                    -> origin/issue-15-47049ece53b4
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5335299Z  * [new branch]      issue-17-267367fc59e2                    -> origin/issue-17-267367fc59e2
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5337284Z  * [new branch]      issue-19-996ed717d996                    -> origin/issue-19-996ed717d996
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5339380Z  * [new branch]      issue-20-a0748a2bdfb0                    -> origin/issue-20-a0748a2bdfb0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5341515Z  * [new branch]      issue-22-5e0a7d1a9d81                    -> origin/issue-22-5e0a7d1a9d81
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5343487Z  * [new branch]      issue-25-686d3d3f4984                    -> origin/issue-25-686d3d3f4984
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5345440Z  * [new branch]      issue-27-f689ab66c37e                    -> origin/issue-27-f689ab66c37e
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5347642Z  * [new branch]      issue-29-84cd08d4a8e1                    -> origin/issue-29-84cd08d4a8e1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5349866Z  * [new branch]      issue-3-97c6556ec6f2                     -> origin/issue-3-97c6556ec6f2
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5352279Z  * [new branch]      issue-30-8c5f17bd4047                    -> origin/issue-30-8c5f17bd4047
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5354136Z  * [new branch]      issue-33-6b3871b839ae                    -> origin/issue-33-6b3871b839ae
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5356003Z  * [new branch]      issue-35-02ed5d9c0295                    -> origin/issue-35-02ed5d9c0295
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5357887Z  * [new branch]      issue-37-412bfc0d3e5a                    -> origin/issue-37-412bfc0d3e5a
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5359936Z  * [new branch]      issue-39-15508d68b466                    -> origin/issue-39-15508d68b466
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5362240Z  * [new branch]      issue-4-aa08c2477ecb                     -> origin/issue-4-aa08c2477ecb
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5364594Z  * [new branch]      issue-40-4903ca5eeb15                    -> origin/issue-40-4903ca5eeb15
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5366495Z  * [new branch]      issue-46-4753eee86095                    -> origin/issue-46-4753eee86095
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5368535Z  * [new branch]      issue-48-clean-consumer-install          -> origin/issue-48-clean-consumer-install
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5370878Z  * [new branch]      issue-50-da2c3230ff68                    -> origin/issue-50-da2c3230ff68
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5372818Z  * [new branch]      issue-53-e1c538ae96f4                    -> origin/issue-53-e1c538ae96f4
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5374728Z  * [new branch]      issue-55-244c41e71107                    -> origin/issue-55-244c41e71107
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5376692Z  * [new branch]      issue-57-78ec18ab83ff                    -> origin/issue-57-78ec18ab83ff
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5378607Z  * [new branch]      issue-6-048b09061e59                     -> origin/issue-6-048b09061e59
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5380821Z  * [new branch]      issue-61-c1ec9c321052                    -> origin/issue-61-c1ec9c321052
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5382774Z  * [new branch]      issue-63-7c671b5863eb                    -> origin/issue-63-7c671b5863eb
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5384833Z  * [new branch]      issue-65-6c90dc751811                    -> origin/issue-65-6c90dc751811
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5386738Z  * [new branch]      issue-70-be93c255d99f                    -> origin/issue-70-be93c255d99f
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5388604Z  * [new branch]      issue-72-d883d09ce2b8                    -> origin/issue-72-d883d09ce2b8
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5390499Z  * [new branch]      issue-74-e5f1283beaa7                    -> origin/issue-74-e5f1283beaa7
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5392607Z  * [new branch]      issue-79-60c4a868879b                    -> origin/issue-79-60c4a868879b
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5394523Z  * [new branch]      issue-841-722d23014d4b                   -> origin/issue-841-722d23014d4b
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5396616Z  * [new branch]      issue-85-5242616c4360                    -> origin/issue-85-5242616c4360
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5398485Z  * [new branch]      issue-89-6c47bb817af8                    -> origin/issue-89-6c47bb817af8
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5400330Z  * [new branch]      issue-9-8d70547af543                     -> origin/issue-9-8d70547af543
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5402376Z  * [new branch]      issue-91-25dca6bc87ec                    -> origin/issue-91-25dca6bc87ec
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5404316Z  * [new branch]      issue-93-af585107f8df                    -> origin/issue-93-af585107f8df
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5405998Z  * [new branch]      main                                     -> origin/main
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5407814Z  * [new branch]      prm/publish-jobs-1791903039319           -> origin/prm/publish-jobs-1791903039319
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5409586Z  * [new tag]         js_0.10.0                                -> js_0.10.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5411062Z  * [new tag]         js_0.10.1                                -> js_0.10.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5412391Z  * [new tag]         js_0.11.0                                -> js_0.11.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5413708Z  * [new tag]         js_0.11.1                                -> js_0.11.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5415026Z  * [new tag]         js_0.12.0                                -> js_0.12.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5416336Z  * [new tag]         js_0.13.0                                -> js_0.13.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5417670Z  * [new tag]         js_0.14.0                                -> js_0.14.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5418962Z  * [new tag]         js_0.15.0                                -> js_0.15.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5420846Z  * [new tag]         js_0.15.1                                -> js_0.15.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5422763Z  * [new tag]         js_0.16.0                                -> js_0.16.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5424938Z  * [new tag]         js_0.17.0                                -> js_0.17.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5426799Z  * [new tag]         js_0.18.0                                -> js_0.18.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5428656Z  * [new tag]         js_0.18.1                                -> js_0.18.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5430409Z  * [new tag]         js_0.19.0                                -> js_0.19.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5432260Z  * [new tag]         js_0.4.2                                 -> js_0.4.2
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5433789Z  * [new tag]         js_0.4.3                                 -> js_0.4.3
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5435210Z  * [new tag]         js_0.5.0                                 -> js_0.5.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5436706Z  * [new tag]         js_0.6.0                                 -> js_0.6.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5438423Z  * [new tag]         js_0.6.1                                 -> js_0.6.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5440027Z  * [new tag]         js_0.6.2                                 -> js_0.6.2
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5441570Z  * [new tag]         js_0.7.0                                 -> js_0.7.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5442891Z  * [new tag]         js_0.8.0                                 -> js_0.8.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5444208Z  * [new tag]         js_0.9.0                                 -> js_0.9.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5445530Z  * [new tag]         js_0.9.1                                 -> js_0.9.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5446873Z  * [new tag]         rust_0.2.0                               -> rust_0.2.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5448358Z  * [new tag]         rust_0.2.1                               -> rust_0.2.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5449778Z  * [new tag]         rust_0.2.2                               -> rust_0.2.2
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5451317Z  * [new tag]         rust_0.2.3                               -> rust_0.2.3
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5452685Z  * [new tag]         rust_0.2.4                               -> rust_0.2.4
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5454065Z  * [new tag]         rust_0.2.5                               -> rust_0.2.5
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5455436Z  * [new tag]         rust_0.2.6                               -> rust_0.2.6
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5456954Z  * [new tag]         rust_0.2.7                               -> rust_0.2.7
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5458309Z  * [new tag]         rust_0.3.0                               -> rust_0.3.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5459691Z  * [new tag]         rust_0.3.1                               -> rust_0.3.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5461209Z  * [new tag]         rust_0.3.2                               -> rust_0.3.2
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5462561Z  * [new tag]         rust_0.4.0                               -> rust_0.4.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5463917Z  * [new tag]         rust_0.5.0                               -> rust_0.5.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5465267Z  * [new tag]         rust_0.5.1                               -> rust_0.5.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5466616Z  * [new tag]         rust_0.5.2                               -> rust_0.5.2
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5467975Z  * [new tag]         rust_0.5.3                               -> rust_0.5.3
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5469309Z  * [new tag]         rust_0.6.0                               -> rust_0.6.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5470788Z  * [new tag]         rust_0.7.0                               -> rust_0.7.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5472162Z  * [new tag]         rust_0.8.0                               -> rust_0.8.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5473624Z  * [new tag]         rust_0.8.1                               -> rust_0.8.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5475309Z  * [new tag]         rust_0.9.0                               -> rust_0.9.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5476681Z  * [new tag]         v0.2.0                                   -> v0.2.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5478229Z  * [new tag]         v0.3.0                                   -> v0.3.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5479745Z  * [new tag]         v0.4.0                                   -> v0.4.0
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5481150Z  * [new tag]         v0.4.1                                   -> v0.4.1
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5482668Z  * [new ref]         2f323138f4516a56ff08afbff90034d13bcb1fc8 -> pull/94/merge
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5485513Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5486663Z ##[group]Determining the checkout info
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5488051Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5488891Z [command]/usr/bin/git sparse-checkout disable
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5491329Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5493940Z ##[group]Checking out the ref
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.5495112Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/94/merge
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6449011Z Note: switching to 'refs/remotes/pull/94/merge'.
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6451287Z
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6452026Z You are in 'detached HEAD' state. You can look around, make experimental
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6453614Z changes and commit them, and you can discard any commits you make in this
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6455172Z state without impacting any branches by switching back to a branch.
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6456133Z
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6456722Z If you want to create a new branch to retain commits you create, you may
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6458155Z do so (now or later) by using -c with the switch command. Example:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6458991Z
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6459318Z   git switch -c <new-branch-name>
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6459889Z
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6460199Z Or undo this operation with:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6460894Z
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6461173Z   git switch -
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6461622Z
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6462448Z Turn off this advice by setting config variable advice.detachedHead to false
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6463485Z
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6464630Z HEAD is now at 2f32313 Merge 2834a86bf01b73c072c3844690ade7487e8fce19 into e1d7fe087095753a5a6cf8f2a66bc6592ccebd5f
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6468358Z ##[endgroup]
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6515214Z [command]/usr/bin/git log -1 --format=%H
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6546685Z 2f323138f4516a56ff08afbff90034d13bcb1fc8
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6555579Z ##[group]Removing auth
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6556839Z Removing SSH command configuration
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6559262Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6598900Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6808136Z Removing HTTP extra header
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6811736Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.6849337Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7058218Z Removing includeIf entries pointing to credentials config files
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7061008Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7093529Z includeif.gitdir:/home/runner/work/agent-commander/agent-commander/.git.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7096259Z includeif.gitdir:/home/runner/work/agent-commander/agent-commander/.git/worktrees/*.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7098657Z includeif.gitdir:/github/workspace/.git.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7100394Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7105451Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/agent-commander/agent-commander/.git.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7133910Z /home/runner/work/_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7144093Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/agent-commander/agent-commander/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-e236e6d5\-16fa\-428b\-a15c\-f92babfb1a1c\.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7192248Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/agent-commander/agent-commander/.git/worktrees/*.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7226292Z /home/runner/work/_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7234794Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/agent-commander/agent-commander/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-e236e6d5\-16fa\-428b\-a15c\-f92babfb1a1c\.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7271600Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7300468Z /github/runner_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7308804Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-e236e6d5\-16fa\-428b\-a15c\-f92babfb1a1c\.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7348091Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7377297Z /github/runner_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7386027Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-e236e6d5\-16fa\-428b\-a15c\-f92babfb1a1c\.config
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7424878Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7624884Z Removing credentials config '/home/runner/work/_temp/git-credentials-e236e6d5-16fa-428b-a15c-f92babfb1a1c.config'
+Scan changed commits for secrets	Run actions/checkout@v7	2026-12-16T09:23:02.7633011Z ##[endgroup]
+Scan changed commits for secrets	Run Gitleaks	﻿2026-12-16T09:23:02.7926234Z ##[group]Run image=ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb # v8.30.1
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7929084Z ^[[36;1mimage=ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb # v8.30.1^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7931509Z ^[[36;1mif [[ "$DIFF_BASE" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$DIFF_BASE" HEAD; then^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7932968Z ^[[36;1m  scan=(git --log-opts="$DIFF_BASE..HEAD")^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7934107Z ^[[36;1melse^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7935189Z ^[[36;1m  echo '::notice::No verified comparison base. Scanning the checked-out files.'^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7936501Z ^[[36;1m  scan=(dir)^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7937184Z ^[[36;1mfi^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7938094Z ^[[36;1mdocker run --rm --network none --user "$(id -u):$(id -g)" \^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7939367Z ^[[36;1m  --volume "$PWD:/repo:ro" "$image" "${scan[@]}" \^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7940512Z ^[[36;1m  --config /repo/.gitleaks.toml --redact /repo^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7982899Z shell: /usr/bin/bash -e {0}
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7983666Z env:
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7984369Z   DIFF_BASE: e1d7fe087095753a5a6cf8f2a66bc6592ccebd5f
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:02.7985299Z ##[endgroup]
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:03.2166849Z Unable to find image 'ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb' locally
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:03.9396563Z ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb: Pulling from gitleaks/gitleaks
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:03.9402825Z d49a2dee86fb: Pulling fs layer
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:03.9403522Z d92b655ae8e2: Pulling fs layer
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:03.9404081Z 61fdfd7c0175: Pulling fs layer
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:03.9404548Z a43ab0c74cc4: Pulling fs layer
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:03.9404978Z a43ab0c74cc4: Waiting
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.1058585Z d92b655ae8e2: Verifying Checksum
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.1059113Z d92b655ae8e2: Download complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.1221530Z d49a2dee86fb: Verifying Checksum
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.1222189Z d49a2dee86fb: Download complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.2032067Z d49a2dee86fb: Pull complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.2139295Z a43ab0c74cc4: Download complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.8932982Z 61fdfd7c0175: Verifying Checksum
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.8933548Z 61fdfd7c0175: Download complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:04.9769646Z d92b655ae8e2: Pull complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.2110001Z 61fdfd7c0175: Pull complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.2199197Z a43ab0c74cc4: Pull complete
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.2236804Z Digest: sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.2252196Z Status: Downloaded newer image for ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4083751Z
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4084531Z     ○
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4084991Z     │╲
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4085248Z     │ ○
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4085484Z     ○ ░
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4085740Z     ░    gitleaks
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4085934Z
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4394959Z ^[[90m9:23AM^[[0m ^[[32mINF^[[0m ^[[1m1 commits scanned.^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4395669Z ^[[90m9:23AM^[[0m ^[[32mINF^[[0m ^[[1mscanned ~176 bytes (176 bytes) in 31.2ms^[[0m
+Scan changed commits for secrets	Run Gitleaks	2026-12-16T09:23:05.4396671Z ^[[90m9:23AM^[[0m ^[[32mINF^[[0m ^[[1mno leaks found^[[0m
+Scan changed commits for secrets	Post Run actions/checkout@v7	﻿2026-12-16T09:23:05.4931507Z Post job cleanup.
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5618686Z [command]/usr/bin/git version
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5655468Z git version 2.56.1
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5686324Z Temporarily overriding HOME='/home/runner/work/_temp/43a8d3fb-a244-4065-81d2-d25e9de86693' before making global git config changes
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5687407Z Adding repository directory to the temporary git global config as a safe directory
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5690801Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/agent-commander/agent-commander
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5721880Z Removing SSH command configuration
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5727429Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.5784511Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.6004400Z Removing HTTP extra header
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.6008586Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.6043314Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.6265654Z Removing includeIf entries pointing to credentials config files
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.6276005Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+Scan changed commits for secrets	Post Run actions/checkout@v7	2026-12-16T09:23:05.6309494Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Scan changed commits for secrets	Complete job	﻿2026-12-16T09:23:05.6669491Z Cleaning up orphan processes

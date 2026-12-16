@@ -1,0 +1,2 @@
+js/bin/monitor-agent.mjs watch, preview, PID protection and leaf SIGTERM passed
+rust/target/debug/monitor-agent watch, preview, PID protection and leaf SIGTERM passed

@@ -46,7 +46,7 @@ def identify(name, args):
 
 
 def processes():
-    # Keep argv and environment out of the report, including verbose logs.
+    # Never report full command lines or environment variables.
     lines = subprocess.check_output(
         ['ps', '-u', str(os.getuid()), '-o', 'pid=,ppid=,pcpu=,pmem=,etimes=,stat=,comm='],
         env={**os.environ, 'LC_ALL': 'C'}, text=True, errors='replace')
@@ -56,13 +56,22 @@ def processes():
         root = Path('/proc') / pid
         try:
             args = (root / 'cmdline').read_bytes().decode(errors='replace').split('\0')
-            start = (root / 'stat').read_text().rsplit(')', 1)[1].split()[19]
+            stat = (root / 'stat').read_bytes().rsplit(b')', 1)[1].split()
+            start = stat[19].decode()
+            if int(stat[1]) != int(parent):
+                continue
         except (OSError, UnicodeError, IndexError):
             continue
         tool, session = identify(name, args)
+        if (args and Path(args[0]).name in ('node', 'bun', 'deno') and len(args) > 1
+                and args[1].startswith('/')):
+            launcher = Path(args[1]).name
+        else:
+            launcher = None
         rows[int(pid)] = dict(pid=int(pid), ppid=int(parent), cpu=float(cpu),
                               mem=float(mem), uptime=int(age), state=state,
-                              tool=tool, session=session, start=start)
+                              tool=tool, session=session, start=start, name=name, launcher=launcher,
+                              _ticks=int(stat[11])+int(stat[12]), _time=time.monotonic())
     return rows
 
 
@@ -71,7 +80,10 @@ def ancestors(row, rows):
     while row and row['pid'] not in seen:
         seen.add(row['pid'])
         yield row
-        row = rows.get(row['ppid'])
+        parent = rows.get(row['ppid'])
+        if parent and int(parent.get('start', 0)) > int(row.get('start', 0)):
+            break
+        row = parent
 
 
 def enrich(db, row, details):
@@ -98,6 +110,19 @@ def enrich(db, row, details):
         col = next((c for c in ('session_id', 'sessionid', 'session') if c in columns), None)
         if not col:
             continue
+        if details and 'prompt' not in row:
+            for mid, raw in db.execute(f'SELECT id,data FROM {table} WHERE {col}=? ORDER BY rowid DESC LIMIT 50', (sid,)):
+                msg = json.loads(raw)
+                if isinstance(msg, dict) and msg.get('role') == 'user':
+                    parts = msg.get('parts') or []
+                    if not parts and 'part' in tables:
+                        parts = [json.loads(r[0]) for r in db.execute(
+                            'SELECT data FROM part WHERE message_id=? LIMIT 20', (mid,))]
+                    text = next((p.get('text') for p in parts
+                                 if isinstance(p, dict) and p.get('type') == 'text'), None)
+                    if text:
+                        row['prompt'] = str(text)[:160]
+                    break
         for mid, raw in db.execute(f'SELECT id,data FROM {table} WHERE {col}=? ORDER BY rowid DESC LIMIT 10', (sid,)):
             try:
                 msg = json.loads(raw)
@@ -152,13 +177,13 @@ def safe_tree(row, rows):
     for target in targets:
         if target['pid'] in (1, os.getpid()):
             return []
-        if target is not row and target['tool']:
-            if target.get('health') == 'active' or target['session'] != row['session']:
+        if target is not row:
+            if target.get('health') == 'active' or (target['tool'] and target['session'] != row['session']):
                 return []
     return targets
 
 
-def signal_tree(row, targets, sig):
+def signal_tree(row, targets, sig, idle=False):
     # Pin process identity across the final check and signal. Never kill a
     # whole shared shell group or use an unverified PID fallback.
     handles = {}
@@ -166,11 +191,19 @@ def signal_tree(row, targets, sig):
         for target in targets:
             handles[target['pid']] = os.pidfd_open(target['pid'])
         fresh = processes()
-        if row['pid'] not in fresh or fresh[row['pid']]['ppid'] != 1:
+        if not idle:
+            current_root = fresh.get(row['pid'])
+            if not current_root or current_root['ppid'] != 1:
+                return []
+            current_tree = {p['pid'] for p in fresh.values() if current_root in ancestors(p, fresh)}
+            if current_tree != set(handles):
+                return []
+        if idle and (any(p['ppid'] == row['pid'] for p in fresh.values()) or
+                     fresh.get(row['pid'], {}).get('_ticks') != row['_ticks']):
             return []
         for target in targets:
             current = fresh.get(target['pid'])
-            if not current or any(current[k] != target[k] for k in ('start','ppid','tool')):
+            if not current or any(current[k] != target[k] for k in ('start','ppid','tool','name','launcher')):
                 return []
             if current['session'] != target.get('native_session', target['session']):
                 return []
@@ -285,14 +318,109 @@ def repair(path, apply):
     return dict(removedBlocks=count)
 
 
+def identity(row):
+    return row['pid'], row['start']
+
+
+def measure(rows, previous):
+    for pid, row in rows.items():
+        old = previous.get(pid)
+        if old and identity(old) == identity(row) and all(
+                old.get(k) == row.get(k) for k in ('ppid', 'name', 'launcher', 'tool')):
+            elapsed = row['_time'] - old['_time']
+            ticks = row['_ticks'] - old['_ticks']
+            if elapsed > 0 and ticks >= 0:
+                row['recentCpu'] = ticks * 100 / os.sysconf('SC_CLK_TCK') / elapsed
+
+
+def node(row):
+    return {k: row[k] for k in ('pid', 'start', 'ppid', 'name', 'launcher', 'tool', 'session',
+                                'prompt', 'title', 'message', 'health', 'inferred') if k in row}
+
+
+def trace(report, rows, history):
+    # Keep counters for surviving ancestors even between bursts. Never key by PID alone.
+    live = {identity(r) for r in rows.values()}
+    for key in history.keys() - live:
+        del history[key]
+    sources = {}
+    for row in report:
+        path = list(ancestors(row, rows))[1:]
+        path.reverse()
+        row['ancestors'] = list(map(node, path))
+        record = history.setdefault(identity(row), {})
+        row['new'] = 'origin' not in record
+        origin = record.setdefault('origin', row['ancestors'])
+        if list(map(identity, origin)) != list(map(identity, row['ancestors'])):
+            row['firstAncestors'] = origin
+        for parent in path:
+            key = identity(parent)
+            counter = history.setdefault(key, {})
+            counter['observed'] = counter.get('observed', 0) + int(row['new'])
+            source = sources.setdefault(key, dict(node(parent), descendants=0, direct=0, spawned=0))
+            source['descendants'] += 1
+            source['direct'] += int(row['ppid'] == parent['pid'])
+            source['spawned'] += int(row['new'])
+    for key, record in history.items():
+        if 'observed' in record:
+            source = sources.setdefault(key, dict(node(rows[key[0]]), descendants=0, direct=0, spawned=0))
+            source['observed'] = record['observed']
+    return sorted(sources.values(), key=lambda s: (-s['observed'], -s['direct'], s['pid']))
+
+
+def deadness(row):
+    return (['zombie', 'orphan', 'suspect', 'unknown', 'active'].index(row['health']),
+            row.get('recentCpu', row['cpu']), -row['uptime'], row['pid'])
+
+
+def protected(row, rows, excluded):
+    return any(p['pid'] in excluded for p in ancestors(row, rows))
+
+
+def idle_actions(args, report, rows, excluded):
+    parents = {r['ppid'] for r in rows.values()} | {os.getpid()}
+    remaining = args.kill_idle
+    excluded.update(p['pid'] for p in rows.values() if p.get('health') == 'active')
+    for row in sorted(report, key=deadness):
+        if row.get('recentCpu', float('inf')) > args.max_cpu or row['uptime'] < args.min_age:
+            continue
+        if (row['health'] in ('active', 'zombie') or row['pid'] in parents or
+                row['pid'] == 1 or protected(row, rows, excluded)):
+            row['action'] = 'protected'
+        elif remaining:
+            row['action'] = (signal_tree(row, [row], getattr(signal, args.signal), idle=True)
+                             if args.apply else 'would signal') or 'changed'
+            remaining -= 1
+
+
+def positive(value):
+    number = float(value)
+    if not 0 < number < float('inf'):
+        raise argparse.ArgumentTypeError('expected a finite positive interval')
+    return number
+
+
 def main():
     parser = argparse.ArgumentParser(prog="monitor-agent", description=__doc__, allow_abbrev=False)
+    parser.add_argument('--tree', action='store_true', help='include complete visible ancestor paths')
+    parser.add_argument('--root', type=int, help='restrict to a PID and its descendants')
+    parser.add_argument('--sources', action='store_true', help='rank launchers by observed descendants')
+    parser.add_argument('--tool', action='append', choices=sorted(TOOLS))
+    parser.add_argument('--name', action='append', help='exact process name, including non-agents')
+    parser.add_argument('--watch', type=positive, metavar='SECONDS', help='repeat snapshots')
+    parser.add_argument('--count', type=int, help='stop watch after N reports')
+    parser.add_argument('--sample', type=positive, metavar='SECONDS', help='measure recent CPU')
+    parser.add_argument('--sort', choices=['deadest', 'liveliest', 'cpu', 'age'])
+    parser.add_argument('--kill-idle', type=int, metavar='N', help='select up to N deadest idle leaves')
+    parser.add_argument('--max-cpu', type=float, default=0.1)
+    parser.add_argument('--min-age', type=int, default=60, help='minimum idle cleanup age in seconds')
+    parser.add_argument('--protect-pid', type=int, action='append', help='protect a subtree')
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--verbose', action='store_true')
     parser.add_argument('--pid', action='append', type=int)
     parser.add_argument('--sessions', type=Path, help='Hive Mind session JSON array')
     parser.add_argument('--db', type=Path, default=DATA/'opencode/opencode.db')
-    parser.add_argument('--details', action='store_true', help='include private title and message excerpts')
+    parser.add_argument('--details', action='store_true', help='include private title, prompt and message excerpts')
     parser.add_argument('--port', type=int, help='local OpenCode server port')
     parser.add_argument('--kill-orphaned-agents', action='store_true')
     parser.add_argument('--signal', choices=['SIGTERM','SIGINT','SIGKILL'], default='SIGTERM')
@@ -307,10 +435,40 @@ def main():
         parser.error('orphan cleanup requires --sessions')
     if args.port is not None and not 1 <= args.port <= 65535:
         parser.error('invalid port')
+    if args.count is not None and (not args.watch or args.count < 1):
+        parser.error('--count requires --watch and a positive count')
+    if args.watch and args.apply:
+        parser.error('watch is preview only')
+    if any(pid < 1 for pid in (args.pid or []) + (args.protect_pid or [])):
+        parser.error('expected positive PIDs')
+    if args.kill_idle is not None and (args.kill_idle < 1 or args.kill_orphaned_agents or
+                                       not (args.pid or args.name or args.tool)):
+        parser.error('--kill-idle needs a positive limit and --pid, --name or --tool, without orphan cleanup')
+    if not 0 <= args.max_cpu < float('inf') or args.min_age < 0:
+        parser.error('invalid CPU or age threshold')
+    history = {}
+    previous = None
+    interval = args.sample or (10 if args.kill_idle else None)
+    if interval:
+        previous = processes()
+        time.sleep(interval)
+    iteration = 0
+    while True:
+        rows = processes()
+        if previous is not None:
+            measure(rows, previous)
+        snapshot(args, parser, rows, history)
+        iteration += 1
+        if not args.watch or iteration == args.count:
+            break
+        previous = rows
+        time.sleep(args.watch)
+
+
+def snapshot(args, parser, rows, history):
     sessions = json.loads(args.sessions.read_text()) if args.sessions else []
     if not isinstance(sessions,list) or not all(isinstance(s,dict) for s in sessions):
         parser.error('expected a JSON array of task records')
-    rows = processes()
     report = []
     db = api = None
     def warn(exc):
@@ -323,9 +481,10 @@ def main():
             except (OSError, ValueError, http.client.HTTPException) as exc:
                 warn(exc)
         for row in rows.values():
-            if not row['tool'] and row['pid'] not in (args.pid or []):
+            if (not row['tool'] and row['pid'] not in (args.pid or [])
+                    and row['name'] not in (args.name or []) and not sessions):
                 continue
-            if not row['session'] and row['tool']:
+            if not row['session']:
                 # A trusted process snapshot can identify fresh runs without
                 # --resume. Bind both PID and /proc start ticks to avoid reuse.
                 ids = {s['sessionId'] for s in sessions
@@ -335,10 +494,15 @@ def main():
                     row.update(session=ids.pop(), native_session=None)
                 # Inherit only through a matching native launcher, never by
                 # nearest timestamp. Inferred identities cannot authorize signals.
-                for parent in ancestors(row, rows):
-                    if not row['session'] and parent['tool'] == row['tool'] and parent['session']:
-                        row.update(session=parent['session'], inferred=True, native_session=None)
-                        break
+                parent = rows.get(row['ppid'])
+                if (row['tool'] and not row['session'] and parent and parent['tool'] == row['tool']
+                        and parent['session'] and not parent.get('inferred')):
+                    row.update(session=parent['session'], inferred=True, native_session=None)
+            if args.details and row['session']:
+                prompts = {s['prompt'] for s in sessions if s.get('sessionId') == row['session']
+                           and isinstance(s.get('prompt'), str)}
+                if len(prompts) == 1:
+                    row['prompt'] = prompts.pop()[:160]
             if row['tool'] == 'opencode':
                 if api is not None and row['session']:
                     entry = api.get(row['session'], {'type':'idle'})
@@ -351,12 +515,19 @@ def main():
                 except (sqlite3.Error, ValueError, TypeError) as exc:
                     warn(exc)
             row['health'] = classify(row, sessions)
-            if not args.pid or row['pid'] in args.pid:
+            selected = ((not (args.tool or args.name) and (row['tool'] or args.pid))
+                        or row['tool'] in (args.tool or [])
+                        or row['name'] in (args.name or []))
+            if (selected and (not args.pid or row['pid'] in args.pid) and
+                    (args.root is None or any(p['pid'] == args.root for p in ancestors(row, rows)))):
                 report.append(row)
+        excluded = set(args.protect_pid or [])
+        if args.kill_idle:
+            idle_actions(args, report, rows, excluded)
         for row in report:
             if args.kill_orphaned_agents and row['tool'] and row['health'] == 'orphan':
                 targets = safe_tree(row, rows)
-                if not targets:
+                if not targets or any(protected(p, rows, excluded) for p in targets):
                     row['action'] = 'protected'
                 elif args.apply:
                     row['action'] = signal_tree(row, targets, getattr(signal, args.signal))
@@ -366,6 +537,26 @@ def main():
         if db:
             db.close()
     report.sort(key=lambda r: (['zombie','orphan','suspect','active','unknown'].index(r['health']), -r['uptime']))
+    if args.sort in ('deadest', 'liveliest'):
+        report.sort(key=deadness, reverse=args.sort == 'liveliest')
+    elif args.sort == 'cpu':
+        report.sort(key=lambda r: r.get('recentCpu', r['cpu']), reverse=True)
+    elif args.sort == 'age':
+        report.sort(key=lambda r: -r['uptime'])
+    sources = trace(report, rows, history) if args.tree or args.sources or args.watch else []
+    if args.watch:
+        timestamp = time.time()
+        for row in report + sources:
+            row['timestamp'] = timestamp
+    if args.verbose:
+        for row in report:
+            print(f"pid={row['pid']} start={row['start']} ppid={row['ppid']} "
+                  f"health={row['health']} recentCpu={row.get('recentCpu')} "
+                  f"action={row.get('action')}", file=sys.stderr)
+        print(f'scanned={len(rows)} selected={len(report)} sources={len(sources)}', file=sys.stderr)
+    report = [{k:v for k,v in r.items() if not k.startswith('_')} for r in report]
+    if args.sources:
+        report = [dict(source=True, **s) for s in sources] + report
     if args.prune_snapshots:
         report.extend(snapshots(DATA/'link-assistant-agent', args.apply and not any(
             p['tool']=='agent' for p in rows.values())))
@@ -383,14 +574,19 @@ def main():
         finally:
             os.close(lock)
     if args.json:
-        print(json.dumps(report))
+        print(json.dumps(report), flush=True)
     else:
+        if args.watch:
+            print(f'snapshot={time.time()}')
         for row in report:
             print(' '.join(f'{key}={json.dumps(value)}' for key,value in row.items() if key != 'start'))
+        sys.stdout.flush()
 
 
 if __name__ == '__main__':
     try:
         main()
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

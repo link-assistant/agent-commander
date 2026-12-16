@@ -33,6 +33,8 @@ child.update(health='unknown',session='other-session')
 assert not m['safe_tree'](row,tree)
 child.update(tool=None)
 assert m['safe_tree'](row,tree)==[row,child]
+child.update(health='active')
+assert not m['safe_tree'](row,tree)
 assert m['classify'](row,[session,dict(session,live=True)])=='active'
 assert m['classify'](dict(row,state='Z'),[session])=='zombie'
 with sqlite3.connect(':memory:') as db:
@@ -40,12 +42,16 @@ with sqlite3.connect(':memory:') as db:
     CREATE TABLE session(id,title);
     INSERT INTO session VALUES('ses_123','private');
     CREATE TABLE message(id,sessionId,data);
+    INSERT INTO message VALUES('u','ses_123','{"role":"user","parts":[{"type":"text","text":"input"}]}');
     INSERT INTO message VALUES('m','ses_123','{"role":"assistant","error":{"name":"Abort"}}');
     CREATE TABLE event(aggregate_id);
     INSERT INTO event VALUES('ses_123');
     """)
     m['enrich'](db,row,False)
     assert 'title' not in row and row['stop']=='Abort'
+    assert 'prompt' not in row
+    m['enrich'](db,row,True)
+    assert row['prompt']=='input'
     assert m['classify'](row,[session])=='active'
 with tempfile.TemporaryDirectory() as temp:
     home=Path(temp)
@@ -71,5 +77,78 @@ print('ok')
       { encoding: 'utf8' }
     );
     assert.equal(result.trim(), 'ok');
+  }
+);
+
+test(
+  'monitor tracks nested agents, samples CPU and protects live trees',
+  { skip: process.platform !== 'linux', timeout: 10000 },
+  () => {
+    const module = fileURLToPath(new URL('../src/monitor.py', import.meta.url));
+    execFileSync('python3', [
+      '-I',
+      '-c',
+      `
+import contextlib,io,json,runpy,sys
+from unittest.mock import patch
+m=runpy.run_path(sys.argv[1])
+def process(pid, parent, tool=None):
+    return dict(pid=pid,ppid=parent,tool=tool,name=tool or 's',session=None,
+                start=str(pid),cpu=9,uptime=100,state='S',_ticks=10,_time=2)
+rows={2:process(2,1),3:process(3,2,'opencode'),4:process(4,3),5:process(5,4,'opencode')}
+rows[3]['session']='outer'
+out=io.StringIO()
+with patch.dict(m['main'].__globals__,processes=lambda:rows), contextlib.redirect_stdout(out):
+    sys.argv=['monitor','--tree','--sources','--json','--db','/nonexistent','--root','4']
+    m['main']()
+*launchers,child=json.loads(out.getvalue())
+assert child['session'] is None and child['pid']==5
+assert [r['name'] for r in child['ancestors']]==['s','opencode','s']
+assert launchers[0]['pid']==4 and launchers[0]['direct']==1
+history={}
+m['trace']([rows[5]],rows,history)
+assert m['trace']([rows[5]],rows,history)[0]['observed']==1
+rows[5]['ppid']=1
+m['trace']([rows[5]],rows,history)
+assert rows[5]['firstAncestors'][-1]['pid']==4
+rows[5]=process(5,4,'opencode')
+rows[5].update(start='6',health='unknown')
+assert m['trace']([rows[5]],rows,history)[0]['observed']==2
+m['measure'](rows,{5:dict(rows[5],start='5',_time=1)})
+assert 'recentCpu' not in rows[5]
+m['measure'](rows,{pid:dict(r,_time=1) for pid,r in rows.items()})
+assert rows[5]['recentCpu']==0
+from argparse import Namespace
+args=Namespace(kill_idle=1,min_age=60,max_cpu=0.1,apply=False)
+report=[rows[3],rows[5]]
+m['idle_actions'](args,report,rows,{4})
+assert all(r['action']=='protected' for r in report)
+m['idle_actions'](args,report,rows,set())
+assert rows[5]['action']=='would signal'
+rows[3]['health']='active'
+m['idle_actions'](args,report,rows,set())
+assert rows[5]['action']=='protected'
+assert m['deadness'](rows[5]) < m['deadness'](rows[3])
+# A trusted live record on an arbitrary executor protects descendants even
+# without --tree or --sources. The protected executor itself stays hidden.
+import tempfile
+with tempfile.NamedTemporaryFile(mode='w') as records:
+    json.dump([dict(pid=4,start='4',sessionId='busy',live=True)],records)
+    records.flush()
+    out=io.StringIO()
+    def fixture():
+        result={4:process(4,1),5:process(5,4,'opencode')}
+        import time
+        result[5]['_time']=time.monotonic()
+        return result
+    with patch.dict(m['main'].__globals__,processes=fixture), contextlib.redirect_stdout(out):
+        sys.argv=['monitor','--pid','5','--sessions',records.name,'--kill-idle','1',
+                  '--sample','0.001','--json','--db','/nonexistent']
+        m['main']()
+    leaf,=json.loads(out.getvalue())
+    assert leaf['action']=='protected'
+`,
+      module,
+    ]);
   }
 );

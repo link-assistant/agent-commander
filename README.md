@@ -983,6 +983,23 @@ OpenCode lookup uses an exact session ID from launch arguments, the local read-o
 
 Maintenance previews changes by default. Review the report before adding `--apply`. Use a trusted, current JSON array such as `[{"sessionId":"ses_123","status":"completed","live":false}]` for orphan cleanup. For a fresh run without a resume flag, supply the numeric `pid` and matching `start` ticks from the JSON report alongside `sessionId`. Cleanup sends SIGTERM to a revalidated tree only for a reparented agent with a matching terminal session and no active evidence. Linux pidfd support is required. Narrow the selection with `--pid` and choose a different signal with `--signal`. Snapshot pruning retains stores modified within 15 minutes, existing worktrees and stores with unreadable records. Stop agents before applying maintenance. Claude repair backs up the transcript to a new `.bak` file before removing empty thinking blocks. Explicit updates use the installed Claude or agy updater and Bun global installs for other tools.
 
+### Finding a recurring launcher
+
+```sh
+monitor-agent --tool opencode --tree --sources --watch 2 --json
+monitor-agent --root 1234 --tree --sessions sessions.json --details
+monitor-agent --tool opencode --sample 10 --sort deadest
+monitor-agent --tool opencode --name bun --protect-pid 2446 --protect-pid 2276 --kill-idle 3 --max-cpu 0.1 --min-age 600
+```
+
+Each tree row includes its visible ancestors from the root to its immediate parent, including shells and other executors. Use `--root` to focus on one subtree. Repeat `--tool` or `--name` to select a union of agents and exact Linux command names. Repeated `--pid` restricts the result further. Linux may truncate names. For a trusted launch record, add `"prompt"` to the session JSON alongside `sessionId`, `pid` and `start`. Private details can include this excerpt or the latest available OpenCode user text and assistant activity. A session prompt is context, not proof of which instruction triggered a fork.
+
+Watch prints one JSON array per poll with `--json`. Stop with Ctrl-C or set `--count 30`. A changed path includes `firstAncestors`. Source rows (`source=true`) rank surviving launchers by cumulative first sightings (`observed`), with current `direct` children, total matching `descendants`, and newly seen matches (`spawned`, including the initial baseline). Check the deepest common ancestor when counts tie. A chain can stop at an inaccessible parent. Polling can miss short-lived processes and cannot recover ancestry lost before observation.
+
+Sort by `deadest` (zombie, orphan, suspect, unknown, active, then lower CPU and greater age), `liveliest` (reverse), `cpu` or `age`. The first sample uses lifetime CPU unless you supply `--sample SECONDS`. Subsequent polls measure CPU across the watch interval. One fully occupied core is 100%.
+
+Idle cleanup is separate from orphan cleanup. It requires an explicit tool, name or PID and samples for ten seconds by default. It selects at most N idle leaves in deadest order (defaults ≤0.1% CPU and ≥60 seconds old). It skips unsampled, active, zombie and protected processes, including descendants of active or protected PIDs. Review the preview before repeating with `--apply`, which samples again and rechecks identity, CPU ticks and children before signalling. A waiting process can still be useful. Protect CI runners and services explicitly. Watch mode never applies changes.
+
 ### Attached runs
 
 ```sh
