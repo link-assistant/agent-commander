@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.20.0
+
+### Minor Changes
+
+- 40283b4: Trace agent ancestry and spawning activity, rank sampled processes and preview limited idle cleanup.
+
 ## 0.19.0
 
 ### Minor Changes
