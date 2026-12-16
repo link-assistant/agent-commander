@@ -33,6 +33,8 @@ child.update(health='unknown',session='other-session')
 assert not m['safe_tree'](row,tree)
 child.update(tool=None)
 assert m['safe_tree'](row,tree)==[row,child]
+child.update(health='active')
+assert not m['safe_tree'](row,tree)
 assert m['classify'](row,[session,dict(session,live=True)])=='active'
 assert m['classify'](dict(row,state='Z'),[session])=='zombie'
 with sqlite3.connect(':memory:') as db:
@@ -127,6 +129,24 @@ rows[3]['health']='active'
 m['idle_actions'](args,report,rows,set())
 assert rows[5]['action']=='protected'
 assert m['deadness'](rows[5]) < m['deadness'](rows[3])
+# A trusted live record on an arbitrary executor protects descendants even
+# without --tree or --sources. The protected executor itself stays hidden.
+import tempfile
+with tempfile.NamedTemporaryFile(mode='w') as records:
+    json.dump([dict(pid=4,start='4',sessionId='busy',live=True)],records)
+    records.flush()
+    out=io.StringIO()
+    def fixture():
+        result={4:process(4,1),5:process(5,4,'opencode')}
+        import time
+        result[5]['_time']=time.monotonic()
+        return result
+    with patch.dict(m['main'].__globals__,processes=fixture), contextlib.redirect_stdout(out):
+        sys.argv=['monitor','--pid','5','--sessions',records.name,'--kill-idle','1',
+                  '--sample','0.001','--json','--db','/nonexistent']
+        m['main']()
+    leaf,=json.loads(out.getvalue())
+    assert leaf['action']=='protected'
 `,
       module,
     ]);

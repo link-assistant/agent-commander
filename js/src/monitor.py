@@ -177,8 +177,8 @@ def safe_tree(row, rows):
     for target in targets:
         if target['pid'] in (1, os.getpid()):
             return []
-        if target is not row and target['tool']:
-            if target.get('health') == 'active' or target['session'] != row['session']:
+        if target is not row:
+            if target.get('health') == 'active' or (target['tool'] and target['session'] != row['session']):
                 return []
     return targets
 
@@ -191,8 +191,13 @@ def signal_tree(row, targets, sig, idle=False):
         for target in targets:
             handles[target['pid']] = os.pidfd_open(target['pid'])
         fresh = processes()
-        if not idle and fresh.get(row['pid'], {}).get('ppid') != 1:
-            return []
+        if not idle:
+            current_root = fresh.get(row['pid'])
+            if not current_root or current_root['ppid'] != 1:
+                return []
+            current_tree = {p['pid'] for p in fresh.values() if current_root in ancestors(p, fresh)}
+            if current_tree != set(handles):
+                return []
         if idle and (any(p['ppid'] == row['pid'] for p in fresh.values()) or
                      fresh.get(row['pid'], {}).get('_ticks') != row['_ticks']):
             return []
@@ -320,7 +325,8 @@ def identity(row):
 def measure(rows, previous):
     for pid, row in rows.items():
         old = previous.get(pid)
-        if old and identity(old) == identity(row):
+        if old and identity(old) == identity(row) and all(
+                old.get(k) == row.get(k) for k in ('ppid', 'name', 'launcher', 'tool')):
             elapsed = row['_time'] - old['_time']
             ticks = row['_ticks'] - old['_ticks']
             if elapsed > 0 and ticks >= 0:
@@ -476,7 +482,7 @@ def snapshot(args, parser, rows, history):
                 warn(exc)
         for row in rows.values():
             if (not row['tool'] and row['pid'] not in (args.pid or [])
-                    and row['name'] not in (args.name or []) and not (sessions and (args.tree or args.sources or args.watch))):
+                    and row['name'] not in (args.name or []) and not sessions):
                 continue
             if not row['session']:
                 # A trusted process snapshot can identify fresh runs without
