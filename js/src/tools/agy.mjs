@@ -1,3 +1,4 @@
+import { normalizeAdditionalDirectories } from './launch-options.mjs';
 import { buildCommandHead, escapeArg, normalizeExtraArgs } from './shell.mjs';
 import { parseJsonLines } from './json-lines.mjs';
 
@@ -22,7 +23,9 @@ function buildArgs(options) {
   if (options.resume) {
     args.push('--conversation', options.resume);
   }
-  for (const dir of options.additionalDirectories ?? []) {
+  for (const dir of normalizeAdditionalDirectories(
+    options.additionalDirectories
+  )) {
     args.push('--add-dir', dir);
   }
   if (options.json) {

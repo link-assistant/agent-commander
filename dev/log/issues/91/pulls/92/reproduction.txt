@@ -6,3 +6,5 @@ before: wrapper exit 0 group still exists true
 ℹ tests 164
 ℹ pass 164
 ℹ fail 0
+js/bin/monitor-agent.mjs passed
+rust/target/debug/monitor-agent passed

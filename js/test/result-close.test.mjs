@@ -196,12 +196,13 @@ test('Antigravity parses the conversation and launches in print mode', async () 
     prompt: 'hello',
     json: true,
     resume: 'conv1234',
+    additionalDirectories: 'workspace',
     model: 'gemini-3-pro',
     reasoningEffort: 'max',
   });
   assert.match(
     command,
-    /agy .*--effort xhigh --conversation conv1234 --output-format stream-json --print=hello/
+    /agy .*--effort xhigh --conversation conv1234 --add-dir workspace --output-format stream-json --print=hello/
   );
   assert.strictEqual(
     tool.extractSessionId({

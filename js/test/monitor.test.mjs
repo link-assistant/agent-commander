@@ -24,6 +24,15 @@ row=dict(pid=123,ppid=1,state='S',session='ses_123',tool='opencode')
 session=dict(id='ses_123',status='completed')
 assert m['classify'](row,[])=='suspect'
 assert m['classify'](row,[session])=='orphan'
+for status in ('executed','error'):
+    assert m['classify'](row,[dict(session,status=status)])=='orphan'
+child=dict(row,pid=456,ppid=123,health='active')
+tree={123:row,456:child}
+assert not m['safe_tree'](row,tree)
+child.update(health='unknown',session='other-session')
+assert not m['safe_tree'](row,tree)
+child.update(tool=None)
+assert m['safe_tree'](row,tree)==[row,child]
 assert m['classify'](row,[session,dict(session,live=True)])=='active'
 assert m['classify'](dict(row,state='Z'),[session])=='zombie'
 with sqlite3.connect(':memory:') as db:

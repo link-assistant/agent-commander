@@ -16,7 +16,7 @@ import fcntl
 
 TOOLS = {'claude', 'codex', 'agent', 'gemini', 'qwen', 'opencode', 'agy', 'antigravity'}
 DATA = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share')
-TERMINAL = {'completed', 'failed', 'cancelled', 'canceled', 'stopped', 'finished'}
+TERMINAL = {'executed', 'error', 'completed', 'failed', 'cancelled', 'canceled', 'stopped', 'finished'}
 
 
 def identify(name, args):
@@ -30,14 +30,17 @@ def identify(name, args):
                 candidates.extend(part.removesuffix('-code').removesuffix('-cli')
                                   for part in script.parts[-4:-1])
     tool = next((c for c in candidates if c in TOOLS), None)
+    if not tool:
+        return None, None
     for i, arg in enumerate(args):
         if arg in ('--','--print','-p') or arg.startswith('--print='):
             break
         key, _, value = arg.partition('=')
-        if key in ('--resume', '--session', '--session-id', '--conversation', '-s') or (
+        if key in ('--resume', '--session', '--session-id', '--conversation') or (
+                tool in ('opencode', 'agent') and key == '-s') or (
                 tool == 'codex' and key == 'resume'):
-            value = value or next(iter(args[i+1:i+2]), '')
-            if re.fullmatch(r'[\w-]{4,128}', value):
+            value = value or (args[i + 1] if i + 1 < len(args) else '')
+            if re.fullmatch(r'\w[\w-]{3,127}', value):
                 return tool, value
     return tool, None
 
@@ -144,10 +147,20 @@ def classify(row, sessions):
     return 'unknown'
 
 
-def signal_tree(row, rows, sig):
+def safe_tree(row, rows):
+    targets = [p for p in rows.values() if row in ancestors(p, rows)]
+    for target in targets:
+        if target['pid'] in (1, os.getpid()):
+            return []
+        if target is not row and target['tool']:
+            if target.get('health') == 'active' or target['session'] != row['session']:
+                return []
+    return targets
+
+
+def signal_tree(row, targets, sig):
     # Pin process identity across the final check and signal. Never kill a
     # whole shared shell group or use an unverified PID fallback.
-    targets = [p for p in rows.values() if row in ancestors(p, rows)]
     handles = {}
     try:
         for target in targets:
@@ -157,7 +170,9 @@ def signal_tree(row, rows, sig):
             return []
         for target in targets:
             current = fresh.get(target['pid'])
-            if not current or any(current[k] != target[k] for k in ('start','ppid','tool','session')):
+            if not current or any(current[k] != target[k] for k in ('start','ppid','tool')):
+                return []
+            if current['session'] != target.get('native_session', target['session']):
                 return []
         for fd in handles.values():
             signal.pidfd_send_signal(fd, sig)
@@ -308,14 +323,21 @@ def main():
             except (OSError, ValueError, http.client.HTTPException) as exc:
                 warn(exc)
         for row in rows.values():
-            if not (row['pid'] in args.pid if args.pid else row['tool']):
+            if not row['tool'] and row['pid'] not in (args.pid or []):
                 continue
             if not row['session'] and row['tool']:
+                # A trusted process snapshot can identify fresh runs without
+                # --resume. Bind both PID and /proc start ticks to avoid reuse.
+                ids = {s['sessionId'] for s in sessions
+                       if s.get('pid') == row['pid'] and str(s.get('start')) == row['start']
+                       and isinstance(s.get('sessionId'), str) and s['sessionId']}
+                if len(ids) == 1:
+                    row.update(session=ids.pop(), native_session=None)
                 # Inherit only through a matching native launcher, never by
                 # nearest timestamp. Inferred identities cannot authorize signals.
                 for parent in ancestors(row, rows):
-                    if parent['tool'] == row['tool'] and parent['session']:
-                        row.update(session=parent['session'], inferred=True)
+                    if not row['session'] and parent['tool'] == row['tool'] and parent['session']:
+                        row.update(session=parent['session'], inferred=True, native_session=None)
                         break
             if row['tool'] == 'opencode':
                 if api is not None and row['session']:
@@ -329,9 +351,17 @@ def main():
                 except (sqlite3.Error, ValueError, TypeError) as exc:
                     warn(exc)
             row['health'] = classify(row, sessions)
+            if not args.pid or row['pid'] in args.pid:
+                report.append(row)
+        for row in report:
             if args.kill_orphaned_agents and row['tool'] and row['health'] == 'orphan':
-                row['action'] = signal_tree(row, rows, getattr(signal,args.signal)) if args.apply else 'would signal'
-            report.append(row)
+                targets = safe_tree(row, rows)
+                if not targets:
+                    row['action'] = 'protected'
+                elif args.apply:
+                    row['action'] = signal_tree(row, targets, getattr(signal, args.signal))
+                else:
+                    row['action'] = 'would signal'
     finally:
         if db:
             db.close()
