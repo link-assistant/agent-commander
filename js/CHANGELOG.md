@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.22.0
+
+### Minor Changes
+
+- 01c0867: Add `start-agent --result-json` for one final response with assistant text, tool calls, matched outputs and run status.
+
 ## 0.21.0
 
 ### Minor Changes
