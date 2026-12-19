@@ -668,3 +668,42 @@ exit 1
     });
   }
 );
+
+test('Antigravity keeps native steps and replays one complete reply under the final ID', async () => {
+  const events = [
+    { event: 'init', conversation_id: 'initial' },
+    { event: 'user', message: { content: 'question' } },
+    ...['hello ', 'there'].map((text_delta, i) => ({
+      event: 'step_update',
+      step_update: {
+        step_type: 'agent_response',
+        step_index: 1,
+        state: i ? 'DONE' : 'RUNNING',
+        text_delta,
+      },
+    })),
+    {
+      event: 'result',
+      result: {
+        conversation_id: 'final',
+        status: 'SUCCESS',
+        response: 'hello there',
+      },
+    },
+  ];
+  const archive = await conversation(
+    ['export', 'agy', '-', '@.json'],
+    events.map((e) => JSON.stringify(e)).join('\n')
+  );
+  const info = JSON.parse(await conversation(['inspect', '@.json'], archive));
+  assert.equal(info.root.id, 'final');
+  assert.equal(info.messages, 2);
+  assert.deepEqual(
+    JSON.parse(archive)
+      .nodes.slice(1)
+      .map((n) => n.original),
+    events
+  );
+  const history = await conversation(['replay', '@.json'], archive);
+  assert.match(history, /question.*hello there/s);
+});

@@ -166,10 +166,12 @@ def normalize(row):
             return dict(role='assistant', content=blocks(dict(step['tool_info'], type='tool')))
     if isinstance(row.get('result'), dict):
         result = row['result']
+        if row.get('event') == 'result' and result.get('status', 'SUCCESS') != 'SUCCESS':
+            return {}
         response = result.get('response') or result.get('text') or result.get('message')
         if response:
             return dict(role='assistant', content=blocks(response))
-    if 'stats' in row and isinstance(row.get('response'), str):
+    if ('stats' in row or row.get('status') == 'SUCCESS') and isinstance(row.get('response'), str):
         return dict(role='assistant', content=blocks(row['response']))
     kind = row.get('type') or row.get('event')
     msg = row
@@ -219,6 +221,7 @@ def append(graph, tool, rows, reply_to=None):
     root, previous = ordered(graph)
     last = previous[-1]['id'] if previous else None
     parent = reply_to or next((r['id'] for r in reversed(previous) if r['type'] == 'message'), None)
+    fragments = {}
     native_ids = {}
     used = {n['id'] for n in graph['nodes']}
     index = len(used)
@@ -228,8 +231,21 @@ def append(graph, tool, rows, reply_to=None):
         rid = f'record:{index}'
         index += 1
         message = normalize(row)
-        if row.get('type') == 'result' and message and parent and graph['nodes'][-1].get('content') == message['content']:
-            message = {}
+        # Keep each native delta but replay the assembled answer only once.
+        if tool in ('antigravity', 'agy') and row.get('event') == 'step_update':
+            step = row['step_update']
+            if step.get('step_type') == 'agent_response' and 'step_index' in step:
+                key = step['step_index']
+                fragments.setdefault(key, []).append(step.get('text_delta') or '')
+                message = {}
+                if step.get('state') in ('DONE', 'ERROR'):
+                    answer = ''.join(fragments.pop(key))
+                    if answer:
+                        message = dict(role='assistant', content=blocks(answer))
+        if (row.get('type') or row.get('event')) == 'result' and message and parent:
+            last_node = graph['nodes'][-1]
+            if last_node.get('role') == message['role'] and last_node.get('content') == message['content']:
+                message = {}
         node = dict(id=rid, type='message' if message else 'event', nativeFormat=tool,
                     original=row, **message)
         graph['nodes'].append(node)
@@ -275,6 +291,12 @@ def native(tool, text):
             sid = row['result'].get('conversation_id')
         if sid:
             break
+    if tool in ('antigravity', 'agy'):
+        for row in reversed(rows):
+            result = row.get('result')
+            if isinstance(result, dict) and result.get('conversation_id'):
+                sid = result['conversation_id']
+                break
     if tool == 'gemini':
         # A JSONL recording may update the same message repeatedly or rewind.
         active = {}
