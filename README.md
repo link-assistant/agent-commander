@@ -47,6 +47,10 @@ Language-specific package documentation:
 - **Version Probe**: Check the installed CLI version against a minimum
 - **Tool Overrides**: Replace a tool's command builder, output parser, session-ID or usage extractor, or capability flags for one run, or drive an unregistered CLI
 
+## Portable conversations
+
+Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.
+
 ## Installation
 
 ### As a global CLI tool

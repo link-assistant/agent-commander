@@ -9,6 +9,10 @@ This package supports Node.js 22 or later, Bun, and Deno. It provides `start-age
 
 On Windows, Deno also needs `--allow-sys=osRelease` for terminal color detection in command-stream's dependencies.
 
+## Portable conversations
+
+Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](https://github.com/link-assistant/agent-commander/blob/main/docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.
+
 ## Install
 
 ```bash
