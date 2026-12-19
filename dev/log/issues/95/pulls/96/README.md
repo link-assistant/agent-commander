@@ -14,7 +14,7 @@ We considered installing translated records into each vendor store. This require
 | --- | --- |
 | Use Conversation and make Links Notation primary | Both hosts validate the v1 graph through their published libraries. Default backups to LiNo. The JS and Rust tests open Commander output with upstream decoders. |
 | Consider meta-ontology and meta-language | Preserve the published vocabulary instead of adding private graph fields. Map entity identity to node IDs, membership to contains, sequence to precedes and parentage to reply_to. The [working example](../../../../../../examples/conversation-ontology) reconstructs the projection with Meta-Language and proves five facts using the Meta-Ontology kernel. |
-| OpenCode → Codex → Claude and arbitrary tool switches | Import old and current OpenCode records. Append each user request, run provenance, result and native events to a fresh revision. The JS mock chain asserts received history, session IDs and final replay. The Rust executable fixture checks Agent → Codex. |
+| OpenCode → Codex → Claude and arbitrary tool switches | Import old and current OpenCode records. Append each user request, run provenance, result and native events to a fresh revision. The JS mock chain and the installed CLI experiment assert received history, session IDs and final replay. The Rust executable fixture checks Agent → Codex. |
 | Replay or resume across supported CLIs | Normalize text, tool calls/results and native blocks while retaining unknown events. Traverse the chain independently of node order. Test fork ancestry, all seven input adapters, explicit native IDs and actual controller launch with stand-ins. |
 | Read and write LiNo, JSON, YAML and XML through CLIs and libraries | Each host implements the same async operation API. Import transcodes the graph, and optionally writes Claude, Codex or original JSONL. The interoperability experiment compares decoded graphs for eight writer/reader combinations. Upstream has its own release boundary. |
 | Study session processing, T3 Code, Reemoat and device migration | Add offline inspection, ancestry selection, whole-message byte budgeting, private recording and idempotent transfer between trusted mounted directories. Sync preserves competing manifests. Verify the receipt at the destination before restore. |
@@ -51,7 +51,20 @@ python3 experiments/issue-95-interop.py
 
 The interoperability probe uses the debug binary built by Cargo. The JS and Rust checks exercise local stand-ins, offline transcripts, SQLite and filesystem transfers. No vendor account, remote deployment or personal session is required. They do not certify every vendor version, opaque vendor databases or live model responses.
 
+### Installed CLI experiment
+
+Run `python3 experiments/issue-95-native.py` after the Cargo test with Node and stock OpenCode, Codex and Claude on PATH. Set `OPENCODE_BIN` to an absolute executable path if a wrapper changes OpenCode configuration. The [experiment](../../../../../../experiments/issue-95-native.py) starts a loopback server, uses disposable homes and dummy tokens, and serves synthetic Chat Completions, Responses and Messages streams. It does not need a paid account.
+
+| Check | Observation |
+| --- | --- |
+| OpenCode 2.6.4 | Created a session and exported it with `session export`. The JS CLI encoded the native data as LiNo. |
+| Codex 0.179.0 | Rust resumed the LiNo graph. The Responses request included the initial question, answer and follow-up. Rust saved YAML. |
+| Claude Code 2.1.352 | JS resumed the YAML. The Messages request contained the five expected inputs in the dialogue. Rust replayed the XML with exactly six alternating messages. |
+| Backup and recovery | JS backed up the OpenCode SQLite database, Codex sessions and Claude projects together. Rust restored the snapshot. Each LiNo session had the original native ID and replayed the corresponding prompt and reply. |
+
 ### Validation findings
+
+- With no executable override, JS launched `null` and exited 127 during the Claude turn. Explicit JSON nulls had disabled the controller defaults. Omitting unset options fixed the PATH lookup regression. Separate failed-process tests check that plain diagnostics and structured error results remain in the archive and stay out of subsequent prompts.
 
 - The Conversation Rust dependency enables JSON insertion order. Existing launch tests exposed changed Codex MCP and schema arguments. Sorting those objects restores their previous representation. The local Cargo suite passed after the change.
 - The [first JS matrix](https://github.com/link-assistant/agent-commander/actions/runs/50416526966) failed across all three runtimes on each OS. Lines 2136–2147 of the downloaded workflow log and lines 2137–2148 of [the smaller run](https://github.com/link-assistant/agent-commander/actions/runs/50416523219) show that the GitHub install manifest lacked both dependencies at `root-package.test.mjs:25`. The updated manifest also exposes the CLI. The focused test reproduced the failure and passed after the correction.
