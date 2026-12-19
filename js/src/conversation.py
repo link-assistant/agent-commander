@@ -155,6 +155,9 @@ def blocks(part):
 
 def normalize(row):
     """Project native messages and run streams. Never discard unknown events."""
+    if (row.get('type') or row.get('event')) == 'result' and (
+            row.get('is_error') or str(row.get('subtype', '')).startswith('error')):
+        return {}
     if row.get('event') == 'step_update':
         step = row['step_update']
         if step.get('step_type') == 'agent_response' and step.get('text_delta'):
@@ -367,12 +370,13 @@ def continue_run(args, graph):
     options = dict(tool=args.tool, workingDirectory=str(Path(args.cwd).resolve()),
                    executable=args.executable, prompt=prompt, model=args.model,
                    planOnly=args.plan_only, resume=args.native_id)
-    result = host('run', options)
+    # Explicit nulls override JavaScript defaults such as the executable on PATH.
+    result = host('run', {key: value for key, value in options.items() if value is not None})
     metadata = dict(kind='run', time=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     cwd=options['workingDirectory'], model=args.model, resume=args.native_id,
                     **{k: v for k, v in result.items() if k != 'events'})
     events = result['events'] or []
-    if not any(normalize(row) for row in events) and result['output']:
+    if result['success'] and not events and result['output']:
         events.append(dict(role='assistant', content=result['output']))
     if graph is None:
         graph = graph_for(args.tool, result.get('sessionId'))

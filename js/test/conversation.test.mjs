@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath, URL } from 'node:url';
 import { conversation } from '../src/index.mjs';
 import { decodeLino, records } from '@link-assistant/conversation/conversation';
 
@@ -597,6 +598,73 @@ test(
         '0.lino'
       );
       assert.match(await conversation(['replay', graph]), /first answer/);
+    });
+  }
+);
+
+test(
+  'the CLI finds the default agent on PATH without --executable',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      await writeFile(
+        join(dir, 'claude'),
+        `#!/bin/sh
+echo '{"type":"result","session_id":"local","result":"path answer"}'
+`,
+        { mode: 0o700 }
+      );
+      const output = join(dir, 'record.json');
+      const cli = fileURLToPath(
+        new URL('../bin/conversation-agent.mjs', import.meta.url)
+      );
+      execFileSync(
+        'node',
+        [cli, 'record', output, '--tool', 'claude', '--prompt', 'first turn'],
+        {
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+        }
+      );
+      assert.match(await conversation(['replay', output]), /path answer/);
+    });
+  }
+);
+
+test(
+  'failed runs preserve diagnostics without replaying them as answers',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const executable = join(dir, 'mock');
+      for (const [name, diagnostic] of [
+        ['plain', 'offline'],
+        ['structured', '{"type":"result","is_error":true,"result":"offline"}'],
+      ]) {
+        const output = join(dir, `${name}.json`);
+        await writeFile(
+          executable,
+          `#!/bin/sh
+echo '${diagnostic}'
+exit 1
+`,
+          { mode: 0o700 }
+        );
+        await assert.rejects(
+          conversation([
+            'record',
+            output,
+            '--tool',
+            'claude',
+            '--executable',
+            executable,
+            '--prompt',
+            'test',
+          ]),
+          /Run failed/
+        );
+        assert.match(await readFile(output, 'utf8'), /offline/);
+        assert.doesNotMatch(await conversation(['replay', output]), /offline/);
+      }
     });
   }
 );
