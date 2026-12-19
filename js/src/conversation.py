@@ -490,7 +490,8 @@ def database(path, tool):
                     msg = dict(json.loads(row['data']), id=row['id'], sessionID=sid)
                     if 'type' in row.keys():
                         msg['type'] = row['type']
-                    entry = dict(info=msg)
+                    raw = []
+                    entry = dict(info=msg, database=dict(message=dict(row), parts=raw))
                     if part in tables:
                         by = 'ordinal' if current else 'rowid'
                         parts = []
@@ -500,6 +501,7 @@ def database(path, tool):
                                 if key in item.keys() and item[key] is not None:
                                     block[key] = item[key]
                             parts.append(block)
+                            raw.append(dict(item))
                         if parts:
                             entry['parts'] = parts
                     messages.append(entry)

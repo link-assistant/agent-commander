@@ -291,6 +291,11 @@ with sqlite3.connect(sys.argv[1]) as db:
       await conversation(['sync', vault, copy]);
       await conversation(['restore', copy, restore, '--snapshot', snapshot]);
       const dbPath = join(restore, 'graphs', '0-opencode', 'opencode.db');
+      assert.deepEqual(
+        decodeXml(await readFile(join(dbPath, '0.xml'), 'utf8')),
+        decodeXml(selected),
+        'bulk conversion must retain the same native database rows as single-session export'
+      );
       assert.match(
         await conversation(['replay', join(dbPath, '0.xml')]),
         /new answer/
