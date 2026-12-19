@@ -169,6 +169,56 @@ Start an agent with specified configuration:
 start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the issue"
 ```
 
+#### Final response with tool activity
+
+Use `--result-json` when a wrapper needs a single JSON object on stdout. Parse it directly and pass it through to your caller. Wrapping stdout in another assistant message would hide the calls inside a string.
+
+```bash
+start-agent --tool opencode --working-directory . --result-json \
+  --prompt "Read example.txt and summarize it"
+```
+
+A completed run can return the following response.
+
+```json
+{
+  "success": true,
+  "status": "settled",
+  "session_id": "ses_example",
+  "error_type": null,
+  "choices": [{
+    "index": 0,
+    "finish_reason": "stop",
+    "message": {
+      "role": "assistant",
+      "content": "The file contains a greeting.",
+      "tool_calls": [{
+        "id": "call_read",
+        "type": "function",
+        "function": { "name": "read", "arguments": "{\"path\":\"example.txt\"}" }
+      }]
+    }
+  }],
+  "tool_results": [
+    { "tool_call_id": "call_read", "status": "completed", "output": "Hello!" }
+  ]
+}
+```
+
+These OpenAI-shaped calls record actions the inner agent already attempted. **Do not execute them again.** Parse each `function.arguments` as JSON and match its `id` to `tool_results[].tool_call_id`. Results follow call order. Each carries the native output or error value and a status of `completed`, `error` or `unavailable` (no matching result). The native CLI controls what it reports and may truncate output. Inputs and outputs can contain private data.
+
+Use `success` and `status` to decide whether to retry. Check individual results if a particular action must succeed. See the [example reader](examples/read-run-result.mjs).
+
+| Status | Meaning | Exit |
+| --- | --- | --- |
+| `settled` | Native completion succeeded and the agent returned a nonblank answer or completed a tool. A text-only answer has an empty `tool_calls` array. | 0 |
+| `no_work` | The turn completed without a nonblank answer or a completed tool. | 1 |
+| `failed` | The run failed, timed out or lacked native completion. Partial activity can still be present. | Nonzero, 124 on timeout |
+
+Only `settled` sets `success` to true. A recovered tool error can appear in a settled run. For example, an agent can retry a failed read and then finish successfully.
+
+Use a foreground run without screen isolation or per-command approval. Validation and launch errors can exit with a diagnostic on stderr before a response exists. A dry run still prints the command. Use `--json` alone for the original native event stream. Without either flag, output stays unchanged.
+
 #### Options
 
 - `--tool <name>` - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'agy' or 'antigravity') [required]

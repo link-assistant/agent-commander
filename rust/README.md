@@ -39,6 +39,8 @@ start-agent --tool codex --working-directory "/tmp/project" \
   --prompt "Run a focused review" --isolation screen --screen-name review-agent --detached
 ```
 
+To collect a run in one JSON response, use `start-agent --tool opencode --working-directory . --prompt "Read example.txt" --result-json`. Parse stdout directly. Check `success` and `status` (`settled`, `no_work` or `failed`) even when `choices[0].message.tool_calls` is empty. The calls are historical. Match each call ID to `tool_results[].tool_call_id` for its status and output. Use `--json` alone for native events. See the [response format](https://github.com/link-assistant/agent-commander#final-response-with-tool-activity).
+
 Common options:
 
 - `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, `agent`, or `agy` (alias `antigravity`)
