@@ -19,7 +19,7 @@ We considered installing translated records into each vendor store. This require
 | Read and write LiNo, JSON, YAML and XML through CLIs and libraries | Each host implements the same async operation API. Import transcodes the graph, and optionally writes Claude, Codex or original JSONL. The interoperability experiment compares decoded graphs for eight writer/reader combinations. Upstream has its own release boundary. |
 | Study session processing, T3 Code, Reemoat and device migration | Add offline inspection, ancestry selection, whole-message byte budgeting, private recording and idempotent transfer between trusted mounted directories. Sync preserves competing manifests. Verify the receipt at the destination before restore. |
 | Back up original files, converted sessions and generated artifacts, or both | Explicit roots, home discovery and stopped deployment selection feed a recursive walker. Native DB projections and Agent records produce session graphs. Encode arbitrary files as chunked artifact events. JS tests restore a binary, both OpenCode schema generations and an Agent record tree. |
-| Debug and audit workflows | Keep originals private, create separately redacted exports for review, preview selection, verify hashes and refuse overlapping roots. Tests check redaction in both original and normalized fields, tampering, duplicate sync and overlap. |
+| Debug and audit workflows | Keep originals private, create separately redacted exports for review, preview selection, verify hashes and refuse overlapping roots. Tests check redaction in original and normalized fields, bulk audit exclusion of artifacts, tampering, duplicate sync, overlap and cleanup of failed restores. |
 | Check current Hive Mind parity | Compare tool registry, controller, session recovery, private archive policy and stopped state selection against the pinned revisions below. Existing launch/isolation, permission, monitoring, context, usage and completion controls remain available. Distinguish application orchestration from the agent transport. |
 | Report upstream gaps and implement local workarounds in one PR | [Conversation issue 7](https://github.com/link-assistant/conversation/issues/7) tracks upstream work. The wrappers, adapter layer, commands, tests and instructions ship together in Commander. |
 
@@ -50,5 +50,13 @@ python3 experiments/issue-95-interop.py
 ```
 
 The interoperability probe uses the debug binary built by Cargo. The JS and Rust checks exercise local stand-ins, offline transcripts, SQLite and filesystem transfers. No vendor account, remote deployment or personal session is required. They do not certify every vendor version, opaque vendor databases or live model responses.
+
+### Validation findings
+
+- The Conversation Rust dependency enables JSON insertion order. Existing launch tests exposed changed Codex MCP and schema arguments. Sorting those objects restores their previous representation. The local Cargo suite passed after the change.
+- The [first JS matrix](https://github.com/link-assistant/agent-commander/actions/runs/50416526966) failed across all three runtimes on each OS. Lines 2136–2147 of the downloaded workflow log and lines 2137–2148 of [the smaller run](https://github.com/link-assistant/agent-commander/actions/runs/50416523219) show that the GitHub install manifest lacked both dependencies at `root-package.test.mjs:25`. The updated manifest also exposes the CLI. The focused test reproduced the failure and passed after the correction.
+- Corrupting the second file in an original snapshot previously left the first file visible at the destination. The staged restore test now checks the output remains absent. A separate mock check exercises portable continuation and explicit native IDs for every target.
+
+### Scope boundaries
 
 The independent Conversation packages still need their own upstream implementation and releases for native YAML, XML and ontology integration. This PR supplies those interchange operations to consumers through Commander. A single Commander PR cannot update the other repositories. The comparison covers Hive Mind's agent and archive interfaces. Its bot, GitHub orchestration, credential management, recovery scheduling and remote publication services remain separate applications. No exhaustive equivalence claim is made for those services.

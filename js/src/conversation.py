@@ -236,7 +236,7 @@ def append(graph, tool, rows, reply_to=None):
             edges.append(dict(type='precedes', source=last, target=rid))
         last = rid
         if message:
-            info = row.get('info') or row
+            info = row['info'] if isinstance(row.get('info'), dict) else row
             reply = info.get('parentUuid', info.get('parentID'))
             source = native_ids.get(reply) if reply or 'parentUuid' in info else parent
             if source:
@@ -254,13 +254,16 @@ def native(tool, text):
     sid = None
     if isinstance(doc, dict) and isinstance(doc.get('messages'), list):
         messages = doc.pop('messages')
-        sid = (doc.get('info') or doc.get('session') or doc).get('id')
+        metadata = doc.get('info') or doc.get('session') or doc
+        sid = metadata.get('id') if isinstance(metadata, dict) else None
         rows = [doc, *messages]
     else:
         rows = doc if isinstance(doc, list) else [doc]
     if not rows or not all(isinstance(row, dict) for row in rows):
         raise ValueError('Expected native JSON records')
     for row in rows:
+        if tool == 'gemini' and isinstance(row.get('$set'), dict):
+            sid = row['$set'].get('sessionId', sid)
         info = row.get('payload') if row.get('type') == 'session_meta' else row
         sid = (sid or info.get('sessionId') or info.get('session_id') or info.get('sessionID')
                or info.get('thread_id') or info.get('conversation_id')
@@ -517,6 +520,9 @@ def agent_record(text):
     for key in ('parentID', 'sessionID'):
         if rid + '.' + key in links:
             record[key] = links[rid + '.' + key][1]
+    if rid + '.sessionRefs' in links:
+        count = int(links[rid + '.sessionRefs'][1])
+        record['sessionRefs'] = [links[f'{rid}.sessionRef.{i}'][1] for i in range(count)]
     return links[rid + '.order'][1], kind, record
 
 
@@ -540,12 +546,18 @@ def agent_sessions(files):
         yield path, append(graph_for('agent', sid), 'agent', rows)
 
 
+def known_secrets(args):
+    if not args.known_secrets_file:
+        return []
+    return [s for s in Path(args.known_secrets_file).read_text(encoding='utf-8').splitlines() if s]
+
+
 def audit_copy(graph, secrets):
     """Redact both normalized content and retained native payloads."""
     def clean(value):
         if isinstance(value, dict):
             return {k: '[REDACTED]' if re.search(
-                r'(?i)^(authorization|password|api[-_]?key|access[-_]?token|refresh[-_]?token|secret)$', k)
+                r'(?i)^(authorization|password|api[-_]?key|(?:access[-_]?|refresh[-_]?)?token|secret)$', k)
                     else clean(v) for k, v in value.items()}
         if isinstance(value, list):
             return [clean(v) for v in value]
@@ -558,15 +570,15 @@ def audit_copy(graph, secrets):
     return clean(graph)
 
 
-def conversions(path, tool, stream, fmt, sessions):
+def conversions(path, tool, stream, sessions, audit):
     """Keep arbitrary generated files recoverable, even in converted-only mode."""
     if path in sessions:
-        yield 'session', encode(sessions.pop(path), fmt)
+        yield 'session', sessions.pop(path)
     if tool in ('opencode', 'agent') and path.suffix in ('.db', '.sqlite', '.sqlite3'):
         if Path(str(path) + '-wal').exists() and Path(str(path) + '-wal').stat().st_size:
             raise ValueError('Close the database and checkpoint its WAL before converting')
         for graph in database(path, tool):
-            yield 'session', encode(graph, fmt)
+            yield 'session', graph
     if path.suffix.lower() in ('.json', '.jsonl', '.ndjson', '.lino', '.yaml', '.yml', '.xml'):
         try:
             text = stream.read().decode('utf-8')
@@ -579,21 +591,28 @@ def conversions(path, tool, stream, fmt, sessions):
             else:
                 graph = {'nodes': []}
             if any(n['type'] == 'message' for n in graph['nodes']):
-                yield 'session', encode(graph, fmt)
+                yield 'session', graph
                 return
         except (ValueError, KeyError, TypeError, AttributeError):
             if path.suffix in ('.jsonl', '.ndjson'):
                 raise
         stream.seek(0)
+    if audit:
+        return
     for index, chunk in enumerate(chunks(stream)):
         graph = append(graph_for(tool, sha(chunk)), tool, [
             dict(kind='artifact', index=index, base64=base64.b64encode(chunk).decode('ascii'))])
-        yield 'artifact', encode(graph, fmt)
+        yield 'artifact', graph
 
 
 def backup(args):
     directory = Path(args.directory)
     roots = sources(args)
+    audit = args.mode == 'audit'
+    if args.known_secrets_file and not audit:
+        raise ValueError('Use --mode audit with --known-secrets-file')
+    secrets = known_secrets(args)
+    cutoff = time.time() - args.min_age * 60
     for _, root in roots:
         if directory.resolve().is_relative_to(root.resolve()) or root.resolve().is_relative_to(directory.resolve()):
             raise ValueError('Backup and source must not overlap')
@@ -601,16 +620,16 @@ def backup(args):
         private_directory(directory)
     entries = []
     for index, (tool, root) in enumerate(roots):
-        files = walk(root)
+        files = (p for p in walk(root) if p.stat().st_mtime <= cutoff)
         sessions = {}
         if tool == 'agent' and not args.dry_run and args.mode != 'original':
             files = list(files)
             sessions = dict(agent_sessions(files))
         for path in files:
             before = path.stat()
-            if time.time() - before.st_mtime < args.min_age * 60:
-                continue
             name = Path(f'{index}-{tool}') / path.relative_to(root.parent)
+            if audit:
+                name = Path(f'{index}-{tool}') / sha(name.as_posix().encode())
             entry = dict(path=name.as_posix(), size=before.st_size, modified=before.st_mtime_ns)
             entries.append(entry)
             if args.dry_run:
@@ -619,15 +638,20 @@ def backup(args):
             with os.fdopen(os.open(path, flags), 'rb') as stream:
                 if not os.path.samestat(before, os.fstat(stream.fileno())):
                     raise ValueError(f'Source changed: {path}')
-                if args.mode != 'converted':
+                if args.mode in ('original', 'both'):
                     entry['original'] = store(directory, stream)
                     stream.seek(0)
                 if args.mode != 'original':
                     converted = []
-                    for kind, text in conversions(path, tool, stream, args.format, sessions):
+                    for kind, graph in conversions(path, tool, stream, sessions, audit):
+                        if audit:
+                            graph = audit_copy(graph, secrets)
+                        text = encode(graph, args.format)
                         objects = store(directory, io.BytesIO(text.encode()))
                         converted.append(dict(kind=kind, objects=objects))
                     entry['converted'] = converted
+                    if audit and not converted:
+                        entries.pop()
             after = path.stat()
             if not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns or before.st_size != after.st_size:
                 raise ValueError(f'Source changed: {path}')
@@ -653,15 +677,27 @@ def checked(directory, name, suffix=''):
 
 
 def transfer(args):
+    if args.command != 'restore':
+        return transfer_files(args, Path(args.output) if args.command == 'sync' else None)
+    target = Path(args.output)
+    if os.path.lexists(target):
+        raise ValueError('Restore requires a new directory')
+    # Keep incomplete or corrupt restores out of the requested destination.
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        staging = Path(temp) / 'files'
+        staging.mkdir(mode=0o700)
+        result = transfer_files(args, staging)
+        staging.rename(target)
+        return result
+
+
+def transfer_files(args, dest):
     source = Path(args.directory)
     if source.is_symlink():
         raise ValueError('Refusing linked archive')
-    dest = None if args.command == 'verify' else Path(args.output)
     syncing = args.command == 'sync'
     if syncing:
         private_directory(dest)
-    elif dest:
-        dest.mkdir(mode=0o700)
     snapshots = [args.snapshot] if args.snapshot else sorted(p.name for p in source.glob('*.json'))
     if not snapshots:
         raise ValueError('No snapshots')
@@ -671,10 +707,16 @@ def transfer(args):
         raw = checked(source, snapshot[:-5], '.json')
         manifest = json.loads(raw)
         fmt = manifest['format']
-        if manifest['schema'] != SNAPSHOT or fmt not in FORMATS:
+        mode = manifest['mode']
+        if manifest['schema'] != SNAPSHOT or fmt not in FORMATS or mode not in MODES:
             raise ValueError('Unknown snapshot format')
+        paths = set()
         for entry in manifest['entries']:
             name = entry['path']
+            if name in paths or ('original' in entry) != (mode in ('original', 'both')) or (
+                    ('converted' in entry) != (mode != 'original')):
+                raise ValueError('Invalid snapshot entry')
+            paths.add(name)
             if any(p in ('', '.', '..') or ':' in p or '\\' in p for p in name.split('/')):
                 raise ValueError('Unsafe archive path')
             target = dest / name if dest and not syncing else None
@@ -687,20 +729,33 @@ def transfer(args):
                         put(dest, block)
                     yield block
             if 'original' in entry:
+                size = 0
                 with (target.open('xb') if target else contextlib.nullcontext()) as stream:
                     for block in read(entry['original']):
+                        size += len(block)
                         if stream:
                             stream.write(block)
+                if size != entry['size']:
+                    raise ValueError('Incorrect original file size')
             if 'converted' in entry:
+                artifact_index = 0
+                size = 0
                 if target and not entry['converted'] and 'original' not in entry:
                     target.touch(exist_ok=False)
                 for index, item in enumerate(entry['converted']):
+                    if item['kind'] not in ('artifact', 'session') or not item['objects']:
+                        raise ValueError('Invalid converted entry')
                     blocks_iter = read(item['objects'])
                     if target and item['kind'] == 'artifact' and 'original' not in entry:
                         graph = decode(b''.join(blocks_iter).decode(), fmt)
                         artifact = graph['nodes'][1]['original']
-                        with target.open('xb' if artifact['index'] == 0 else 'ab') as stream:
-                            stream.write(base64.b64decode(artifact['base64'], validate=True))
+                        if artifact['kind'] != 'artifact' or artifact['index'] != artifact_index:
+                            raise ValueError('Invalid artifact order')
+                        data = base64.b64decode(artifact['base64'], validate=True)
+                        with target.open('xb' if artifact_index == 0 else 'ab') as stream:
+                            stream.write(data)
+                        size += len(data)
+                        artifact_index += 1
                     elif target:
                         path = Path(f'{target}.{index}.{fmt}')
                         with path.open('xb') as stream:
@@ -708,9 +763,14 @@ def transfer(args):
                     else:
                         for _ in blocks_iter:
                             pass
+                if artifact_index and size != entry['size']:
+                    raise ValueError('Incomplete converted artifact')
         if syncing:
             put(dest, raw, '.json')
     return dump(dict(verified=snapshots)) + '\n'
+
+
+MODES = ('original', 'converted', 'both', 'audit')
 
 
 def backup_commands(commands):
@@ -719,7 +779,8 @@ def backup_commands(commands):
     sub.add_argument('--source', action='append', default=[], metavar='TOOL=PATH')
     sub.add_argument('--home', help='Select installed agent state under HOME')
     sub.add_argument('--hive', help='Select Hive Mind deployment state')
-    sub.add_argument('--mode', choices=['original', 'converted', 'both'], default='both')
+    sub.add_argument('--mode', choices=MODES, default='both')
+    sub.add_argument('--known-secrets-file', help='Extra literals for audit mode, one per line')
     sub.add_argument('--format', choices=FORMATS, default='lino')
     sub.add_argument('--min-age', type=int, default=0, help='Minimum file age in minutes')
     sub.add_argument('--dry-run', action='store_true')
@@ -778,8 +839,7 @@ def main(args, data):
     text = load(args.input, data)
     graph = native(args.tool, text) if cmd == 'export' else decode(text, extension(args.input))
     if cmd in ('export', 'import') and (args.redact or args.known_secrets_file):
-        literals = Path(args.known_secrets_file).read_text(encoding='utf-8').splitlines() if args.known_secrets_file else []
-        graph = audit_copy(graph, [s for s in literals if s])
+        graph = audit_copy(graph, known_secrets(args))
     if cmd == 'export':
         return save(args.output, encode(graph, extension(args.output)))
     root, records = ordered(graph)

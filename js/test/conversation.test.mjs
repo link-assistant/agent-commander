@@ -294,6 +294,7 @@ test(
           executable,
           `#!/bin/sh
 echo "$@" > "${dir}/args"
+cat >> "${dir}/args"
 echo '${JSON.stringify(event)}'
 `,
           { mode: 0o700 }
@@ -312,6 +313,26 @@ echo '${JSON.stringify(event)}'
         ]);
         assert.match(await readFile(join(dir, 'args'), 'utf8'), /session123/);
         assert.match(await conversation(['replay', output]), /new turn/);
+        const continued = join(dir, `${tool}.lino`);
+        await conversation([
+          'resume',
+          output,
+          continued,
+          '--tool',
+          tool,
+          '--prompt',
+          'follow up',
+          '--executable',
+          executable,
+        ]);
+        const request = await readFile(join(dir, 'args'), 'utf8');
+        assert.match(request, /new turn/);
+        assert.match(request, /follow up/);
+        assert.doesNotMatch(request, /session123|--dangerously/);
+        assert.match(
+          await conversation(['replay', continued]),
+          /new turn.*follow up/s
+        );
       }
     });
   }
@@ -402,6 +423,111 @@ child: agent.value.string '"${value}"'
         ]),
         /overlap/
       );
+    });
+  }
+);
+
+test(
+  'original snapshots restore revisions independently and never publish partial restores',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const home = join(dir, 'home');
+      const deployment = join(dir, 'deployment');
+      const vault = join(dir, 'vault');
+      const target = join(dir, 'target');
+      await mkdir(join(home, '.codex'), { recursive: true });
+      await mkdir(deployment);
+      const file = join(home, '.codex', 'data');
+      await writeFile(file, 'previous revision');
+      await writeFile(join(deployment, 'claude.json'), 'config');
+      const args = [
+        'backup',
+        vault,
+        '--home',
+        home,
+        '--hive',
+        deployment,
+        '--mode',
+        'original',
+      ];
+      const first = JSON.parse(await conversation(args));
+      assert.equal(first.files, 2);
+      await writeFile(file, 'next revision');
+      const next = JSON.parse(await conversation(args));
+      assert.notEqual(first.snapshot, next.snapshot);
+      await conversation([
+        'restore',
+        vault,
+        target,
+        '--snapshot',
+        first.snapshot,
+      ]);
+      assert.equal(
+        await readFile(join(target, '0-codex', '.codex', 'data'), 'utf8'),
+        'previous revision'
+      );
+      const manifest = JSON.parse(
+        await readFile(join(vault, next.snapshot), 'utf8')
+      );
+      await writeFile(join(vault, manifest.entries[1].original[0]), 'broken');
+      const failed = join(dir, 'failed');
+      await assert.rejects(
+        conversation(['restore', vault, failed, '--snapshot', next.snapshot]),
+        /Checksum/
+      );
+      await assert.rejects(
+        readFile(join(failed, '0-codex', '.codex', 'data')),
+        { code: 'ENOENT' }
+      );
+    });
+  }
+);
+
+test(
+  'bulk audit archives exclude artifacts and redact paths and messages',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const sourceDir = join(dir, 'private');
+      const vault = join(dir, 'vault');
+      const literals = join(dir, 'literals');
+      await mkdir(sourceDir);
+      await writeFile(literals, 'hidden-name\n');
+      await writeFile(join(sourceDir, 'auth.json'), '{"token":"credentials"}');
+      await writeFile(
+        join(sourceDir, 'hidden-name.jsonl'),
+        JSON.stringify({
+          role: 'user',
+          content: 'read hidden-name',
+          password: 'credentials',
+        })
+      );
+      const { snapshot, files } = JSON.parse(
+        await conversation([
+          'backup',
+          vault,
+          '--source',
+          `codex=${sourceDir}`,
+          '--mode',
+          'audit',
+          '--known-secrets-file',
+          literals,
+          '--format',
+          'json',
+        ])
+      );
+      assert.equal(files, 1);
+      const manifest = await readFile(join(vault, snapshot), 'utf8');
+      assert.doesNotMatch(manifest, /hidden-name|auth.json/);
+      const [entry] = JSON.parse(manifest).entries;
+      assert.equal(entry.original, undefined);
+      const text = await readFile(
+        join(vault, entry.converted[0].objects[0]),
+        'utf8'
+      );
+      assert.doesNotMatch(text, /credentials|hidden-name/);
+      assert.match(text, /read \[REDACTED\]/);
     });
   }
 );

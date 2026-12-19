@@ -69,6 +69,7 @@ conversation-agent backup /private/vault --home "$HOME" --dry-run
 conversation-agent backup /private/vault --home "$HOME" --mode both --format lino
 conversation-agent backup /private/vault --hive /private/stopped-deployment --mode original
 conversation-agent backup /private/vault --source codex=/work/sessions --source claude=/work/projects --mode converted --format yaml
+conversation-agent backup /private/audit --home "$HOME" --mode audit --min-age 10 --known-secrets-file private-literals.txt
 conversation-agent verify /private/vault
 conversation-agent sync /private/vault /mounted/other-private-vault
 conversation-agent restore /mounted/other-private-vault /private/review --snapshot DIGEST.json
@@ -76,8 +77,9 @@ conversation-agent restore /mounted/other-private-vault /private/review --snapsh
 
 `--home` selects conventional provider directories under the named home. Add repeatable `--source TOOL=PATH` for custom locations, XDG overrides, generated workspaces, mounts, logs or attachments. `--hive` selects the seven provider stores and their configuration plus Hive Manager's common state. Use `--min-age MINUTES` to skip recent files. Symlinks and special files are refused. Use quiescent, trusted source trees. Files are checked for changes individually. There is no transactional snapshot across files.
 
-Each receipt names a SHA-256 manifest. The vault stores private, deduplicated 1 MiB chunks. To exchange revisions both ways, run sync in each direction on trusted local or mounted directories. Sync copies missing objects, checks existing bytes and retains divergent revisions. It never deletes snapshots. Interrupted transfers can leave unreferenced chunks. Verify before restoring to a new directory. No network service, upload or account is required.
+Each receipt names a SHA-256 manifest. The vault stores private, deduplicated 1 MiB chunks. To exchange revisions both ways, run sync in each direction on trusted local or mounted directories. Sync copies missing objects, checks existing bytes and retains divergent revisions. It never deletes snapshots. Interrupted transfers can leave unreferenced chunks. Restore stages the files privately and renames the directory only after successful verification. No network service, upload or account is required.
 
+- Audit mode saves redacted session graphs only. It hashes relative names in the manifest and excludes raw files and standalone artifacts. The dry run shows candidate files before content filtering. Keep audit snapshots separate from backups and review before sharing. Names or secrets may still appear inside transcripts.
 - Original mode preserves regular file bytes. Restored names start with the source index and tool. Review before putting them back. Ownership, modes, empty directories, links and running processes are outside the file archive.
 - Converted mode writes session graphs and wraps generated files as base64 artifact events. Restore reconstructs those artifacts and emits session files with an index and the chosen extension. SQLite backups include the database itself and separate graphs for recognized OpenCode sessions. Agent record stores include assembled sessions alongside their data.
 - Both mode includes original bytes and converted graphs. Artifacts in this mode are also available as numbered graph files. Keep disk space for both copies. Generic files are chunked. Individual transcript conversion and replay need memory proportional to the session. For large opaque stores or damaged transcripts, take an original snapshot first.
