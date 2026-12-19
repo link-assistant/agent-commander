@@ -13,7 +13,8 @@ if (
 ) {
   process.exit(2);
 }
-let prompt = '';
+let prompt =
+  process.argv.find((arg) => arg.startsWith('--print='))?.slice(8) ?? '';
 for await (const chunk of process.stdin) {
   prompt += chunk;
 }

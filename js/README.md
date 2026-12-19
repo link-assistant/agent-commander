@@ -5,9 +5,13 @@
 
 JavaScript bindings and CLI tools for controlling AI coding agents through their native command-line interfaces.
 
-This package supports Node.js 22 or later, Bun, and Deno. It provides `start-agent` and `stop-agent` binaries plus a library API for process management, isolation, JSON streaming, model aliasing, and read-only planning mode.
+This package supports Node.js 22.13 or later, Bun, and Deno. It provides `start-agent`, `stop-agent`, `monitor-agent` and `conversation-agent` binaries plus a library API for process management, isolation, JSON streaming, model aliasing, and read-only planning mode.
 
 On Windows, Deno also needs `--allow-sys=osRelease` for terminal color detection in command-stream's dependencies.
+
+## Portable conversations
+
+Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](https://github.com/link-assistant/agent-commander/blob/main/docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.
 
 ## Install
 
@@ -23,10 +27,11 @@ npm install -g agent-commander
 bun add agent-commander
 ```
 
-For Deno, import the module directly from the repository:
+For Deno, install the package with npm and import `agent-commander` from your script. Use the installed dependency tree when running it.
 
-```javascript
-import { agent } from 'https://raw.githubusercontent.com/link-assistant/agent-commander/main/js/src/index.mjs';
+```bash
+npm install agent-commander
+deno run --node-modules-dir=manual --allow-read --allow-run --allow-env --allow-sys=osRelease main.mjs
 ```
 
 ## CLI
@@ -47,7 +52,7 @@ start-agent --tool codex --working-directory "/tmp/project" \
 
 Common options:
 
-- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, or `agent`
+- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, `agent`, or `agy` (alias `antigravity`)
 - `--working-directory <path>`: directory where the agent command runs
 - `--prompt <text>` and `--system-prompt <text>`: user and system prompts
 - `--prompt-file <path>`: read prompt input from a file for stdin-based tools
@@ -254,7 +259,7 @@ that cannot animate SVG. Use `artifacts` to select bundle formats and
 `rows` override the default geometry. `frameMode: 'writes'` records a frame
 after every PTY write instead of after each settle, and `recording: false`
 keeps only the latest frame and the last 1 MB of output for long sessions
-(command-stream 2.4.0). Partial artifacts are also written when the terminal
+(command-stream 4.0.1). Partial artifacts are also written when the terminal
 command times out.
 
 For large generated prompts, pass `promptFile` or let the controller create a temporary prompt file automatically for `claude`, `codex`, `opencode`, `agent`, `qwen`, and `gemini`:

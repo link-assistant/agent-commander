@@ -21,6 +21,8 @@ pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
 mod completion;
 pub mod context_usage;
+mod conversation;
+pub use conversation::{conversation, conversation_with_reader};
 pub mod docker;
 mod isolation;
 mod prompt_files;
@@ -243,7 +245,7 @@ pub struct AgentOptions {
     /// Schema for structured output
     pub launch: LaunchOptions,
     /// Keep stdin open for [`Agent::send_message`] and [`Agent::interrupt`]
-    /// (`claude`, `qwen`, `agent`; attached runs without isolation). The
+    /// (attached runs without isolation, interrupts on Claude and Qwen only). The
     /// prompt becomes the first stream-json frame and JSON output is forced.
     pub live_input: bool,
     /// Stop on a Claude 401/403 `api_retry` as `auth_refused` (#69); `None`: on with a gateway
@@ -358,6 +360,7 @@ fn extract_usage_value(tool: &str, output: &str) -> Option<Value> {
         "agent" => serde_json::to_value(tools::agent::extract_usage(output)).ok(),
         "qwen" => serde_json::to_value(tools::qwen::extract_usage(output)).ok(),
         "gemini" => serde_json::to_value(tools::gemini::extract_usage(output)).ok(),
+        "agy" | "antigravity" => tools::agy::extract_usage(output),
         _ => None,
     }
 }

@@ -568,6 +568,7 @@ pub fn json_schema_arg(json_schema: &str) -> String {
         panic!("jsonSchema must be a JSON Schema object or its JSON text");
     };
     object.remove("$schema");
+    schema.sort_all_objects();
     schema.to_string()
 }
 
@@ -657,8 +658,9 @@ pub fn codex_mcp_servers_override(mcp_config: &str) -> Result<String, String> {
         }
         table.insert(name.clone(), Value::Object(server));
     }
-    Ok(format!(
-        "mcp_servers={}",
-        to_toml_value(&Value::Object(table))?
-    ))
+    // Conversation enables serde_json/preserve_order across the dependency graph.
+    // Keep the existing deterministic Codex argument, including nested keys.
+    let mut servers = Value::Object(table);
+    servers.sort_all_objects();
+    Ok(format!("mcp_servers={}", to_toml_value(&servers)?))
 }

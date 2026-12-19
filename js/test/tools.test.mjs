@@ -288,8 +288,8 @@ test('codexTool - mapModelToId with gpt-5.5 family aliases', () => {
   );
 });
 
-test('codexTool - default model is gpt-6-sol', () => {
-  assert.strictEqual(codexTool.defaultModel, 'gpt-6-sol');
+test('codexTool - default model is gpt-6.3-astra', () => {
+  assert.strictEqual(codexTool.defaultModel, 'gpt-6.3-astra');
 });
 
 // OpenCode tool tests
@@ -421,15 +421,18 @@ test('agentTool - detectErrors returns false for normal output', () => {
   assert.strictEqual(result.hasError, false);
 });
 
-test('agentTool - mapModelToId with nemotron-3-super-free (new default)', () => {
+test('agentTool - mapModelToId with nemotron-3-super-free (legacy)', () => {
   assert.strictEqual(
     agentTool.mapModelToId({ model: 'nemotron-3-super-free' }),
     'kilo/nemotron-3-super-free'
   );
 });
 
-test('agentTool - default model is nemotron-3-super-free', () => {
-  assert.strictEqual(agentTool.defaultModel, 'nemotron-3-super-free');
+test('agentTool - default model is kilo/nemotron-3.5-lightning-free', () => {
+  assert.strictEqual(
+    agentTool.defaultModel,
+    'kilo/nemotron-3.5-lightning-free'
+  );
 });
 
 test('agentTool - mapModelToId keeps deprecated qwen3.6-plus-free for backward compatibility', () => {

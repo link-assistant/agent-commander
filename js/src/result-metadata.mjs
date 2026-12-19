@@ -75,7 +75,14 @@ function textFromValue(value) {
   }
 
   if (value && typeof value === 'object') {
-    for (const key of ['text', 'content', 'result', 'summary', 'message']) {
+    for (const key of [
+      'text',
+      'content',
+      'result',
+      'response',
+      'summary',
+      'message',
+    ]) {
       const text = textFromValue(value[key]);
       if (text) {
         return text;
@@ -188,6 +195,19 @@ function extractResultModelUsage(messages) {
 }
 
 function directSubAgentCalls(message) {
+  const step = message.step_update;
+  const agents = step?.subagent_info?.subagents;
+  if (
+    Array.isArray(agents) &&
+    (step.state === 'DONE' ||
+      (step.state === 'ERROR' && step.step_type === 'tool'))
+  ) {
+    return agents.map((agent) => ({
+      type: agent.type_name || agent.role,
+      description: agent.role || agent.type_name,
+      sessionId: agent.conversation_id,
+    }));
+  }
   return (
     message.subAgentCalls ||
     message.sub_agent_calls ||
@@ -476,6 +496,12 @@ function applyAuthRefusal(error, authRefusal) {
 function extractSessionId({ explicitSessionId, messages }) {
   if (explicitSessionId) {
     return explicitSessionId;
+  }
+  const lastResult = [...messages]
+    .reverse()
+    .find((m) => m?.event === 'result' && m.result?.conversation_id);
+  if (lastResult) {
+    return lastResult.result.conversation_id;
   }
 
   for (const message of messages) {

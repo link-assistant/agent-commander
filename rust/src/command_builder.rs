@@ -38,7 +38,7 @@ pub struct AgentCommandOptions {
     /// Approve each mutating command (`--permission-mode ask` / `--approve-each`)
     pub approve_each: bool,
     /// Prompt and follow-ups arrive as stream-json stdin frames (live input;
-    /// claude, qwen and agent)
+    /// claude, qwen, agent and compatible Antigravity versions)
     pub stream_input: bool,
     pub executable: Option<String>,
     pub extra_args: Vec<String>,

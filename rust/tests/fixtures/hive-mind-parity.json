@@ -258,6 +258,55 @@
         "reasoningTokens": 2,
         "totalTokens": 22
       }
+    },
+    {
+      "name": "Antigravity final usage includes thinking and cache reads",
+      "tool": "antigravity",
+      "events": [
+        {
+          "event": "init",
+          "conversation_id": "initial",
+          "init": {
+            "model": "gemini-3.1-pro"
+          }
+        },
+        {
+          "event": "step_update",
+          "step_update": {
+            "state": "DONE",
+            "step_type": "tool",
+            "subagent_info": {
+              "subagents": [
+                {
+                  "type_name": "review",
+                  "role": "reviewer",
+                  "conversation_id": "child"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "event": "result",
+          "result": {
+            "status": "SUCCESS",
+            "conversation_id": "final",
+            "response": "Done",
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 8,
+              "thinking_tokens": 2,
+              "cache_read_tokens": 5
+            }
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 12,
+        "outputTokens": 8,
+        "reasoningTokens": 2,
+        "cacheReadTokens": 5
+      }
     }
   ],
   "metadata": [
@@ -578,6 +627,62 @@
       "expected": {
         "success": true,
         "resultSummary": "Done"
+      }
+    },
+    {
+      "name": "Antigravity retains the final conversation and child session",
+      "tool": "antigravity",
+      "events": [
+        {
+          "event": "init",
+          "conversation_id": "initial",
+          "init": {
+            "model": "gemini-3.1-pro"
+          }
+        },
+        {
+          "event": "step_update",
+          "step_update": {
+            "state": "DONE",
+            "step_type": "tool",
+            "subagent_info": {
+              "subagents": [
+                {
+                  "type_name": "review",
+                  "role": "reviewer",
+                  "conversation_id": "child"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "event": "result",
+          "result": {
+            "status": "SUCCESS",
+            "conversation_id": "final",
+            "response": "Done",
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 8,
+              "thinking_tokens": 2,
+              "cache_read_tokens": 5
+            }
+          }
+        }
+      ],
+      "expected": {
+        "success": true,
+        "sessionId": "final",
+        "resultSummary": "Done",
+        "observedModel": "gemini-3.1-pro",
+        "subAgentCalls": [
+          {
+            "type": "review",
+            "description": "reviewer",
+            "sessionId": "child"
+          }
+        ]
       }
     }
   ]

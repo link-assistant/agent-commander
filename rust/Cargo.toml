@@ -22,17 +22,18 @@ name = "stop-agent"
 path = "src/bin/stop_agent.rs"
 
 [dependencies]
-command-stream = "1.9.0"
-indexmap = { version = "2.14.0", features = ["serde"] }
-lopdf = { version = "0.42", default-features = false }
-regex = "1.13.1"
-serde = { version = "1.0.229", features = ["derive"] }
+command-stream = { version = "3.0.0", default-features = false }
+indexmap = { version = "2.15.0", features = ["serde"] }
+link-assistant-conversation = "0.2.0"
+lopdf = { version = "0.48.0", default-features = false }
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["full"] }
+tokio = { version = "1.54.2", features = ["full"] }
 
 [dev-dependencies]
-tempfile = "3.27"
+tempfile = "3.27.0"
 tokio-test = "0.4.6"
 
 [lints.rust]
@@ -81,3 +82,7 @@ strip = true
 [[bin]]
 name = "monitor-agent"
 path = "src/bin/monitor_agent.rs"
+
+[[bin]]
+name = "conversation-agent"
+path = "src/bin/conversation_agent.rs"

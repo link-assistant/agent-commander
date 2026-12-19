@@ -7,6 +7,10 @@ Rust bindings and CLI tools for controlling AI coding agents through their nativ
 
 This crate provides the same core behavior as the JavaScript package: command building, process control, isolation wrappers, JSON streaming helpers, model aliasing, and read-only planning mode.
 
+## Portable conversations
+
+Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](https://github.com/link-assistant/agent-commander/blob/main/docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.
+
 ## Install
 
 ```bash
@@ -37,7 +41,7 @@ start-agent --tool codex --working-directory "/tmp/project" \
 
 Common options:
 
-- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, or `agent`
+- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, `agent`, or `agy` (alias `antigravity`)
 - `--working-directory <path>`: directory where the agent command runs
 - `--prompt <text>` and `--system-prompt <text>`: user and system prompts
 - `--prompt-file <path>`: read prompt input from a file for stdin-based tools
@@ -290,7 +294,7 @@ When `artifact_directory` is set it also writes a transcript, frame data, a
 static snapshot, a cast, and an animated SVG suitable for CI artifacts.
 `frames_on_write: true` records a frame after every PTY write instead of after
 each settle, and `recording: false` keeps only the latest frame and the last
-1 MB of output for long sessions (command-stream 1.9.0).
+1 MB of output for long sessions (command-stream 3.0.0).
 
 ```rust,no_run
 use agent_commander::tui::{capture_agent_tui, AgentTuiOptions};

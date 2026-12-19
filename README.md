@@ -20,7 +20,7 @@ Language-specific package documentation:
 
 ## Features
 
-- **Universal Runtime Support**: Works with Node.js 22 or later, Bun, and Deno
+- **Universal Runtime Support**: Works with Node.js 22.13 or later, Bun, and Deno
 - **Multiple CLI Agents**:
   - `claude` - Anthropic Claude Code CLI
   - `codex` - OpenAI Codex CLI
@@ -43,9 +43,13 @@ Language-specific package documentation:
 - **Prompt File Input**: Pipe large prompts through files for stdin-based tools instead of embedding them in shell commands
 - **Launch Options**: Reasoning effort, MCP servers, strict MCP config, extra directories, file attachments and a JSON Schema for structured output mapped onto each tool's native flag, plus an API gateway (base URL + token variable) for Claude Code, Codex, Agent and OpenCode
 - **Usage and Context Reporting**: Normalized subscription usage windows and context-window fill in the result metadata
-- **Live Input**: Send follow-up messages to, and interrupt, a running Claude, Qwen or Agent session
+- **Live Input**: Send follow-ups to Claude, Qwen, Agent and compatible Antigravity versions. Interrupt Claude or Qwen turns.
 - **Version Probe**: Check the installed CLI version against a minimum
 - **Tool Overrides**: Replace a tool's command builder, output parser, session-ID or usage extractor, or capability flags for one run, or drive an unregistered CLI
+
+## Portable conversations
+
+Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.
 
 ## Installation
 
@@ -69,8 +73,11 @@ npm install github:link-assistant/agent-commander
 
 ### For Deno
 
-```javascript
-import { agent } from "https://raw.githubusercontent.com/link-assistant/agent-commander/main/js/src/index.mjs";
+For Deno, install the package with npm and import `agent-commander` from your script. Use the installed dependency tree when running it.
+
+```bash
+npm install agent-commander
+deno run --node-modules-dir=manual --allow-read --allow-run --allow-env --allow-sys=osRelease main.mjs
 ```
 
 ### For Bun
@@ -84,11 +91,12 @@ bun add agent-commander
 | Tool       | Description               | JSON Output      | JSON Input       | Read-only Mode                       | Model Aliases                                                   |
 | ---------- | ------------------------- | ---------------- | ---------------- | ------------------------------------ | --------------------------------------------------------------- |
 | `claude`   | Anthropic Claude Code CLI | ✅ (stream-json) | ✅ (stream-json) | ✅ `--permission-mode plan`          | `sonnet`, `opus`, `haiku`                                       |
-| `codex`    | OpenAI Codex CLI          | ✅               | ❌               | ✅ `--sandbox read-only`             | `gpt-6-sol` (bundled default), `gpt-5.4`, `gpt5`, `o3`, `gpt4o` |
+| `codex`    | OpenAI Codex CLI          | ✅               | ❌               | ✅ `--sandbox read-only`             | `gpt-6.3-astra` (bundled default), `gpt-5.4`, `gpt5`, `o3`, `gpt4o` |
 | `opencode` | OpenCode CLI              | ✅               | ❌               | ✅ `OPENCODE_PERMISSION` deny rules  | `grok`, `gemini`, `sonnet`                                      |
 | `qwen`     | Qwen Code CLI             | ✅ (stream-json) | ✅ (stream-json) | ✅ `--approval-mode plan`            | `qwen3-coder`, `coder`, `gpt-4o`                                |
 | `gemini`   | Gemini CLI                | ✅ (stream-json) | ❌               | ✅ `--approval-mode plan`            | `flash`, `pro`, `lite`                                          |
-| `agent`    | @link-assistant/agent     | ✅               | ✅               | ✅ `--permission-mode readonly/plan` | `nemotron-3-super-free` (default), `grok`, `sonnet`, `haiku`    |
+| `agent`    | @link-assistant/agent     | ✅               | ✅               | ✅ `--permission-mode readonly/plan` | `kilo/nemotron-3.5-lightning-free` (default), `grok`, `sonnet`, `haiku`    |
+| `agy` or `antigravity` | Antigravity CLI | ✅ (stream-json) | ✅ on versions with `--input-format` | `--mode plan` | `auto`, `pro`, `flash`, `neon` |
 
 ### Claude-specific Features
 
@@ -163,7 +171,7 @@ start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the iss
 
 #### Options
 
-- `--tool <name>` - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent') [required]
+- `--tool <name>` - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'agy' or 'antigravity') [required]
 - `--working-directory <path>` - Working directory for the agent [required]
 - `--prompt <text>` - Prompt for the agent
 - `--prompt-file <path>` - Read prompt input from a file
@@ -725,7 +733,7 @@ Creates an agent controller.
 
 **Parameters:**
 
-- `options.tool` (string, required) - CLI tool to use ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent')
+- `options.tool` (string, required) - CLI tool to use ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'agy' or 'antigravity')
 - `options.workingDirectory` (string, required) - Working directory
 - `options.prompt` (string, optional) - Prompt for the agent
 - `options.systemPrompt` (string, optional) - System prompt
@@ -746,7 +754,7 @@ Creates an agent controller.
 - `options.jsonSchema` (object or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen). A top-level `$schema` declaration (zod 4 emits draft 2020-12) is dropped before the schema reaches the tool
 - `options.gateway` (object, optional) - Route Claude, Codex, Agent or OpenCode through an API gateway: `{ baseUrl, tokenEnv }` or `{ router, tokenEnv }` (link-assistant/router preset). The token is read from the `tokenEnv` variable and never placed on the command line. `standaloneWebSearch` (boolean, optional; default `true` with `router`, `false` with `baseUrl`) declares that the gateway serves Codex's standalone web search route, so Codex Responses Lite models get the `web.run` tool
 - `options.failFastOnAuthError` (boolean, optional) - Stop the run on the first Claude `api_retry` event with status 401 or 403 instead of letting it retry until your timeout; the result has `errorType: 'auth_refused'` and `apiErrorStatus`. Defaults to `true` with `gateway`, `false` otherwise
-- `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (claude, qwen, agent)
+- `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (Claude, Qwen, Agent and compatible Antigravity versions). Only Claude and Qwen accept interrupts.
 - `options.toolOverrides` (object, optional) - Replace parts of the tool configuration for this run: `buildCommand`, `parseOutput`, `extractSessionId`, `extractUsage`, `detectErrors` or the `supports*` capability flags. A `buildCommand` also drives an unregistered tool. See [tool overrides](docs/common-concepts.md#tool-overrides)
 - `options.isolation` (string, optional) - 'none', 'screen', or 'docker' (default: 'none')
 - `options.screenName` (string, optional) - Screen session name (required for screen isolation)
@@ -900,7 +908,7 @@ npm test
 bun test
 
 # Deno
-deno test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/**/*.test.mjs
+deno test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/
 ```
 
 ### Running Examples

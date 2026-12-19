@@ -16,7 +16,9 @@ use std::sync::Arc;
 const SCHEMA: &str = r#"{ "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"], "additionalProperties": false }"#;
 
 fn compact_schema() -> String {
-    serde_json::from_str::<Value>(SCHEMA).unwrap().to_string()
+    let mut schema = serde_json::from_str::<Value>(SCHEMA).unwrap();
+    schema.sort_all_objects();
+    schema.to_string()
 }
 
 fn with_schema() -> LaunchOptions {

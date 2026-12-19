@@ -132,6 +132,7 @@ const FIELDS = {
     'reasoning_output_tokens',
     'thoughtsTokens',
     'thoughts_tokens',
+    'thinking_tokens',
     'output_tokens_details.reasoning_tokens',
 
     'reasoning_tokens',

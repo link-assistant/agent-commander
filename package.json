@@ -9,7 +9,9 @@
   },
   "bin": {
     "start-agent": "./js/bin/start-agent.mjs",
-    "stop-agent": "./js/bin/stop-agent.mjs"
+    "stop-agent": "./js/bin/stop-agent.mjs",
+    "conversation-agent": "./js/bin/conversation-agent.mjs",
+    "monitor-agent": "./js/bin/monitor-agent.mjs"
   },
   "files": [
     "js/src",
@@ -28,14 +30,21 @@
   "author": "",
   "license": "Unlicense",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.13.0"
   },
   "dependencies": {
-    "command-stream": "^2.4.0",
-    "unpdf": "^2.2.3"
+    "@link-assistant/conversation": "https://codeload.github.com/link-assistant/conversation/tar.gz/506ea9d4c02b5aed78fa7176a54ec36b206fbc3c",
+    "@resvg/resvg-js": "^2.6.2",
+    "@xterm/headless": "^6.0.0",
+    "command-stream": "^4.0.1",
+    "gifenc": "^1.0.3",
+    "unpdf": "^3.1.0"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/link-assistant/agent-commander.git"
+  },
+  "overrides": {
+    "semver@7.7.4": "^7.8.6"
   }
 }

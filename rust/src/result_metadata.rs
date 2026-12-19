@@ -157,7 +157,9 @@ fn text_from_value(value: Option<&Value>) -> Option<String> {
             }
         }
         Some(Value::Object(map)) => {
-            for key in ["text", "content", "result", "summary", "message"] {
+            for key in [
+                "text", "content", "result", "response", "summary", "message",
+            ] {
                 if let Some(text) = text_from_value(map.get(key)) {
                     return Some(text);
                 }
@@ -297,6 +299,21 @@ fn extract_sub_agent_calls(messages: &[Value]) -> Option<Vec<Value>> {
             }
         }
 
+        let step = &message["step_update"];
+        if step["state"] == "DONE" || (step["state"] == "ERROR" && step["step_type"] == "tool") {
+            if let Some(agents) = step
+                .pointer("/subagent_info/subagents")
+                .and_then(Value::as_array)
+            {
+                for agent in agents {
+                    calls.push(json!({
+                        "type": agent.get("type_name").or_else(|| agent.get("role")),
+                        "description": agent.get("role").or_else(|| agent.get("type_name")),
+                        "sessionId": agent["conversation_id"],
+                    }));
+                }
+            }
+        }
         if let Some(blocks) = message
             .pointer("/message/content")
             .and_then(Value::as_array)
@@ -592,6 +609,14 @@ fn extract_api_error_details(messages: &[Value], auth_refusal: Option<&Value>) -
 fn extract_session_id(explicit_session_id: Option<String>, messages: &[Value]) -> Option<String> {
     if explicit_session_id.is_some() {
         return explicit_session_id;
+    }
+    if let Some(id) = messages
+        .iter()
+        .rev()
+        .filter(|m| m["event"] == "result")
+        .find_map(|m| m.pointer("/result/conversation_id").and_then(Value::as_str))
+    {
+        return Some(id.to_owned());
     }
 
     for message in messages {
