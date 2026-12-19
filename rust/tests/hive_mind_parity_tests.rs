@@ -1,4 +1,4 @@
-use agent_commander::tools::{agent, claude, codex, gemini, opencode, qwen};
+use agent_commander::tools::{agent, agy, claude, codex, gemini, get_tool, opencode, qwen};
 use agent_commander::{build_normalized_result_metadata, BuildMetadataOptions};
 use serde_json::Value;
 fn fixtures() -> Value {
@@ -41,8 +41,14 @@ fn bundled_models_match_hive_mind() {
             "opencode" => opencode::map_model_to_id,
             "agent" => agent::map_model_to_id,
             "qwen" => qwen::map_model_to_id,
-            _ => gemini::map_model_to_id,
+            "gemini" => gemini::map_model_to_id,
+            "antigravity" => agy::map_model_to_id,
+            _ => panic!("Unknown tool {tool}"),
         };
+        assert_eq!(
+            get_tool(tool).unwrap().default_model(),
+            catalog["defaults"][tool].as_str().unwrap()
+        );
         for (alias, id) in models.as_object().unwrap() {
             assert_eq!(mapper(alias), id.as_str().unwrap(), "{tool}/{alias}");
         }
@@ -64,7 +70,9 @@ fn native_usage_matches_hive_mind_contract() {
             "agent" => serde_json::to_value(agent::extract_usage(&output)),
             "opencode" => serde_json::to_value(opencode::extract_usage(&output)),
             "qwen" => serde_json::to_value(qwen::extract_usage(&output)),
-            _ => serde_json::to_value(gemini::extract_usage(&output)),
+            "gemini" => serde_json::to_value(gemini::extract_usage(&output)),
+            "antigravity" => serde_json::to_value(agy::extract_usage(&output)),
+            _ => panic!("Unknown usage fixture"),
         }
         .unwrap();
         for (key, expected) in case["usage"].as_object().unwrap() {

@@ -93,7 +93,7 @@ fn test_codex_tool_default() {
     assert!(!tool.supports_json_input);
     assert!(!tool.supports_system_prompt);
     assert!(tool.supports_resume);
-    assert_eq!(tool.default_model, "gpt-6-sol");
+    assert_eq!(tool.default_model, "gpt-6.3-astra");
 }
 
 #[test]

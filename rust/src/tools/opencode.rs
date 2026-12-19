@@ -23,19 +23,37 @@ pub fn get_model_map() -> HashMap<&'static str, &'static str> {
     map.insert("gpt4", "openai/gpt-4");
     map.insert("gpt4o", "openai/gpt-4o");
     map.insert("big-pickle", "opencode/big-pickle");
-    map.insert("nemotron-3-ultra-free", "opencode/nemotron-3-ultra-free");
+    map.insert(
+        "deepseek-v4.1-flash-free",
+        "opencode/deepseek-v4.1-flash-free",
+    );
+    map.insert("flint-v1.1-free", "opencode/flint-v1.1-free");
+    map.insert("hy4-flash-free", "opencode/hy4-flash-free");
+    map.insert("iceman-free", "opencode/iceman-free");
+    map.insert("jev-1.13-free", "opencode/jev-1.13-free");
+    map.insert("mimo-v2.6-flash-free", "opencode/mimo-v2.6-flash-free");
+    map.insert("muse-ember-1.1-free", "opencode/muse-ember-1.1-free");
     map.insert(
         "nemotron-3.5-lightning-free",
         "opencode/nemotron-3.5-lightning-free",
     );
-    map.insert("ling-3.1-flash-free", "opencode/ling-3.1-flash-free");
-    map.insert("mimo-v2.6-flash-free", "opencode/mimo-v2.6-flash-free");
-    map.insert("step-5-preview-free", "opencode/step-5-preview-free");
+    map.insert(
+        "nemotron-3.5-super-vl-free",
+        "opencode/nemotron-3.5-super-vl-free",
+    );
+    map.insert("subq-savant-1.4-free", "opencode/subq-savant-1.4-free");
+    map.insert("beam-free", "opencode/beam-free");
     map.insert("exo-free", "opencode/exo-free");
+    map.insert("flint-40b-free", "opencode/flint-40b-free");
+    map.insert("ling-3.1-flash-free", "opencode/ling-3.1-flash-free");
+    map.insert("nemotron-3-ultra-free", "opencode/nemotron-3-ultra-free");
+    map.insert("seaglass-alpha-free", "opencode/seaglass-alpha-free");
+    map.insert("step-5-preview-free", "opencode/step-5-preview-free");
+    map.insert("tinsel-alpha-free", "opencode/tinsel-alpha-free");
     map.insert("opus", "anthropic/claude-opus-5-5");
     map.insert("sonnet", "anthropic/claude-sonnet-5-5");
     map.insert("haiku", "anthropic/claude-haiku-5-5");
-    map.insert("fable", "anthropic/claude-fable-5-1");
+    map.insert("fable", "anthropic/claude-fable-5-2");
     map.insert("claude", "anthropic/claude-sonnet-5-5");
     map.insert("gemini", "google/gemini-3.1-pro-preview");
     map.insert("grok", "opencode/grok-code");

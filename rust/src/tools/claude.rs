@@ -23,7 +23,9 @@ pub fn get_model_map() -> HashMap<&'static str, &'static str> {
     map.insert("haiku-3-5", "claude-3-5-haiku-20241022");
     map.insert("haiku-3", "claude-3-haiku-20240307");
     map.insert("opusplan", "opusplan");
-    map.insert("fable", "claude-fable-5-1");
+    map.insert("fable", "claude-fable-5-2");
+    map.insert("fable-5-2", "claude-fable-5-2");
+    map.insert("claude-fable-5-2", "claude-fable-5-2");
     map.insert("fable-5-1", "claude-fable-5-1");
     map.insert("claude-fable-5-1", "claude-fable-5-1");
     map.insert("fable-5", "claude-fable-5");
@@ -56,13 +58,15 @@ pub fn get_model_map() -> HashMap<&'static str, &'static str> {
     map.insert("claude-sonnet-4-5", "claude-sonnet-4-5-20250929");
     map.insert("claude-haiku-5-5", "claude-haiku-5-5");
     map.insert("claude-haiku-4-5", "claude-haiku-4-5-20251001");
-    map.insert("best", "claude-fable-5-1");
+    map.insert("best", "claude-opus-5-5");
     map.insert("sonnet-5.5", "claude-sonnet-5-5");
     map.insert("claude-sonnet-5.5", "claude-sonnet-5-5");
     map.insert("opus-5.5", "claude-opus-5-5");
     map.insert("claude-opus-5.5", "claude-opus-5-5");
     map.insert("haiku-5.5", "claude-haiku-5-5");
     map.insert("claude-haiku-5.5", "claude-haiku-5-5");
+    map.insert("fable-5.2", "claude-fable-5-2");
+    map.insert("claude-fable-5.2", "claude-fable-5-2");
     map.insert("fable-5.1", "claude-fable-5-1");
     map.insert("claude-fable-5.1", "claude-fable-5-1");
     map.insert("mythos-5.1", "claude-mythos-5-1");

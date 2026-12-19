@@ -295,6 +295,7 @@ pub fn extract_observed_models(messages: &[Value]) -> (Vec<String>, Option<Strin
         ) {
             (Some("system"), Some("init")) => event.get("model"),
             (Some("assistant"), _) => event.pointer("/message/model"),
+            _ if event["event"] == "init" => event.pointer("/init/model"),
             _ => None,
         }
         .and_then(Value::as_str)

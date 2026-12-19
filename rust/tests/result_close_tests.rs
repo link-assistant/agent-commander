@@ -204,12 +204,14 @@ fn agy_native_turn() {
     for name in ["agy", "antigravity"] {
         let command = build_agent_command(&AgentCommandOptions {
             tool: name.into(),
+            model: Some("pro".into()),
             working_directory: ".".into(),
             prompt: Some("hello".into()),
             json: true,
             ..Default::default()
         });
         assert!(command.contains("--print=hello"));
+        assert!(command.contains("--model gemini-3.1-pro"));
         assert!(command.contains("--output-format stream-json"));
         assert!(has_final_result(
             name,

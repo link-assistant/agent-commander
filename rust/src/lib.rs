@@ -360,6 +360,7 @@ fn extract_usage_value(tool: &str, output: &str) -> Option<Value> {
         "agent" => serde_json::to_value(tools::agent::extract_usage(output)).ok(),
         "qwen" => serde_json::to_value(tools::qwen::extract_usage(output)).ok(),
         "gemini" => serde_json::to_value(tools::gemini::extract_usage(output)).ok(),
+        "agy" | "antigravity" => tools::agy::extract_usage(output),
         _ => None,
     }
 }

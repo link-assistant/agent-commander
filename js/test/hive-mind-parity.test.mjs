@@ -15,7 +15,7 @@ const fixtures = JSON.parse(
 const catalog = JSON.parse(
   readFileSync(
     new URL(
-      '../../docs/case-studies/issue-55/data/model-catalog.json',
+      '../../dev/log/issues/95/pulls/96/data/model-catalog.json',
       import.meta.url
     )
   )
@@ -26,7 +26,7 @@ for (const fixture of fixtures.usage) {
       output: fixture.events.map(JSON.stringify).join('\n'),
     });
     for (const [key, value] of Object.entries(fixture.usage)) {
-      assert.equal(actual[key], value, key);
+      assert.deepEqual(actual[key], value, key);
     }
   });
 }
@@ -39,7 +39,7 @@ for (const fixture of fixtures.metadata) {
       plainOutput: fixture.events.map(JSON.stringify).join('\n'),
     });
     for (const [key, value] of Object.entries(fixture.expected)) {
-      assert.equal(actual[key], value, key);
+      assert.deepEqual(actual[key], value, key);
     }
     if (fixture.subAgentId) {
       assert.equal(actual.subAgentCalls?.[0]?.id, fixture.subAgentId);
@@ -145,6 +145,9 @@ for (const tool of Object.keys(catalog.models)) {
       const result = await controller.stop();
       assert.equal(result.metadata.success, true);
       assert.notEqual(result.sessionId, 'stderr-session');
+      if (tool === 'antigravity') {
+        assert.equal(result.sessionId, 'final');
+      }
       assert.ok(
         !result.output.parsed.some(
           (event) => event.session_id === 'stderr-session'

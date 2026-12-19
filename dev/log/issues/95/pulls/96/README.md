@@ -39,13 +39,31 @@ We considered installing translated records into each vendor store. This require
 | [Hive Manager private archive](https://github.com/link-assistant/hive-mind/blob/040db38cbc0053d05e202cb4370f2c01cf094dbe/src/hive-manager/archive/sessions.mjs), [PR 4113](https://github.com/link-assistant/hive-mind/pull/4113), [PR 4140](https://github.com/link-assistant/hive-mind/pull/4140) | Age filtering, known literals, tool results, private staging, incremental revisions and chunking motivate the export and snapshot controls. |
 | [Deployment selection](https://github.com/link-assistant/hive-mind/blob/040db38cbc0053d05e202cb4370f2c01cf094dbe/src/hive-manager/backup/selection.py), [PR 4141](https://github.com/link-assistant/hive-mind/pull/4141) and [Control Center backup](https://github.com/link-assistant/hive-mind-control-center/blob/cc8679bd4ec88a7ea507f289de99f25812c2dfbf/src/hive-control-center/backup-ai-data.mjs) | Support stopped deployment roots, provider config, claude.json, common state and additional paths. Existing deployment managers retain responsibility for stopping containers, SSH access, encrypted transport and remote publication. |
 
+## Hive Mind execution parity
+
+The [catalogue](data/model-catalog.json) records [Hive Mind's bundled maps](https://github.com/link-assistant/hive-mind/blob/040db38cbc0053d05e202cb4370f2c01cf094dbe/src/models/catalog.mjs), including Codex variants and Antigravity family selectors. The previous snapshot in issue 55 covered six tools. Comparing it with the current source found 58 new keys across those tools, 15 changed mappings, no removed keys, 61 Antigravity entries and two changed defaults. The old JS implementation failed six of the seven catalogue checks. The bindings now check 409 aliases and seven defaults against the same snapshot. Exact historical IDs remain usable. Use an explicit model to avoid relying on an evolving default.
+
+| Tool | Entries | Effect on a resumed session |
+| --- | ---: | --- |
+| Claude | 72 | Update Fable and best aliases. Preserve Claude Code's rolling launch aliases. |
+| Codex | 116 | Refresh Astra, Sol and Terra, including provider-qualified keys. The bundled default is `gpt-6.3-astra`. |
+| Agent | 53 | Refresh provider keys and Fable. The bundled default is `kilo/nemotron-3.5-lightning-free`. |
+| OpenCode | 32 | Include current free models and Fable. |
+| Qwen | 41 | Refresh Max and provider model keys. |
+| Gemini | 34 | Existing mappings agree. |
+| Antigravity | 61 | Resolve aliases before applying the effort setting. Keep `auto` and pass unknown literal IDs through. |
+
+The [native Antigravity execution path](https://github.com/link-assistant/hive-mind/blob/040db38cbc0053d05e202cb4370f2c01cf094dbe/src/antigravity.lib.mjs#L283-L365) updates session identity on completion, uses the last result's usage and reports child sessions. Tests exposed missing usage and stale IDs in Commander. The shared fixture checks input, output, thinking, cache reads, observed model, child session, response and final ID. The archive test joins streamed text by step index and preserves every original event. These checks cover CLI contracts. They cannot establish account-specific model availability.
+
+To compare another checkout, run `node experiments/collect-hive-mind-parity.mjs CHECKOUT DATA_DIRECTORY` with an existing private output directory. Review the generated model catalogue before updating the snapshot and regenerating the bindings with `python3 experiments/sync-model-catalog.py`.
+
 ## Reproduce the checks
 
 Use disposable inputs only. See the [usage guide](../../../../../../docs/conversations.md) for all operations. Run the tests from the repository root with dependencies installed.
 
 ```sh
-node --test js/test/conversation.test.mjs
-cargo test --manifest-path rust/Cargo.toml -j 1 --test conversation
+node --test js/test/conversation.test.mjs js/test/hive-mind-parity.test.mjs
+cargo test --manifest-path rust/Cargo.toml -j 1 --test conversation --test hive_mind_parity_tests
 python3 experiments/issue-95-interop.py
 ```
 

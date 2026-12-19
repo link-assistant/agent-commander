@@ -1,14 +1,15 @@
 # Synchronize pinned catalogue additions, retaining older aliases absent upstream.
 import json, re, sys
 from pathlib import Path
-case_study = sys.argv[1] if len(sys.argv) > 1 else 'docs/case-studies/issue-55'
+case_study = sys.argv[1] if len(sys.argv) > 1 else 'dev/log/issues/95/pulls/96'
 snapshot = Path(case_study) / 'data/model-catalog.json'
 catalog = json.loads(snapshot.read_text())
 # Aliases Hive Mind removed upstream: never retained as legacy entries.
 REMOVED = {'codex': {'openai/formal-ai', 'openai.formal-ai'}}
 Path('js/src/tools/model-catalog.mjs').write_text('// Hive Mind bundled catalogue; provenance: ' + case_study + '.\n// Updated by experiments/sync-model-catalog.py. Native CLIs validate availability.\nexport const syncedModels = ' + json.dumps(catalog['models'], indent=2) + ';\nexport const syncedDefaults = ' + json.dumps(catalog['defaults'], indent=2) + ';\n')
 for tool, models in catalog['models'].items():
-    path = Path('js/src/tools/' + tool + '.mjs')
+    module = 'agy' if tool == 'antigravity' else tool
+    path = Path('js/src/tools/' + module + '.mjs')
     source = path.read_text()
     start = source.index('export const modelMap = {')
     end = source.index('\n};', start) + 3
@@ -20,7 +21,7 @@ for tool, models in catalog['models'].items():
         source = "import { syncedModels, syncedDefaults } from './model-catalog.mjs';\n" + source
     source = re.sub(r"defaultModel: '[^']+'[^\n]*", 'defaultModel: syncedDefaults.' + tool + ',', source)
     path.write_text(source)
-    path = Path('rust/src/tools/' + tool + '.rs')
+    path = Path('rust/src/tools/' + module + '.rs')
     source = path.read_text()
     start = source.index('    let mut map = HashMap::new();')
     end = source.index('\n    map\n', start)

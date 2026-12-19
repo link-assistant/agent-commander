@@ -88,11 +88,11 @@ bun add agent-commander
 | Tool       | Description               | JSON Output      | JSON Input       | Read-only Mode                       | Model Aliases                                                   |
 | ---------- | ------------------------- | ---------------- | ---------------- | ------------------------------------ | --------------------------------------------------------------- |
 | `claude`   | Anthropic Claude Code CLI | ✅ (stream-json) | ✅ (stream-json) | ✅ `--permission-mode plan`          | `sonnet`, `opus`, `haiku`                                       |
-| `codex`    | OpenAI Codex CLI          | ✅               | ❌               | ✅ `--sandbox read-only`             | `gpt-6-sol` (bundled default), `gpt-5.4`, `gpt5`, `o3`, `gpt4o` |
+| `codex`    | OpenAI Codex CLI          | ✅               | ❌               | ✅ `--sandbox read-only`             | `gpt-6.3-astra` (bundled default), `gpt-5.4`, `gpt5`, `o3`, `gpt4o` |
 | `opencode` | OpenCode CLI              | ✅               | ❌               | ✅ `OPENCODE_PERMISSION` deny rules  | `grok`, `gemini`, `sonnet`                                      |
 | `qwen`     | Qwen Code CLI             | ✅ (stream-json) | ✅ (stream-json) | ✅ `--approval-mode plan`            | `qwen3-coder`, `coder`, `gpt-4o`                                |
 | `gemini`   | Gemini CLI                | ✅ (stream-json) | ❌               | ✅ `--approval-mode plan`            | `flash`, `pro`, `lite`                                          |
-| `agent`    | @link-assistant/agent     | ✅               | ✅               | ✅ `--permission-mode readonly/plan` | `nemotron-3-super-free` (default), `grok`, `sonnet`, `haiku`    |
+| `agent`    | @link-assistant/agent     | ✅               | ✅               | ✅ `--permission-mode readonly/plan` | `kilo/nemotron-3.5-lightning-free` (default), `grok`, `sonnet`, `haiku`    |
 
 ### Claude-specific Features
 

@@ -24,11 +24,15 @@ pub fn get_model_map() -> HashMap<&'static str, &'static str> {
     map.insert("opus", "claude-3-opus");
     map.insert("formal-ai", "formal-ai");
     map.insert("formalai/formal-ai", "formal-ai");
+    map.insert("gpt-6.2-sol", "gpt-6.2-sol");
     map.insert("gpt-6.1-sol", "gpt-6.1-sol");
+    map.insert("gpt-6.1-terra", "gpt-6.1-terra");
     map.insert("gpt-6-sol", "gpt-6-sol");
     map.insert("gpt-6-luna", "gpt-6-luna");
     map.insert("gpt-reserve", "gpt-reserve");
     map.insert("gpt-6-astra", "gpt-6-astra");
+    map.insert("gpt-6.2-astra", "gpt-6.2-astra");
+    map.insert("gpt-6.3-astra", "gpt-6.3-astra");
     map.insert("gpt5", "gpt-5");
     map.insert("gpt-5", "gpt-5");
     map.insert("gpt-5.5", "gpt-5.5");
@@ -61,12 +65,16 @@ pub fn get_model_map() -> HashMap<&'static str, &'static str> {
     map.insert("gpt-4o", "gpt-4o");
     map.insert("daybreak-blue", "gpt-daybreak-blue-latest");
     map.insert("daybreak-red", "gpt-daybreak-red-latest");
-    map.insert("astra", "gpt-6-astra");
-    map.insert("sol", "gpt-6.1-sol");
+    map.insert("astra", "gpt-6.3-astra");
+    map.insert("sol", "gpt-6.2-sol");
+    map.insert("terra", "gpt-6.1-terra");
     map.insert("luna", "gpt-6-luna");
-    map.insert("terra", "gpt-5.6-terra");
+    map.insert("openai/gpt-6.2-sol", "openai/gpt-6.2-sol");
+    map.insert("openai.gpt-6.2-sol", "openai.gpt-6.2-sol");
     map.insert("openai/gpt-6.1-sol", "openai/gpt-6.1-sol");
     map.insert("openai.gpt-6.1-sol", "openai.gpt-6.1-sol");
+    map.insert("openai/gpt-6.1-terra", "openai/gpt-6.1-terra");
+    map.insert("openai.gpt-6.1-terra", "openai.gpt-6.1-terra");
     map.insert("openai/gpt-6-sol", "openai/gpt-6-sol");
     map.insert("openai.gpt-6-sol", "openai.gpt-6-sol");
     map.insert("openai/gpt-6-luna", "openai/gpt-6-luna");
@@ -75,6 +83,10 @@ pub fn get_model_map() -> HashMap<&'static str, &'static str> {
     map.insert("openai.gpt-reserve", "openai.gpt-reserve");
     map.insert("openai/gpt-6-astra", "openai/gpt-6-astra");
     map.insert("openai.gpt-6-astra", "openai.gpt-6-astra");
+    map.insert("openai/gpt-6.2-astra", "openai/gpt-6.2-astra");
+    map.insert("openai.gpt-6.2-astra", "openai.gpt-6.2-astra");
+    map.insert("openai/gpt-6.3-astra", "openai/gpt-6.3-astra");
+    map.insert("openai.gpt-6.3-astra", "openai.gpt-6.3-astra");
     map.insert("openai/gpt-5", "openai/gpt-5");
     map.insert("openai.gpt-5", "openai.gpt-5");
     map.insert("openai/gpt-5.5", "openai/gpt-5.5");
@@ -130,14 +142,14 @@ pub fn get_model_map() -> HashMap<&'static str, &'static str> {
     map.insert("openai.daybreak-blue", "openai.gpt-daybreak-blue-latest");
     map.insert("openai/daybreak-red", "openai/gpt-daybreak-red-latest");
     map.insert("openai.daybreak-red", "openai.gpt-daybreak-red-latest");
-    map.insert("openai/astra", "openai/gpt-6-astra");
-    map.insert("openai.astra", "openai.gpt-6-astra");
-    map.insert("openai/sol", "openai/gpt-6.1-sol");
-    map.insert("openai.sol", "openai.gpt-6.1-sol");
+    map.insert("openai/astra", "openai/gpt-6.3-astra");
+    map.insert("openai.astra", "openai.gpt-6.3-astra");
+    map.insert("openai/sol", "openai/gpt-6.2-sol");
+    map.insert("openai.sol", "openai.gpt-6.2-sol");
+    map.insert("openai/terra", "openai/gpt-6.1-terra");
+    map.insert("openai.terra", "openai.gpt-6.1-terra");
     map.insert("openai/luna", "openai/gpt-6-luna");
     map.insert("openai.luna", "openai.gpt-6-luna");
-    map.insert("openai/terra", "openai/gpt-5.6-terra");
-    map.insert("openai.terra", "openai.gpt-5.6-terra");
     map
 }
 
@@ -412,7 +424,7 @@ impl Default for CodexTool {
             supports_resume: true,
             supports_read_only: true, // Supports --sandbox read-only
             supports_ask: false, // Approval is coupled with the sandbox, not a relayable JSON stream
-            default_model: "gpt-6-sol",
+            default_model: "gpt-6.3-astra",
         }
     }
 }

@@ -26,6 +26,9 @@ export function isRealModelId(modelId) {
  * @returns {string|null}
  */
 function eventModelId(event) {
+  if (event?.event === 'init') {
+    return event.init?.model ?? null;
+  }
   if (event?.type === 'system' && event.subtype === 'init') {
     return event.model ?? null;
   }
