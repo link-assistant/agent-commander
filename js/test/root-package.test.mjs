@@ -31,6 +31,7 @@ test('root package manifest exposes the JavaScript package for GitHub installs',
   assert.deepStrictEqual(rootPackage.bin, {
     'start-agent': './js/bin/start-agent.mjs',
     'stop-agent': './js/bin/stop-agent.mjs',
+    'conversation-agent': './js/bin/conversation-agent.mjs',
   });
 
   assert.ok(rootPackage.files.includes('js/src'));
