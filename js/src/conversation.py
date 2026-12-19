@@ -310,6 +310,24 @@ def replay(graph, until=None, budget=None):
     return '\n'.join(history) + '\n'
 
 
+def ontology(graph):
+    """Project only fixed vocabulary and anonymous identifiers into the kernel."""
+    root, records = ordered(graph)
+    nodes = [root, *records]
+    ids = {node['id']: f'record{i}' for i, node in enumerate(nodes)}
+    facts = ['type: type type', 'conversation: type conversation',
+             'message: type message', 'event: type event']
+    for node in nodes:
+        name = ids[node['id']]
+        facts.append(f"{name}: {node['type']} {name}")
+        if node['type'] == 'message':
+            facts.append(f"  role {node['role']}")
+    for edge in graph['links']:
+        facts.append(ids[edge['source']])
+        facts.append(f"  {edge['type']} {ids[edge['target']]}")
+    return '\n'.join(facts) + '\n'
+
+
 def load(name, data):
     return data if name == '-' or name.startswith('@.') else Path(name).read_text(encoding='utf-8')
 
@@ -798,6 +816,7 @@ def arguments():
     for cmd, help_text in [('export', 'Native JSON or JSONL to portable archive'),
                            ('import', 'Transcode a portable archive or write native JSONL'),
                            ('inspect', 'Summarize records and native sessions'),
+                           ('ontology', 'Print anonymized Meta-Ontology facts in LiNo'),
                            ('replay', 'Print ordered message history without running tools'),
                            ('record', 'Run an agent and save a portable archive'),
                            ('resume', 'Continue history in any agent and save a new revision')]:
@@ -845,6 +864,8 @@ def main(args, data):
     root, records = ordered(graph)
     if cmd == 'resume':
         return continue_run(args, graph)
+    if cmd == 'ontology':
+        return ontology(graph)
     if cmd == 'inspect':
         return dump(dict(root=root, records=len(records),
                          messages=sum(n['type'] == 'message' for n in records),

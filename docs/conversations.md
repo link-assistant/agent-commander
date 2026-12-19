@@ -44,6 +44,10 @@ The original target writes the retained records as JSON lines. Containers may be
 
 Redaction processes normalized fields and original records, including common credential keys, bearer and token patterns and optional known literals, one per line. This is a review aid. Review the result privately before sharing anything. Raw backups can include credentials, logs, attachments and proprietary data even in converted mode.
 
+## Query relationships
+
+Use `conversation-agent ontology task.lino` to emit a separate LiNo network with anonymous record names, message roles and links. See the [Meta-Language and Meta-Ontology example](../examples/conversation-ontology) for an offline check of membership, ordering and reply relationships.
+
 ## Library calls
 
 The async API accepts the CLI arguments and optional in-memory input. Use `-` for native data and `@.EXT` for a portable archive in memory. Other names refer to files. Output paths must be new.

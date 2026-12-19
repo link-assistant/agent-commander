@@ -64,6 +64,13 @@ test(
       const replay = await conversation(['replay', name], archive);
       assert.match(replay, /review <a>.*first answer/s);
     }
+    const facts = await conversation(
+      ['ontology', '@.json'],
+      JSON.stringify(graph)
+    );
+    assert.match(facts, /record2\n {2}reply_to record3/);
+    assert.match(facts, /record2: message record2\n {2}role user/);
+    assert.doesNotMatch(facts, /ses_one|first answer|review/);
     graph.links.shift();
     await assert.rejects(
       conversation(['replay', '@.json'], JSON.stringify(graph))
