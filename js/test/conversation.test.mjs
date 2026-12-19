@@ -265,13 +265,13 @@ with sqlite3.connect(sys.argv[1]) as db:
       await conversation(['sync', vault, copy]);
       await conversation(['sync', vault, copy]);
       await conversation(['restore', copy, restore, '--snapshot', snapshot]);
-      const dbPath = join(restore, '0-opencode', 'opencode.db');
+      const dbPath = join(restore, 'graphs', '0-opencode', 'opencode.db');
       assert.match(
-        await conversation(['replay', `${dbPath}.0.xml`]),
+        await conversation(['replay', join(dbPath, '0.xml')]),
         /new answer/
       );
       assert.match(
-        await conversation(['replay', `${dbPath}.1.xml`]),
+        await conversation(['replay', join(dbPath, '1.xml')]),
         /old question/
       );
       assert.deepEqual(
@@ -407,6 +407,8 @@ child: agent.value.string '"${value}"'
       }
       const asset = Buffer.from([0, 5, 255]);
       await writeFile(join(root, 'file'), asset);
+      await writeFile(join(root, '12:00.jsonl'), '{"role":');
+      await writeFile(join(root, 'metadata.db'), asset);
       const args = [
         'backup',
         vault,
@@ -421,11 +423,25 @@ child: agent.value.string '"${value}"'
       assert.match(
         await conversation([
           'replay',
-          join(base, 'session', 'project', 'sid.lino.0.lino'),
+          join(
+            restore,
+            'graphs',
+            '0-agent',
+            'agent',
+            'session',
+            'project',
+            'sid.lino',
+            '0.lino'
+          ),
         ]),
         /first question/
       );
       assert.deepEqual(await readFile(join(base, 'file')), asset);
+      assert.deepEqual(await readFile(join(base, 'metadata.db')), asset);
+      assert.equal(
+        await readFile(join(base, '12:00.jsonl'), 'utf8'),
+        '{"role":'
+      );
       await assert.rejects(
         conversation([
           'backup',
@@ -540,6 +556,47 @@ test(
       );
       assert.doesNotMatch(text, /credentials|hidden-name/);
       assert.match(text, /read \[REDACTED\]/);
+    });
+  }
+);
+
+test(
+  'original filenames cannot collide with converted sessions',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const root = join(dir, 'root');
+      await mkdir(root);
+      await writeFile(join(root, 'session.json'), source);
+      await writeFile(join(root, 'session.json.0.lino'), 'generated file');
+      const vault = join(dir, 'vault');
+      const target = join(dir, 'restore');
+      const receipt = JSON.parse(
+        await conversation(['backup', vault, '--source', `opencode=${root}`])
+      );
+      await conversation([
+        'restore',
+        vault,
+        target,
+        '--snapshot',
+        receipt.snapshot,
+      ]);
+      assert.equal(
+        await readFile(
+          join(target, '0-opencode', 'root', 'session.json.0.lino'),
+          'utf8'
+        ),
+        'generated file'
+      );
+      const graph = join(
+        target,
+        'graphs',
+        '0-opencode',
+        'root',
+        'session.json',
+        '0.lino'
+      );
+      assert.match(await conversation(['replay', graph]), /first answer/);
     });
   }
 );

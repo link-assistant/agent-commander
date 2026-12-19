@@ -459,7 +459,7 @@ def sources(args):
                 selected.append((tool, path))
     if not selected:
         raise ValueError('Select --source TOOL=PATH, --home HOME or --hive DEPLOYMENT')
-    return selected
+    return [(tool, Path(os.path.abspath(root))) for tool, root in selected]
 
 
 def walk(root):
@@ -606,7 +606,8 @@ def conversions(path, tool, stream, sessions, audit):
     """Keep arbitrary generated files recoverable, even in converted-only mode."""
     if path in sessions:
         yield 'session', sessions.pop(path)
-    if tool in ('opencode', 'agent') and path.suffix in ('.db', '.sqlite', '.sqlite3'):
+    if (tool in ('opencode', 'agent') and path.suffix in ('.db', '.sqlite', '.sqlite3')
+            and stream.peek(16).startswith(b'SQLite format 3\x00')):
         if Path(str(path) + '-wal').exists() and Path(str(path) + '-wal').stat().st_size:
             raise ValueError('Close the database and checkpoint its WAL before converting')
         for graph in database(path, tool):
@@ -626,8 +627,9 @@ def conversions(path, tool, stream, sessions, audit):
                 yield 'session', graph
                 return
         except (ValueError, KeyError, TypeError, AttributeError):
-            if path.suffix in ('.jsonl', '.ndjson'):
-                raise
+            # Generated logs can have incomplete lines or use a completely
+            # different schema. Preserve their bytes as opaque artifacts.
+            pass
         stream.seek(0)
     if audit:
         return
@@ -749,7 +751,8 @@ def transfer_files(args, dest):
                     ('converted' in entry) != (mode != 'original')):
                 raise ValueError('Invalid snapshot entry')
             paths.add(name)
-            if any(p in ('', '.', '..') or ':' in p or '\\' in p for p in name.split('/')):
+            if any(p in ('', '.', '..') for p in name.split('/')) or (
+                    os.name == 'nt' and (':' in name or '\\' in name)):
                 raise ValueError('Unsafe archive path')
             target = dest / name if dest and not syncing else None
             if target:
@@ -789,7 +792,8 @@ def transfer_files(args, dest):
                         size += len(data)
                         artifact_index += 1
                     elif target:
-                        path = Path(f'{target}.{index}.{fmt}')
+                        path = dest / 'graphs' / name / f'{index}.{fmt}'
+                        path.parent.mkdir(parents=True, exist_ok=True)
                         with path.open('xb') as stream:
                             stream.writelines(blocks_iter)
                     else:
