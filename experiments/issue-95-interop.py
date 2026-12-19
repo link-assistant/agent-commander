@@ -43,3 +43,23 @@ with tempfile.TemporaryDirectory() as work:
     run(RUST, 'restore', second, restore, '--snapshot', receipt['snapshot'])
     assert (restore / '0-opencode/export.json').read_bytes() == source.read_bytes()
     print('Snapshot round trip OK')
+
+    claude = directory / 'claude'
+    attachments = claude / 'session' / 'tool-results'
+    attachments.mkdir(parents=True)
+    (claude / 'session.jsonl').write_text('{"role":"user","content":"check files"}')
+    for i in range(101):
+        (attachments / f'{i:03}.json').write_text(json.dumps({'index': i, 'token': 'private'}))
+    audit = directory / 'audit'
+    receipt = json.loads(run(RUST, 'backup', audit, '--source', f'claude={claude}',
+                             '--mode', 'audit', '--tool-results'))
+    assert receipt['files'] == 1
+    review = directory / 'review'
+    run(NODE, 'restore', audit, review, '--snapshot', receipt['snapshot'])
+    graph, = review.rglob('*.lino')
+    archive = run(NODE, 'import', graph, '@.json')
+    assert 'private' not in archive
+    results = [n['original']['data'] for n in json.loads(archive)['nodes']
+               if n.get('original', {}).get('kind') == 'tool_result_attachment']
+    assert results == [{'index': i, 'token': '[REDACTED]'} for i in range(100)]
+    print('Bounded Claude audit round trip OK')

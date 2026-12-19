@@ -82,6 +82,8 @@ Run `python3 experiments/issue-95-native.py` after the Cargo test with Node and 
 
 ### Validation findings
 
+- The original deployment selector accepted lookalikes such as `codex.json`, `gh-config` and `hive.json`. The selection test now checks all 17 exact [Hive Manager state entries](https://github.com/link-assistant/hive-mind/blob/040db38cbc0053d05e202cb4370f2c01cf094dbe/src/hive-manager/backup/selection.py#L13-L22) and rejects those extra files.
+- The default audit counted a JSONL tool result as a second Claude conversation. As in [Hive Manager](https://github.com/link-assistant/hive-mind/blob/040db38cbc0053d05e202cb4370f2c01cf094dbe/src/hive-manager/archive/sessions.mjs#L177-L204), text attachments now require explicit selection and per-session limits. A regression checks redaction, binary exclusion and absence from replay. Another reproduced a password surviving in a duplicate controller output string. Audit copies now drop that stream while retaining redacted structured records.
 - Both CLI wrappers supplied an empty string when reading a pipeline, causing `Expected native JSON records`. The worker now requests input only for a stream argument. Each CLI test pipes native JSON through LiNo export and replay.
 - With no executable override, JS launched `null` and exited 127 during the Claude turn. Explicit JSON nulls had disabled the controller defaults. Omitting unset options fixed the PATH lookup regression. Separate failed-process tests check that plain diagnostics and structured error results remain in the archive and stay out of subsequent prompts.
 

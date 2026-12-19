@@ -766,3 +766,137 @@ test('the CLI reads piped transcripts and portable archives', unix, () => {
   const archive = pipe(source, 'export', 'opencode', '-', '@.lino');
   assert.match(pipe(archive, 'replay', '@.lino'), /review <a>.*first answer/s);
 });
+
+test(
+  'Hive state selection includes only declared provider and common paths',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const hive = join(dir, 'deployment');
+      await mkdir(hive);
+      const selected = [
+        'agent',
+        'agent-config',
+        'agents',
+        'antigravity',
+        'antigravity-config',
+        'claude',
+        'claude.json',
+        'codex',
+        'gemini',
+        'gh',
+        'git',
+        'hive',
+        'opencode',
+        'opencode-config',
+        'qwen',
+        'start-command',
+        'start-logs',
+      ];
+      for (const name of [
+        ...selected,
+        'codex.json',
+        'gh-config',
+        'hive.json',
+        'agent-config.json',
+      ]) {
+        await writeFile(join(hive, name), 'state');
+      }
+      const plan = JSON.parse(
+        await conversation([
+          'backup',
+          join(dir, 'vault'),
+          '--hive',
+          hive,
+          '--dry-run',
+        ])
+      );
+      assert.deepEqual(
+        plan.entries.map((entry) => entry.path.split('/')[1]),
+        selected
+      );
+    });
+  }
+);
+
+test(
+  'Claude audit excludes tool-results by default and includes only approved redacted attachments on request',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const root = join(dir, 'claude');
+      const results = join(root, 'session', 'tool-results');
+      await mkdir(results, { recursive: true });
+      await writeFile(
+        join(root, 'session.jsonl'),
+        '{"role":"user","content":"read file"}'
+      );
+      await writeFile(
+        join(results, 'private-name.jsonl'),
+        '{"role":"user","content":"attachment","password":"hidden"}'
+      );
+      await writeFile(join(results, 'notes.txt'), 'notes for private-name');
+      await writeFile(join(results, 'raw.log'), Buffer.from([255, 0]));
+      await writeFile(join(results, 'raw.bin'), 'out of scope');
+      const secrets = join(dir, 'literals');
+      await writeFile(secrets, 'private-name\n');
+      const vault = join(dir, 'audit');
+      const run = async (...flags) => {
+        const receipt = JSON.parse(
+          await conversation([
+            'backup',
+            vault,
+            '--source',
+            `claude=${root}`,
+            '--mode',
+            'audit',
+            '--known-secrets-file',
+            secrets,
+            '--format',
+            'json',
+            ...flags,
+          ])
+        );
+        assert.equal(receipt.files, 1);
+        const manifest = JSON.parse(
+          await readFile(join(vault, receipt.snapshot), 'utf8')
+        );
+        return readFile(
+          join(vault, manifest.entries[0].converted[0].objects[0]),
+          'utf8'
+        );
+      };
+      assert.doesNotMatch(await run(), /attachment|notes/);
+      const graph = await run('--tool-results');
+      assert.doesNotMatch(graph, /private-name|hidden|out of scope/);
+      assert.match(graph, /notes for \[REDACTED\]/);
+      assert.equal(
+        JSON.parse(graph).nodes.filter(
+          (n) => n.original?.kind === 'tool_result_attachment'
+        ).length,
+        2
+      );
+      const replay = await conversation(['replay', '@.json'], graph);
+      assert.match(replay, /read file/);
+      assert.doesNotMatch(replay, /attachment|notes/);
+    });
+  }
+);
+
+test(
+  'audit copies omit unstructured controller output containing unredacted event duplicates',
+  unix,
+  async () => {
+    const row = {
+      role: 'assistant',
+      content: 'answer',
+      password: 'private-password',
+    };
+    const archive = await conversation(
+      ['export', 'agent', '-', '@.json', '--redact'],
+      JSON.stringify([{ kind: 'run', output: JSON.stringify(row) }, row])
+    );
+    assert.doesNotMatch(archive, /private-password/);
+    assert.match(archive, /answer/);
+  }
+);

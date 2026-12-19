@@ -481,10 +481,14 @@ def sources(args):
         }.items():
             selected.extend((tool, home / p) for p in paths if (home / p).exists())
     if args.hive:
+        # Match Hive Manager's named provider and common state roots exactly.
+        state = {'claude', 'codex', 'gemini', 'antigravity', 'qwen', 'agent', 'opencode',
+                 'agents', 'gh', 'git', 'hive', 'start-command', 'start-logs'}
+        config = {'claude.json': 'claude', 'antigravity-config': 'antigravity',
+                  'agent-config': 'agent', 'opencode-config': 'opencode'}
         for path in sorted(Path(args.hive).iterdir()):
-            tool = path.name.removesuffix('-config').removesuffix('.json')
-            if tool in TOOLS or tool in ('agents', 'gh', 'git', 'hive', 'start-command', 'start-logs'):
-                selected.append((tool, path))
+            if path.name in state or path.name in config:
+                selected.append((config.get(path.name, path.name), path))
     if not selected:
         raise ValueError('Select --source TOOL=PATH, --home HOME or --hive DEPLOYMENT')
     return [(tool, Path(os.path.abspath(root))) for tool, root in selected]
@@ -614,6 +618,11 @@ def known_secrets(args):
 
 def audit_copy(graph, secrets):
     """Redact both normalized content and retained native payloads."""
+    for node in graph['nodes']:
+        original = node.get('original')
+        if isinstance(original, dict) and original.get('kind') == 'run':
+            # The raw controller stream can duplicate secrets from structured fields.
+            original.pop('output', None)
     def clean(value):
         if isinstance(value, dict):
             return {k: '[REDACTED]' if re.search(
@@ -630,6 +639,40 @@ def audit_copy(graph, secrets):
     return clean(graph)
 
 
+def tool_results(session, cutoff):
+    """Include bounded text attachments as offline events on the owning session."""
+    root = session.with_suffix('') / 'tool-results'
+    if session.stem in ('.', '..') or root.parent.is_symlink() or not root.is_dir():
+        return
+    remaining, count = 40 * CHUNK, 0
+    for path in walk(root):
+        if count >= 100 or remaining <= 0:
+            break
+        ext, info = path.suffix.lower(), path.stat()
+        if ext not in ('.txt', '.log', '.json', '.jsonl') or info.st_mtime > cutoff:
+            continue
+        if info.st_size > min(4 * CHUNK, remaining):
+            continue
+        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)), 'rb') as stream:
+            data = stream.read(info.st_size + 1)
+            after = os.fstat(stream.fileno())
+        if len(data) != info.st_size or not os.path.samestat(info, after) or info.st_mtime_ns != after.st_mtime_ns:
+            raise ValueError(f'Source changed: {path}')
+        if b'\0' in data:
+            continue
+        try:
+            value = data.decode('utf-8')
+            if ext == '.json':
+                value = json.loads(value)
+            elif ext == '.jsonl':
+                value = [json.loads(line) for line in value.splitlines() if line.strip()]
+        except ValueError:
+            continue
+        remaining -= len(data)
+        count += 1
+        yield dict(kind='tool_result_attachment', name=sha(path.relative_to(root).as_posix().encode()), data=value)
+
+
 def conversions(path, tool, stream, sessions, audit):
     """Keep arbitrary generated files recoverable, even in converted-only mode."""
     if path in sessions:
@@ -640,7 +683,8 @@ def conversions(path, tool, stream, sessions, audit):
             raise ValueError('Close the database and checkpoint its WAL before converting')
         for graph in database(path, tool):
             yield 'session', graph
-    if path.suffix.lower() in ('.json', '.jsonl', '.ndjson', '.lino', '.yaml', '.yml', '.xml'):
+    attachment = tool == 'claude' and 'tool-results' in path.parts
+    if not attachment and path.suffix.lower() in ('.json', '.jsonl', '.ndjson', '.lino', '.yaml', '.yml', '.xml'):
         try:
             text = stream.read().decode('utf-8')
             if path.suffix in ('.jsonl', '.ndjson'):
@@ -671,6 +715,8 @@ def backup(args):
     directory = Path(args.directory)
     roots = sources(args)
     audit = args.mode == 'audit'
+    if args.tool_results and not audit:
+        raise ValueError('Use --mode audit with --tool-results')
     if args.known_secrets_file and not audit:
         raise ValueError('Use --mode audit with --known-secrets-file')
     secrets = known_secrets(args)
@@ -706,6 +752,8 @@ def backup(args):
                 if args.mode != 'original':
                     converted = []
                     for kind, graph in conversions(path, tool, stream, sessions, audit):
+                        if args.tool_results and tool == 'claude' and path.suffix == '.jsonl':
+                            append(graph, tool, tool_results(path, cutoff))
                         if audit:
                             graph = audit_copy(graph, secrets)
                         text = encode(graph, args.format)
@@ -844,6 +892,7 @@ def backup_commands(commands):
     sub.add_argument('--home', help='Select installed agent state under HOME')
     sub.add_argument('--hive', help='Select Hive Mind deployment state')
     sub.add_argument('--mode', choices=MODES, default='both')
+    sub.add_argument('--tool-results', action='store_true', help='Include redacted Claude text attachments in audits')
     sub.add_argument('--known-secrets-file', help='Extra literals for audit mode, one per line')
     sub.add_argument('--format', choices=FORMATS, default='lino')
     sub.add_argument('--min-age', type=int, default=0, help='Minimum file age in minutes')

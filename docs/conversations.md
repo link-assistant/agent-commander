@@ -48,7 +48,7 @@ conversation-agent export claude session.jsonl audit.lino --redact --known-secre
 
 The original target writes the retained records as JSON lines. Containers may be split into metadata and messages. Use original backups for exact bytes. The upstream Claude and Codex JSONL exporters support a subset of blocks and can reject unrepresentable data. Use portable resume for handoff. Do not install generated JSONL directly into vendor stores.
 
-Redaction processes normalized fields and original records, including common credential keys, bearer and token patterns and optional known literals, one per line. This is a review aid. Review the result privately before sharing anything. Raw backups can include credentials, logs, attachments and proprietary data even in converted mode.
+Redaction processes normalized fields and original records, including common credential keys, bearer and token patterns and optional known literals, one per line. It drops the raw controller output from run metadata because that stream can duplicate unredacted fields. Review the result privately before sharing anything. Raw backups can include credentials, logs, attachments and proprietary data even in converted mode.
 
 ## Query relationships
 
@@ -80,6 +80,7 @@ conversation-agent backup /private/vault --home "$HOME" --mode both --format lin
 conversation-agent backup /private/vault --hive /private/stopped-deployment --mode original
 conversation-agent backup /private/vault --source codex=/work/sessions --source claude=/work/projects --mode converted --format yaml
 conversation-agent backup /private/audit --home "$HOME" --mode audit --min-age 10 --known-secrets-file private-literals.txt
+conversation-agent backup /private/review-vault --source claude=/work/projects --mode audit --tool-results --min-age 10
 conversation-agent verify /private/vault
 conversation-agent sync /private/vault /mounted/other-private-vault
 conversation-agent restore /mounted/other-private-vault /private/review --snapshot DIGEST.json
@@ -90,6 +91,7 @@ conversation-agent restore /mounted/other-private-vault /private/review --snapsh
 Each receipt names a SHA-256 manifest. The vault stores private, deduplicated 1 MiB chunks. To exchange revisions both ways, run sync in each direction on trusted local or mounted directories. Sync copies missing objects, checks existing bytes and retains divergent revisions. It never deletes snapshots. Interrupted transfers can leave unreferenced chunks. Restore stages the files privately and renames the directory only after successful verification. No network service, upload or account is required.
 
 - Audit mode saves redacted session graphs only. It hashes relative names in the manifest and excludes raw files and standalone artifacts. The dry run shows candidate files before content filtering. Keep audit snapshots separate from backups and review before sharing. Names or secrets may still appear inside transcripts.
+- Claude `tool-results` files are excluded from audits by default. With `--mode audit --tool-results`, each eligible `SESSION.jsonl` also reads `SESSION/tool-results/` beside it. The audit adds offline events with hashed names and redacted contents. Replay and portable handoffs skip these events. The same age cutoff applies. Each session accepts up to 100 UTF-8 text files, 4 MiB each and 40 MiB total. Supported extensions are `.txt`, `.log`, `.json` and `.jsonl`. Invalid JSON or binary content is skipped. Use an original backup for a complete copy.
 - Original mode preserves regular file bytes. Restored names start with the source index and tool. Converted graph files use a separate tree at `graphs/SOURCE/RELATIVE_PATH/INDEX.EXT` to avoid collisions. Review before putting them back. Ownership, modes, empty directories, links and running processes are outside the file archive.
 - Converted mode writes session graphs and wraps generated files as base64 artifact events. Restore reconstructs those artifacts and emits session files with an index and the chosen extension. SQLite backups include the database itself and separate graphs for recognized OpenCode sessions. Agent record stores include assembled sessions alongside their data.
 - Both mode includes original bytes and converted graphs. Artifacts in this mode are also available as numbered graph files. Keep disk space for both copies. Generic files are chunked. Individual transcript conversion and replay need memory proportional to the session. Unrecognized or truncated JSON logs are preserved as artifacts. For large opaque stores or damaged transcripts, take an original snapshot first.
