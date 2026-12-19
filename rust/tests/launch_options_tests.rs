@@ -273,7 +273,7 @@ fn codex_maps_effort_and_mcp_servers_to_overrides() {
     assert!(args.contains(&"model_reasoning_effort=xhigh".to_string()));
     let dir = args.iter().position(|a| a == "--add-dir").unwrap();
     assert_eq!(args[dir + 1], "/shared");
-    // serde_json keeps object keys sorted, so servers appear in name order.
+    // The override sorts server names and nested keys regardless of serde_json features.
     assert!(args.contains(
         &r#"mcp_servers={"local fs" = {args = ["-y", "fs-mcp"], command = "npx"}, upcomputer = {http_headers = {Authorization = "Bearer t"}, url = "http://127.0.0.1:4100/mcp"}}"#
             .to_string()

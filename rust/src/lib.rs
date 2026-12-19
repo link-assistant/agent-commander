@@ -21,6 +21,8 @@ pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
 mod completion;
 pub mod context_usage;
+mod conversation;
+pub use conversation::conversation;
 pub mod docker;
 mod isolation;
 mod prompt_files;

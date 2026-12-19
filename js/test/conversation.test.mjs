@@ -1,0 +1,407 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { conversation } from '../src/index.mjs';
+import { decodeLino, records } from '@link-assistant/conversation/conversation';
+
+const unix = { skip: process.platform === 'win32', timeout: 30000 };
+const source = JSON.stringify({
+  info: { id: 'ses_one', directory: '/old', title: '移行' },
+  messages: [
+    { type: 'user', text: 'review <a> & "b"\nplease' },
+    {
+      type: 'assistant',
+      content: [
+        { type: 'text', text: 'first answer' },
+        {
+          type: 'tool',
+          name: 'read',
+          id: 'c1',
+          state: {
+            input: { file: 'a' },
+            content: [{ type: 'text', text: 'ok' }],
+          },
+        },
+      ],
+    },
+  ],
+});
+
+async function temporary(callback) {
+  const dir = await mkdtemp(join(tmpdir(), 'conversation-'));
+  try {
+    await callback(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test(
+  'portable formats preserve upstream graphs, native records and order',
+  unix,
+  async () => {
+    const input = await conversation(
+      ['export', 'opencode', '-', '@.lino'],
+      source
+    );
+    const graph = decodeLino(input);
+    const last = records(graph).at(-1);
+    assert.equal(last.content[2].type, 'tool_result');
+    assert.equal(last.content[1].callId, 'c1');
+    assert.deepEqual(last.original, JSON.parse(source).messages[1]);
+    graph.nodes.reverse();
+    for (const format of ['lino', 'xml', 'yaml', 'json']) {
+      const name = `@.${format}`;
+      const archive = await conversation(
+        ['import', '@.json', name],
+        JSON.stringify(graph)
+      );
+      const restored = await conversation(['import', name, '@.json'], archive);
+      assert.deepEqual(JSON.parse(restored), graph);
+      const replay = await conversation(['replay', name], archive);
+      assert.match(replay, /review <a>.*first answer/s);
+    }
+    graph.links.shift();
+    await assert.rejects(
+      conversation(['replay', '@.json'], JSON.stringify(graph))
+    );
+    await assert.rejects(conversation(['replay', '@.xml'], '<!DOCTYPE x><x/>'));
+  }
+);
+
+test('native imports, branching and original JSONL export', unix, async () => {
+  for (const [tool, event] of Object.entries({
+    claude: { type: 'user', message: { role: 'user', content: 'hi' } },
+    codex: {
+      type: 'response_item',
+      payload: {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'hi' }],
+      },
+    },
+    qwen: {
+      type: 'assistant',
+      message: { role: 'model', parts: [{ text: 'hi' }] },
+    },
+    gemini: { type: 'gemini', content: [{ text: 'hi' }] },
+    agent: {
+      info: { role: 'assistant' },
+      parts: [{ type: 'text', text: 'hi' }],
+    },
+    agy: {
+      event: 'result',
+      result: { conversation_id: 'conv', status: 'SUCCESS', response: 'hi' },
+    },
+    opencode: { type: 'text', part: { type: 'text', text: 'hi' } },
+  })) {
+    const text = JSON.stringify(event);
+    const archive = await conversation(['export', tool, '-', '@.json'], text);
+    assert.match(await conversation(['replay', '@.json'], archive), /hi/);
+    assert.deepEqual(
+      JSON.parse(
+        await conversation(
+          ['import', '@.json', '-', '--target', 'original'],
+          archive
+        )
+      ),
+      event
+    );
+  }
+  const lines = ['a', 'b', 'c']
+    .map((uuid, i) =>
+      JSON.stringify({
+        type: 'assistant',
+        uuid,
+        parentUuid: i ? 'a' : null,
+        message: { role: 'assistant', content: uuid },
+      })
+    )
+    .join('\n');
+  const graph = await conversation(['export', 'claude', '-', '@.json'], lines);
+  const branch = await conversation(
+    ['replay', '@.json', '--until', 'record:3'],
+    graph
+  );
+  assert.doesNotMatch(branch, /record:2/);
+  assert.match(branch, /record:1/);
+  assert.match(
+    await conversation(['import', '@.json', '-', '--target', 'codex'], graph),
+    /response_item/
+  );
+});
+
+test(
+  'OpenCode → Codex → Claude sends history and appends real run results',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const first = join(dir, 'first.lino');
+      const second = join(dir, 'second.yaml');
+      const third = join(dir, 'third.xml');
+      await conversation(['export', 'opencode', '-', first], source);
+      for (const [tool, input, output, expected, events] of [
+        [
+          'codex',
+          first,
+          second,
+          'first answer',
+          [
+            { type: 'thread.started', thread_id: 'tid' },
+            {
+              type: 'item.completed',
+              item: { type: 'agent_message', text: 'second answer' },
+            },
+            { type: 'turn.completed' },
+          ],
+        ],
+        [
+          'claude',
+          second,
+          third,
+          'second answer',
+          [{ type: 'result', session_id: 'cid', result: 'third answer' }],
+        ],
+      ]) {
+        const executable = join(dir, `mock-${tool}`);
+        await writeFile(
+          executable,
+          `#!/bin/sh
+echo "$@" > "${dir}/args"
+cat > "${dir}/prompt"
+cat <<'END'
+${events.map((e) => JSON.stringify(e)).join('\n')}
+END
+`,
+          { mode: 0o700 }
+        );
+        await conversation([
+          'resume',
+          input,
+          output,
+          '--tool',
+          tool,
+          '--prompt',
+          'continue',
+          '--executable',
+          executable,
+          '--cwd',
+          dir,
+        ]);
+        const sent =
+          (await readFile(join(dir, 'args'), 'utf8')) +
+          (await readFile(join(dir, 'prompt'), 'utf8'));
+        assert.ok(sent.includes(expected));
+        assert.ok(sent.includes('continue'));
+        assert.doesNotMatch(sent, /--dangerously|--resume/);
+      }
+      const replay = await conversation(['replay', third]);
+      assert.match(replay, /first answer.*second answer.*third answer/s);
+      assert.deepEqual(
+        JSON.parse(await conversation(['inspect', third])).sessions,
+        ['tid', 'cid']
+      );
+    });
+  }
+);
+
+test(
+  'private snapshots cover both OpenCode stores, generated files, incremental sync and corruption',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const db = join(dir, 'opencode.db');
+      execFileSync('python3', [
+        '-I',
+        '-c',
+        `
+import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.executescript("""
+    CREATE TABLE session_v2(id); INSERT INTO session_v2 VALUES('new');
+    CREATE TABLE session_message(id,session_id,seq,type,data);
+    INSERT INTO session_message VALUES('msg','new',1,'assistant','{}');
+    CREATE TABLE session_part(message_id,ordinal,type,data);
+    INSERT INTO session_part VALUES('msg',0,'text','{"text":"new answer"}');
+    CREATE TABLE session(id); INSERT INTO session VALUES('old');
+    CREATE TABLE message(id,session_id,data);
+    INSERT INTO message VALUES('m','old','{"role":"user","parts":[{"type":"text","text":"old question"}]}');
+    """)
+`,
+        db,
+      ]);
+      const artifact = join(dir, 'a.bin');
+      const vault = join(dir, 'vault');
+      const copy = join(dir, 'copy');
+      const restore = join(dir, 'restored');
+      await writeFile(artifact, Buffer.from([0, 255]));
+      const args = [
+        'backup',
+        vault,
+        '--source',
+        `opencode=${db}`,
+        '--source',
+        `claude=${artifact}`,
+        '--format',
+        'xml',
+      ];
+      const { snapshot } = JSON.parse(await conversation(args));
+      assert.equal(JSON.parse(await conversation(args)).snapshot, snapshot);
+      await conversation(['sync', vault, copy]);
+      await conversation(['sync', vault, copy]);
+      await conversation(['restore', copy, restore, '--snapshot', snapshot]);
+      const dbPath = join(restore, '0-opencode', 'opencode.db');
+      assert.match(
+        await conversation(['replay', `${dbPath}.0.xml`]),
+        /new answer/
+      );
+      assert.match(
+        await conversation(['replay', `${dbPath}.1.xml`]),
+        /old question/
+      );
+      assert.deepEqual(
+        await readFile(join(restore, '1-claude', 'a.bin')),
+        Buffer.from([0, 255])
+      );
+      const manifest = JSON.parse(await readFile(join(copy, snapshot), 'utf8'));
+      await writeFile(join(copy, manifest.entries[0].original[0]), 'changed');
+      await assert.rejects(conversation(['verify', copy]), /Checksum/);
+    });
+  }
+);
+
+test(
+  'record and resume use explicit native IDs for every target only on request',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const executable = join(dir, 'mock');
+      const events = {
+        claude: { type: 'result', result: 'ok' },
+        qwen: { type: 'result', result: 'ok' },
+        gemini: { type: 'result', result: 'ok' },
+        codex: { type: 'turn.completed' },
+        agent: { type: 'step_finish' },
+        opencode: { type: 'step_finish' },
+        agy: { event: 'result', result: { status: 'SUCCESS', response: 'ok' } },
+      };
+      for (const [tool, event] of Object.entries(events)) {
+        const output = join(dir, `${tool}.json`);
+        await writeFile(
+          executable,
+          `#!/bin/sh
+echo "$@" > "${dir}/args"
+echo '${JSON.stringify(event)}'
+`,
+          { mode: 0o700 }
+        );
+        await conversation([
+          'record',
+          output,
+          '--tool',
+          tool,
+          '--native-id',
+          'session123',
+          '--prompt',
+          'new turn',
+          '--executable',
+          executable,
+        ]);
+        assert.match(await readFile(join(dir, 'args'), 'utf8'), /session123/);
+        assert.match(await conversation(['replay', output]), /new turn/);
+      }
+    });
+  }
+);
+
+test(
+  'audit copies redact original records and Antigravity step messages',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const list = join(dir, 'literals');
+      await writeFile(list, 'private value\n');
+      const row = {
+        event: 'step_update',
+        step_update: {
+          step_type: 'agent_response',
+          text_delta: 'done private value',
+        },
+        password: 'secret value',
+      };
+      const archive = await conversation(
+        ['export', 'antigravity', '-', '@.json', '--known-secrets-file', list],
+        JSON.stringify(row)
+      );
+      assert.doesNotMatch(archive, /private value|secret value/);
+      assert.match(
+        await conversation(['replay', '@.json'], archive),
+        /done \[REDACTED\]/
+      );
+    });
+  }
+);
+
+test(
+  'backup converts Agent session records and reconstructs binary artifacts',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const root = join(dir, 'agent');
+      const vault = join(dir, 'vault');
+      const restore = join(dir, 'restore');
+      for (const [kind, id, owner, key, value] of [
+        ['session', 'sid', 'project', 'title', 'test'],
+        ['message', 'mid', 'sid', 'role', 'user'],
+        ['part', 'pid', 'mid', 'text', 'first question'],
+      ]) {
+        const folder = join(root, kind, owner);
+        await mkdir(folder, { recursive: true });
+        await writeFile(
+          join(folder, `${id}.lino`),
+          `${id}: agent.${kind} ${owner}
+${id}.record: agent.session-record.v1 ${id}
+${id}.order: agent.order 1
+${id}.fields: agent.value.object entry
+entry: property agent.end
+property: '"${key}"' child
+child: agent.value.string '"${value}"'
+`
+        );
+      }
+      const asset = Buffer.from([0, 5, 255]);
+      await writeFile(join(root, 'file'), asset);
+      const args = [
+        'backup',
+        vault,
+        '--source',
+        `agent=${root}`,
+        '--mode',
+        'converted',
+      ];
+      const { snapshot } = JSON.parse(await conversation(args));
+      await conversation(['restore', vault, restore, '--snapshot', snapshot]);
+      const base = join(restore, '0-agent', 'agent');
+      assert.match(
+        await conversation([
+          'replay',
+          join(base, 'session', 'project', 'sid.lino.0.lino'),
+        ]),
+        /first question/
+      );
+      assert.deepEqual(await readFile(join(base, 'file')), asset);
+      await assert.rejects(
+        conversation([
+          'backup',
+          join(root, 'nested'),
+          '--source',
+          `agent=${root}`,
+        ]),
+        /overlap/
+      );
+    });
+  }
+);

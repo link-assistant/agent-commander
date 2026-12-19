@@ -1,0 +1,112 @@
+//! Shared archive operations with native Rust graph validation and agent execution.
+use crate::{agent, AgentOptions};
+use link_assistant_conversation::{decode_lino, encode_lino, export_jsonl, Conversation};
+use serde_json::{json, Value};
+use std::process::Stdio;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+
+fn error(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+async fn run(data: &Value) -> Result<Value, String> {
+    let field = |key: &str| data[key].as_str().map(str::to_owned);
+    let mut controller = agent(AgentOptions {
+        tool: field("tool").unwrap_or_default(),
+        working_directory: field("workingDirectory").unwrap_or_default(),
+        prompt: field("prompt"),
+        executable: field("executable"),
+        resume: field("resume"),
+        model: field("model"),
+        plan_only: data["planOnly"] == true,
+        skip_default_safety_flags: true,
+        json: true,
+        ..Default::default()
+    })?;
+    controller.start(Default::default()).await?;
+    let result = controller.stop(Default::default()).await?;
+    Ok(json!({
+        "sessionId": result.session_id,
+        "success": result.metadata.success,
+        "output": result.plain_output,
+        "events": result.parsed_output,
+        "usage": result.usage,
+        "exitCode": result.exit_code,
+    }))
+}
+
+async fn dispatch(mut request: Value) -> Result<Value, String> {
+    let data = request["data"].take();
+    let format = request["format"].as_str().unwrap_or_default();
+    let op = request["op"].as_str().unwrap_or_default();
+    match op {
+        "run" => return run(&data).await,
+        "decode" => {
+            let text = data.as_str().ok_or("Expected archive text")?;
+            return if format == "lino" {
+                serde_json::to_value(decode_lino(text)?).map_err(error)
+            } else {
+                serde_yaml_ng::from_str(text).map_err(error)
+            };
+        }
+        _ => (),
+    }
+    let graph: Conversation = serde_json::from_value(data).map_err(error)?;
+    graph.validate()?;
+    Ok(match (op, format) {
+        ("native", _) => Value::String(export_jsonl(&graph, format)?),
+        (_, "lino") => Value::String(encode_lino(&graph)?),
+        (_, "yaml") => Value::String(serde_yaml_ng::to_string(&graph).map_err(error)?),
+        _ => Value::Bool(true),
+    })
+}
+
+/// Run a conversation-agent operation, returning its output as text.
+///
+/// Use "-" for native input or "@.EXT" for a portable archive in memory.
+/// For example, `conversation(&["export", "codex", "-", "@.lino"], jsonl).await`.
+pub async fn conversation(args: &[&str], input: &str) -> Result<String, String> {
+    let mut child = Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            "import json,sys;exec(json.loads(sys.stdin.buffer.readline()))",
+        ])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(error)?;
+    let mut writer = child.stdin.take().ok_or("Missing worker stdin")?;
+    let mut lines = BufReader::new(child.stdout.take().ok_or("Missing worker stdout")?).lines();
+    let result = async {
+        // Avoid platform command-line size limits for the embedded worker.
+        let mut reply = format!(
+            "{}\n{}",
+            serde_json::to_string(include_str!("conversation.py")).map_err(error)?,
+            serde_json::to_string(input).map_err(error)?
+        );
+        loop {
+            reply.push('\n');
+            writer.write_all(reply.as_bytes()).await.map_err(error)?;
+            let line = lines
+                .next_line()
+                .await
+                .map_err(error)?
+                .ok_or("Conversation worker stopped")?;
+            let request: Value = serde_json::from_str(&line).map_err(error)?;
+            let data = || request["data"].as_str().unwrap_or_default().to_owned();
+            match request["op"].as_str() {
+                Some("result") => return Ok(data()),
+                Some("error") => return Err(data()),
+                _ => reply = dispatch(request).await?.to_string(),
+            }
+        }
+    }
+    .await;
+    drop(writer);
+    child.wait().await.map_err(error)?;
+    result
+}

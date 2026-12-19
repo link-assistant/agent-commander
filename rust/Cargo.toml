@@ -24,10 +24,12 @@ path = "src/bin/stop_agent.rs"
 [dependencies]
 command-stream = "1.9.0"
 indexmap = { version = "2.14.0", features = ["serde"] }
+link-assistant-conversation = "0.1.0"
 lopdf = { version = "0.42", default-features = false }
 regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
+serde_yaml_ng = "0.10.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 
@@ -81,3 +83,7 @@ strip = true
 [[bin]]
 name = "monitor-agent"
 path = "src/bin/monitor_agent.rs"
+
+[[bin]]
+name = "conversation-agent"
+path = "src/bin/conversation_agent.rs"

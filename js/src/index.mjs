@@ -330,3 +330,4 @@ export {
   PermissionRelay,
   createPermissionRelay,
 } from './permissions/index.mjs';
+export { conversation } from './conversation.mjs';
