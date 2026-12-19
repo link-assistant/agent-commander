@@ -1,7 +1,7 @@
 {
-  "nodeModulesDir": "none",
+  "nodeModulesDir": "manual",
   "tasks": {
-    "test": "deno test --allow-read --allow-run --allow-env test/**/*.test.mjs"
+    "test": "deno test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/"
   },
   "test": {
     "include": ["test/"],

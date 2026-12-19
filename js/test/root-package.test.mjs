@@ -32,6 +32,7 @@ test('root package manifest exposes the JavaScript package for GitHub installs',
     'start-agent': './js/bin/start-agent.mjs',
     'stop-agent': './js/bin/stop-agent.mjs',
     'conversation-agent': './js/bin/conversation-agent.mjs',
+    'monitor-agent': './js/bin/monitor-agent.mjs',
   });
 
   assert.ok(rootPackage.files.includes('js/src'));

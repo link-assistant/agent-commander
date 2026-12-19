@@ -1,6 +1,6 @@
 //! Shared archive operations with native Rust graph validation and agent execution.
 use crate::{agent, AgentOptions};
-use link_assistant_conversation::{decode_lino, encode_lino, export_jsonl, Conversation};
+use link_assistant_conversation::{self as codec, Conversation};
 use serde_json::{json, Value};
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -39,28 +39,52 @@ async fn run(data: &Value) -> Result<Value, String> {
 
 async fn dispatch(mut request: Value) -> Result<Value, String> {
     let data = request["data"].take();
-    let format = request["format"].as_str().unwrap_or_default();
+    let argument = request["format"].as_str();
+    let format = argument.unwrap_or_default();
     let op = request["op"].as_str().unwrap_or_default();
     match op {
         "run" => return run(&data).await,
-        "decode" => {
+        "store" => {
+            let path = data["path"]
+                .as_str()
+                .ok_or("Expected store path")?
+                .to_owned();
+            let id = data["session"].as_str().map(str::to_owned);
+            let tool = format.to_owned();
+            let graph = tokio::task::spawn_blocking(move || {
+                codec::import_store(&path, &tool, id.as_deref())
+            })
+            .await
+            .map_err(error)??;
+            return serde_json::to_value(graph).map_err(error);
+        }
+        "decode" | "session" => {
             let text = data.as_str().ok_or("Expected archive text")?;
-            return if format == "lino" {
-                serde_json::to_value(decode_lino(text)?).map_err(error)
-            } else {
-                serde_yaml_ng::from_str(text).map_err(error)
+            let graph = match (op, format) {
+                ("session", _) => codec::import_jsonl(text, format)?,
+                (_, "lino") => codec::decode_lino(text)?,
+                (_, "xml") => codec::decode_xml(text)?,
+                (_, "yaml") => codec::decode_yaml(text)?,
+                _ => return Err("Unknown archive format".into()),
             };
+            return serde_json::to_value(graph).map_err(error);
         }
         _ => (),
     }
     let graph: Conversation = serde_json::from_value(data).map_err(error)?;
-    graph.validate()?;
-    Ok(match (op, format) {
-        ("native", _) => Value::String(export_jsonl(&graph, format)?),
-        (_, "lino") => Value::String(encode_lino(&graph)?),
-        (_, "yaml") => Value::String(serde_yaml_ng::to_string(&graph).map_err(error)?),
-        _ => Value::Bool(true),
-    })
+    Ok(Value::String(match (op, format) {
+        ("native", "session") => codec::export_session(&graph)?,
+        ("native", _) => codec::export_jsonl(&graph, format)?,
+        ("ontology", _) => codec::ontology(&graph)?,
+        ("handoff", _) => codec::replay(&graph, argument)?,
+        ("encode", "lino") => codec::encode_lino(&graph)?,
+        ("encode", "yaml") => codec::encode_yaml(&graph)?,
+        ("encode", "xml") => codec::encode_xml(&graph)?,
+        _ => {
+            graph.validate()?;
+            return Ok(Value::Bool(true));
+        }
+    }))
 }
 
 /// Run a conversation-agent operation, returning its output as text.
@@ -76,7 +100,7 @@ pub async fn conversation_with_reader(
     args: &[&str],
     mut input: impl AsyncRead + Unpin,
 ) -> Result<String, String> {
-    let mut child = Command::new("python3")
+    let mut child = Command::new(if cfg!(windows) { "python" } else { "python3" })
         .args([
             "-I",
             "-c",
@@ -111,7 +135,13 @@ pub async fn conversation_with_reader(
                     input.read_to_string(&mut text).await.map_err(error)?;
                     reply = serde_json::to_string(&text).map_err(error)?;
                 }
-                _ => reply = dispatch(request).await?.to_string(),
+                _ => {
+                    reply = match dispatch(request).await {
+                        Ok(value) => json!({"value":value}),
+                        Err(message) => json!({"error":message}),
+                    }
+                    .to_string();
+                }
             }
         }
     }

@@ -73,10 +73,10 @@ pub struct AgentTuiOptions {
     /// Directory for transcript, frame, cast, and animation artifacts.
     pub artifact_directory: Option<PathBuf>,
     /// Record a frame after every PTY write instead of after each settle
-    /// (command-stream 1.9.0 `frames_on_write`).
+    /// (command-stream 3.0.0 `frames_on_write`).
     pub frames_on_write: bool,
     /// Keep the full recording; `false` keeps only the latest frame and the
-    /// last 1 MB of output (command-stream 1.9.0 `recording`).
+    /// last 1 MB of output (command-stream 3.0.0 `recording`).
     pub recording: bool,
 }
 
@@ -473,6 +473,7 @@ fn run_agent_tui(options: AgentTuiOptions) -> Result<AgentTuiCapture, AgentTuiEr
         artifact_directory: options.artifact_directory,
         frames_on_write: options.frames_on_write,
         recording: options.recording,
+        ..TerminalCaptureOptions::default()
     })?;
     Ok(AgentTuiCapture {
         tool: options.tool,

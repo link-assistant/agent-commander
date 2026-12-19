@@ -29,25 +29,34 @@ async function dispatch({ op, data, format }) {
     return run(data);
   }
   const codec = await import('@link-assistant/conversation/conversation');
-  if (op === 'native') {
-    return codec.exportJsonl(data, format);
+  switch (op) {
+    case 'session':
+      return codec.importJsonl(data, format);
+    case 'store':
+      return codec.importStore(data.path, format, data.session ?? '');
+    case 'native':
+      return format === 'session'
+        ? codec.exportSession(data)
+        : codec.exportJsonl(data, format);
+    case 'ontology':
+      return codec.ontology(data);
+    case 'handoff':
+      return codec.replay(data, format ?? undefined);
+    case 'decode':
+      return {
+        lino: codec.decodeLino,
+        yaml: codec.decodeYaml,
+        xml: codec.decodeXml,
+      }[format](data);
+    case 'encode':
+      return {
+        lino: codec.encodeLino,
+        yaml: codec.encodeYaml,
+        xml: codec.encodeXml,
+      }[format](data);
+    default:
+      return codec.validateConversation(data);
   }
-  if (op === 'decode') {
-    if (format === 'lino') {
-      return codec.decodeLino(data);
-    }
-    const yaml = await import('yaml');
-    return yaml.parse(data, { maxAliasCount: 0 });
-  }
-  codec.validateConversation(data);
-  if (format === 'lino') {
-    return codec.encodeLino(data);
-  }
-  if (format === 'yaml') {
-    const yaml = await import('yaml');
-    return yaml.stringify(data, { lineWidth: 0 });
-  }
-  return true;
 }
 
 /**
@@ -58,9 +67,13 @@ async function dispatch({ op, data, format }) {
  */
 export async function conversation(args, input = '') {
   const script = fileURLToPath(new URL('./conversation.py', import.meta.url));
-  const child = spawn('python3', ['-I', script, ...args], {
-    stdio: ['pipe', 'pipe', 'inherit'],
-  });
+  const child = spawn(
+    process.platform === 'win32' ? 'python' : 'python3',
+    ['-I', script, ...args],
+    {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    }
+  );
   const exit = new Promise((resolve) => {
     child.once('error', resolve);
     child.once('close', resolve);
@@ -80,7 +93,11 @@ export async function conversation(args, input = '') {
       } else if (request.op === 'error') {
         throw new Error(request.data);
       } else {
-        send(await dispatch(request));
+        try {
+          send({ value: await dispatch(request) });
+        } catch (error) {
+          send({ error: error.message });
+        }
       }
     }
   } finally {

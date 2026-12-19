@@ -6,7 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { conversation } from '../src/index.mjs';
-import { decodeLino, records } from '@link-assistant/conversation/conversation';
+import {
+  decodeLino,
+  records,
+  importJsonl,
+  encodeYaml,
+  exportSession,
+  decodeXml,
+} from '@link-assistant/conversation/conversation';
 
 const unix = { skip: process.platform === 'win32', timeout: 30000 };
 const source = JSON.stringify({
@@ -246,6 +253,23 @@ with sqlite3.connect(sys.argv[1]) as db:
 `,
         db,
       ]);
+      await assert.rejects(
+        conversation(['export', 'opencode', db, '@.xml']),
+        /Select one session/
+      );
+      const selected = await conversation([
+        'export',
+        'opencode',
+        db,
+        '@.xml',
+        '--session',
+        'new',
+      ]);
+      assert.match(
+        await conversation(['replay', '@.xml'], selected),
+        /new answer/
+      );
+      assert.doesNotMatch(selected, /old question/);
       const artifact = join(dir, 'a.bin');
       const vault = join(dir, 'vault');
       const copy = join(dir, 'copy');
@@ -406,6 +430,18 @@ child: agent.value.string '"${value}"'
 `
         );
       }
+      const selected = await conversation([
+        'export',
+        'agent',
+        root,
+        '@.json',
+        '--session',
+        'sid',
+      ]);
+      assert.match(
+        await conversation(['replay', '@.json'], selected),
+        /first question/
+      );
       const asset = Buffer.from([0, 5, 255]);
       await writeFile(join(root, 'file'), asset);
       await writeFile(join(root, '12:00.jsonl'), '{"role":');
@@ -898,5 +934,148 @@ test(
     );
     assert.doesNotMatch(archive, /private-password/);
     assert.match(archive, /answer/);
+  }
+);
+
+test(
+  'standalone archives restore session containers, journals and reply forks',
+  unix,
+  async () => {
+    const input = JSON.stringify({
+      info: { id: 'session' },
+      messages: [
+        { role: 'user', id: 'a', text: 'question' },
+        { role: 'assistant', id: 'b', text: 'other' },
+        {
+          role: 'assistant',
+          parentId: 'a',
+          id: 'c',
+          text: 'answer',
+          attachments: [{ path: 'private' }],
+        },
+      ],
+    });
+    const yaml = encodeYaml(importJsonl(input, 'opencode'));
+    const session = await conversation(
+      ['import', '@.yaml', '-', '--target', 'session'],
+      yaml
+    );
+    assert.deepEqual(JSON.parse(session), JSON.parse(input));
+    const xml = await conversation(['export', 'opencode', '-', '@.xml'], input);
+    assert.deepEqual(
+      JSON.parse(exportSession(decodeXml(xml))),
+      JSON.parse(input)
+    );
+    const fork = await conversation(
+      ['replay', '@.xml', '--until', 'record:4'],
+      xml
+    );
+    assert.match(fork, /question.*answer/s);
+    assert.doesNotMatch(fork, /other/);
+    const journal = `${[
+      { $set: { sessionId: 'g' } },
+      { id: 'm', type: 'gemini', text: 'old' },
+      { id: 'm', type: 'gemini', text: 'updated' },
+    ]
+      .map((row) => JSON.stringify(row))
+      .join('\n')}\n`;
+    const archive = encodeYaml(importJsonl(journal, 'gemini'));
+    assert.equal(
+      await conversation(
+        ['import', '@.yaml', '-', '--target', 'original'],
+        archive
+      ),
+      journal
+    );
+    assert.doesNotMatch(
+      await conversation(['replay', '@.yaml'], archive),
+      /old/
+    );
+  }
+);
+
+test(
+  'bulk conversion assembles legacy Agent records once and preserves their files',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const root = join(dir, 'storage');
+      for (const [kind, owner, id, data] of [
+        ['session', 'project', 'sid', { title: 'chat' }],
+        ['message', 'sid', 'mid', { role: 'user' }],
+        ['part', 'mid', 'pid', { type: 'text', text: 'legacy' }],
+      ]) {
+        await mkdir(join(root, kind, owner), { recursive: true });
+        await writeFile(
+          join(root, kind, owner, `${id}.json`),
+          JSON.stringify({ id, ...data })
+        );
+      }
+      const vault = join(dir, 'vault');
+      const target = join(dir, 'target');
+      const { snapshot } = JSON.parse(
+        await conversation([
+          'backup',
+          vault,
+          '--mode',
+          'converted',
+          '--source',
+          `agent=${root}`,
+        ])
+      );
+      await conversation(['restore', vault, target, '--snapshot', snapshot]);
+      const graph = join(
+        target,
+        'graphs',
+        '0-agent',
+        'storage',
+        'session',
+        'project',
+        'sid.json',
+        '0.lino'
+      );
+      assert.match(await conversation(['replay', graph]), /legacy/);
+      assert.match(
+        await readFile(
+          join(target, '0-agent', 'storage', 'part', 'mid', 'pid.json'),
+          'utf8'
+        ),
+        /legacy/
+      );
+      const audit = JSON.parse(
+        await conversation([
+          'backup',
+          vault,
+          '--mode',
+          'audit',
+          '--source',
+          `agent=${root}`,
+        ])
+      );
+      assert.equal(audit.files, 1);
+    });
+  }
+);
+
+test(
+  'audit removes serialized copies of secrets from tool arguments and database rows',
+  unix,
+  async () => {
+    const text = JSON.stringify({
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_call',
+          arguments: JSON.stringify({ password: 'tool-value' }),
+        },
+      ],
+      database: { message: { data: '{"api_key":"row-value"}' } },
+    });
+    const archive = await conversation(
+      ['export', 'opencode', '-', '@.json', '--redact'],
+      text
+    );
+    assert.doesNotMatch(archive, /tool-value|row-value/);
+    assert.match(archive, /REDACTED/);
   }
 );

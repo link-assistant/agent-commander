@@ -1,5 +1,6 @@
 """Cross-check both installed formats using a synthetic OpenCode session."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -34,6 +35,21 @@ with tempfile.TemporaryDirectory() as work:
             run(writer, 'export', 'opencode', source, output)
             assert json.loads(run(reader, 'import', output, '@.json')) == expected
             print(f'{writer[0]} -> {reader[0]} {fmt} OK')
+    standalone = [['node', ROOT / 'js/node_modules/@link-assistant/conversation/bin/conversation.js']]
+    if os.environ.get('CONVERSATION_RUST_BIN'):
+        standalone.append([os.environ['CONVERSATION_RUST_BIN']])
+    for i, cli in enumerate(standalone):
+        for fmt in ('lino', 'json', 'yaml', 'xml'):
+            output = directory / f'upstream-{i}.{fmt}'
+            run(cli, 'import', 'opencode', source, output)
+            for j, commander in enumerate((NODE, RUST)):
+                restored = directory / f'restored-{i}-{j}-{fmt}.json'
+                run(cli, 'export', 'session', directory / f'{j}.{fmt}', restored)
+                assert json.loads(restored.read_text()) == json.loads(source.read_text())
+                assert json.loads(run(commander, 'import', output, '-', '--target', 'session')) == json.loads(source.read_text())
+                assert 'こんにちは' in run(cli, 'replay', directory / f'{j}.{fmt}')
+                assert 'こんにちは' in run(commander, 'replay', output)
+            print(f'{cli[0]} <-> both Commander hosts {fmt} OK')
     first = directory / 'first'
     second = directory / 'second'
     receipt = json.loads(run(NODE, 'backup', first, '--source', f'opencode={source}'))

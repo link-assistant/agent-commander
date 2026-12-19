@@ -17,6 +17,14 @@ conversation-agent import final.xml history.json
 
 `export` also accepts Claude Code transcripts, Codex rollout JSONL, Agent JSON exports, Gemini chat JSON or JSONL, Qwen JSONL and command event streams including `agy` or `antigravity`. For output-only streams the initiating user input can be absent. Prefer `record` for complete new runs.
 
+To select one session from a stopped SQLite snapshot or an Agent storage tree containing `session`, `message` and `part`, supply its ID. Use a checkpointed database with no pending writes. For all sessions, use `backup` below.
+
+```sh
+conversation-agent export opencode snapshot.db saved.yaml --session ses_one
+conversation-agent export agent storage saved.xml --session ses_two
+conversation-agent import saved.xml agent-export.json --target session
+```
+
 For a pipeline, use `-` for native data and `@.EXT` for a portable archive on stdin or stdout. Each stage reads one complete session. File operations leave stdin alone.
 
 ```sh
@@ -35,7 +43,7 @@ conversation-agent resume first.lino followup.json --tool gemini --native-id LOC
 
 ## Read and write archives
 
-The extension chooses the representation. LiNo is the default for backups. JSON and LiNo use [Conversation v1](https://github.com/link-assistant/conversation/blob/main/docs/CONVERSATION-FORMAT.md) directly. YAML stores the same graph as a mapping. XML uses a `conversation` root with a schema attribute, then `nodes/node` and `links/link` elements with escaped JSON text for each record. This preserves arbitrary native field names and types. Lino and YAML writes check the decoded graph for changes.
+The extension chooses the representation. LiNo is the default for backups. JSON and LiNo use [Conversation v1](https://github.com/link-assistant/conversation/blob/main/docs/CONVERSATION-FORMAT.md) directly. YAML stores the same graph as a mapping. XML uses a `conversation` root with a schema attribute, then `nodes/node` and `links/link` elements with escaped JSON text for each record. This preserves arbitrary native field names and types. LiNo, XML and YAML writes check the decoded graph for changes.
 
 ```sh
 conversation-agent import task.lino task.yaml
@@ -46,9 +54,20 @@ conversation-agent import task.json converted.jsonl --target codex
 conversation-agent export claude session.jsonl audit.lino --redact --known-secrets-file private-literals.txt
 ```
 
-The original target writes the retained records as JSON lines. Containers may be split into metadata and messages. Use original backups for exact bytes. The upstream Claude and Codex JSONL exporters support a subset of blocks and can reject unrepresentable data. Use portable resume for handoff. Do not install generated JSONL directly into vendor stores.
+Use `--target session` to reassemble an imported JSON object with a `messages` array before continuing it. Mixed or synthetic records cannot reconstruct that container. The original target writes the retained records as JSON lines. Containers may be split into metadata and messages. Use original backups for exact bytes. For the other tools, a named target can recover its own records. The upstream Claude and Codex JSONL exporters support a subset of blocks and can reject unrepresentable data. Use portable resume for handoff. Do not install generated JSONL directly into vendor stores.
 
-Redaction processes normalized fields and original records, including common credential keys, bearer and token patterns and optional known literals, one per line. It drops the raw controller output from run metadata because that stream can duplicate unredacted fields. Review the result privately before sharing anything. Raw backups can include credentials, logs, attachments and proprietary data even in converted mode.
+Redaction processes normalized fields, original records and embedded JSON strings, including common credential keys, bearer and token patterns and optional known literals, one per line. It drops the raw controller output from run metadata because that stream can duplicate unredacted fields. Review the result privately before sharing anything. Raw backups can include credentials, logs, attachments and proprietary data even in converted mode.
+
+### Exchange with standalone Conversation
+
+Standalone [Conversation](https://github.com/link-assistant/conversation/pull/8) calls native ingestion `import` and native reconstruction `export`. Its Rust 0.2.0 CLI is named `link-assistant-conversation`. The JavaScript CLI is named `conversation`. Commander pins the merged JavaScript source while the [npm release](https://github.com/link-assistant/conversation/issues/9) is pending.
+
+```sh
+link-assistant-conversation import opencode opencode.json shared.yaml
+conversation-agent import shared.yaml shared.xml
+link-assistant-conversation export session shared.xml recovered.json
+conversation-agent replay shared.xml
+```
 
 ## Query relationships
 

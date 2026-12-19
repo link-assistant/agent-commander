@@ -88,11 +88,25 @@ test('live input frames match each tool stdin protocol', () => {
     /no interrupt control request/
   );
   assert.deepStrictEqual(
-    ['claude', 'agent', 'codex', 'opencode', 'gemini', 'qwen'].filter((tool) =>
-      supportsLiveInput(getTool({ toolName: tool }))
-    ),
-    ['claude', 'agent', 'qwen']
+    [
+      'claude',
+      'agent',
+      'codex',
+      'opencode',
+      'gemini',
+      'qwen',
+      'agy',
+      'antigravity',
+    ].filter((tool) => supportsLiveInput(getTool({ toolName: tool }))),
+    ['claude', 'agent', 'qwen', 'agy', 'antigravity']
   );
+  for (const tool of ['agy', 'antigravity']) {
+    assert.deepStrictEqual(buildUserInputFrame({ tool, content: 'go' }), {
+      event: 'user',
+      message: { content: 'go' },
+    });
+    assert.throws(() => buildInterruptFrame({ tool }), /no interrupt/);
+  }
 });
 
 test('liveInput commands read frames from stdin instead of a prompt argument', () => {

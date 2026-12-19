@@ -34,10 +34,7 @@ test('the PTY build that captureAgentTui needs stays approved for npm', () => {
   assert.equal(manifest.allowScripts[`node-pty@${version}`], true);
 });
 
-// Deno ignores npm's allowScripts and, with "nodeModulesDir": "none", cannot
-// run lifecycle scripts at all. Without its own decision it printed an
-// "Ignored build scripts for packages: npm:node-pty@1.1.0" warning box in every
-// Deno test job (issue #72).
+// Deno uses the npm-installed tree. Record Deno lifecycle decisions too.
 test('deno.json decides on every install script in the lock', () => {
   const { allow = [], deny = [] } = deno.allowScripts ?? {};
   const decided = new Set([...allow, ...deny]);

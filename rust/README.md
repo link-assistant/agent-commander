@@ -41,7 +41,7 @@ start-agent --tool codex --working-directory "/tmp/project" \
 
 Common options:
 
-- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, or `agent`
+- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, `agent`, or `agy` (alias `antigravity`)
 - `--working-directory <path>`: directory where the agent command runs
 - `--prompt <text>` and `--system-prompt <text>`: user and system prompts
 - `--prompt-file <path>`: read prompt input from a file for stdin-based tools
@@ -294,7 +294,7 @@ When `artifact_directory` is set it also writes a transcript, frame data, a
 static snapshot, a cast, and an animated SVG suitable for CI artifacts.
 `frames_on_write: true` records a frame after every PTY write instead of after
 each settle, and `recording: false` keeps only the latest frame and the last
-1 MB of output for long sessions (command-stream 1.9.0).
+1 MB of output for long sessions (command-stream 3.0.0).
 
 ```rust,no_run
 use agent_commander::tui::{capture_agent_tui, AgentTuiOptions};

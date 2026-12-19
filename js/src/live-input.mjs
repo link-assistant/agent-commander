@@ -1,7 +1,7 @@
 /**
  * Live input for a running agent (issue #57).
  *
- * Claude Code (`-p --input-format stream-json`), Qwen Code and
+ * Claude Code (`-p --input-format stream-json`), Qwen Code, compatible Antigravity versions and
  * @link-assistant/agent (`--input-format stream-json`) keep reading NDJSON
  * user frames from stdin while they work, so a caller can queue follow-up
  * messages into the same session. upcomputer steers and queues messages into

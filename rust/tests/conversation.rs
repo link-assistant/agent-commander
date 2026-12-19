@@ -94,3 +94,33 @@ fn cli_reads_piped_transcripts_and_portable_archives() {
         .unwrap()
         .contains("read from stdin"));
 }
+
+#[tokio::test]
+async fn standalone_sessions_and_commander_interoperate_in_both_directions() {
+    use link_assistant_conversation::{decode_xml, encode_yaml, export_session, import_jsonl};
+    use serde_json::{json, Value};
+
+    let source = json!({
+        "info":{"id":"session"},
+        "messages":[
+            {"id":"a","role":"user","text":"question"},
+            {"id":"b","role":"assistant","text":"alternate"},
+            {"id":"c","parentId":"a","role":"assistant","text":"reply"}
+        ]
+    });
+    let upstream = import_jsonl(&source.to_string(), "opencode").unwrap();
+    let yaml = encode_yaml(&upstream).unwrap();
+    let restored = conversation(&["import", "@.yaml", "-", "--target", "session"], &yaml)
+        .await
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&restored).unwrap(), source);
+    let xml = conversation(&["export", "opencode", "-", "@.xml"], &source.to_string())
+        .await
+        .unwrap();
+    let restored = export_session(&decode_xml(&xml).unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&restored).unwrap(), source);
+    let fork = conversation(&["replay", "@.xml", "--until", "record:4"], &xml)
+        .await
+        .unwrap();
+    assert!(fork.contains("question") && fork.contains("reply") && !fork.contains("alternate"));
+}

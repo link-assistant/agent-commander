@@ -20,7 +20,7 @@ Language-specific package documentation:
 
 ## Features
 
-- **Universal Runtime Support**: Works with Node.js 22 or later, Bun, and Deno
+- **Universal Runtime Support**: Works with Node.js 22.13 or later, Bun, and Deno
 - **Multiple CLI Agents**:
   - `claude` - Anthropic Claude Code CLI
   - `codex` - OpenAI Codex CLI
@@ -43,7 +43,7 @@ Language-specific package documentation:
 - **Prompt File Input**: Pipe large prompts through files for stdin-based tools instead of embedding them in shell commands
 - **Launch Options**: Reasoning effort, MCP servers, strict MCP config, extra directories, file attachments and a JSON Schema for structured output mapped onto each tool's native flag, plus an API gateway (base URL + token variable) for Claude Code, Codex, Agent and OpenCode
 - **Usage and Context Reporting**: Normalized subscription usage windows and context-window fill in the result metadata
-- **Live Input**: Send follow-up messages to, and interrupt, a running Claude, Qwen or Agent session
+- **Live Input**: Send follow-ups to Claude, Qwen, Agent and compatible Antigravity versions. Interrupt Claude or Qwen turns.
 - **Version Probe**: Check the installed CLI version against a minimum
 - **Tool Overrides**: Replace a tool's command builder, output parser, session-ID or usage extractor, or capability flags for one run, or drive an unregistered CLI
 
@@ -73,8 +73,11 @@ npm install github:link-assistant/agent-commander
 
 ### For Deno
 
-```javascript
-import { agent } from "https://raw.githubusercontent.com/link-assistant/agent-commander/main/js/src/index.mjs";
+For Deno, install the package with npm and import `agent-commander` from your script. Use the installed dependency tree when running it.
+
+```bash
+npm install agent-commander
+deno run --node-modules-dir=manual --allow-read --allow-run --allow-env --allow-sys=osRelease main.mjs
 ```
 
 ### For Bun
@@ -168,7 +171,7 @@ start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the iss
 
 #### Options
 
-- `--tool <name>` - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent') [required]
+- `--tool <name>` - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'agy' or 'antigravity') [required]
 - `--working-directory <path>` - Working directory for the agent [required]
 - `--prompt <text>` - Prompt for the agent
 - `--prompt-file <path>` - Read prompt input from a file
@@ -730,7 +733,7 @@ Creates an agent controller.
 
 **Parameters:**
 
-- `options.tool` (string, required) - CLI tool to use ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent')
+- `options.tool` (string, required) - CLI tool to use ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'agy' or 'antigravity')
 - `options.workingDirectory` (string, required) - Working directory
 - `options.prompt` (string, optional) - Prompt for the agent
 - `options.systemPrompt` (string, optional) - System prompt
@@ -905,7 +908,7 @@ npm test
 bun test
 
 # Deno
-deno test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/**/*.test.mjs
+deno test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/
 ```
 
 ### Running Examples

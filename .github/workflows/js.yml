@@ -259,13 +259,14 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        if: matrix.runtime == 'node'
+        if: matrix.runtime == 'node' || matrix.runtime == 'deno'
         uses: actions/setup-node@v7
         with:
           node-version: "24.x"
 
-      - name: Install dependencies (Node.js)
-        if: matrix.runtime == 'node'
+      # Deno uses the npm lockfile and local node_modules for the pinned Conversation archive.
+      - name: Install dependencies (Node.js and Deno)
+        if: matrix.runtime == 'node' || matrix.runtime == 'deno'
         working-directory: js
         run: npm ci
 
@@ -310,7 +311,7 @@ jobs:
         # Release PRs intentionally verify freshly published dependencies.
         # Deno 2.9 otherwise blocks packages younger than 24 hours.
         # Execa's terminal color detection reads the OS release on Windows.
-        run: deno test --minimum-dependency-age=0 --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/**/*.test.mjs
+        run: deno test --minimum-dependency-age=0 --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/
 
   js-release:
     name: JS Release

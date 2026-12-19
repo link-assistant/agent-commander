@@ -18,7 +18,6 @@ from pathlib import Path
 import re
 import sys
 import uuid
-import xml.etree.ElementTree as ET
 
 SCHEMA = 'link-assistant-conversation/v1'
 TOOLS = ('claude', 'codex', 'opencode', 'agent', 'gemini', 'qwen', 'agy', 'antigravity')
@@ -39,7 +38,12 @@ def host(op, data, fmt=None):
     line = sys.stdin.readline()
     if not line:
         sys.exit(1)
-    return json.loads(line)
+    reply = json.loads(line)
+    if op == 'input':
+        return reply
+    if 'error' in reply:
+        raise ValueError(reply['error'])
+    return reply['value']
 
 
 def extension(name):
@@ -79,43 +83,22 @@ def ordered(graph):
 
 
 def decode(text, fmt):
-    if fmt == 'xml':
-        if '<!' in text:
-            raise ValueError('XML declarations and entities are not supported')
-        tree = ET.fromstring(text)
-        if tree.tag != 'conversation' or [c.tag for c in tree] != ['nodes', 'links']:
-            raise ValueError('Expected conversation XML')
-        graph = {'schema': tree.attrib['schema']}
-        for group in tree:
-            if any(child.tag != group.tag[:-1] or len(child) for child in group):
-                raise ValueError('Invalid XML record')
-            graph[group.tag] = [json.loads(child.text) for child in group]
-    elif fmt == 'json':
-        graph = json.loads(text)
-    else:
-        graph = host('decode', text, fmt)
+    graph = json.loads(text) if fmt == 'json' else host('decode', text, fmt)
     ordered(graph)
-    host('validate', graph)
+    if fmt == 'json':
+        host('validate', graph)
     return graph
 
 
 def encode(graph, fmt):
     ordered(graph)
-    if fmt in ('yaml', 'lino'):
-        text = host('encode', graph, fmt)
-        if host('decode', text, fmt) != graph:
-            raise ValueError(f'{fmt} codec changed data. Use JSON or XML to preserve this session.')
-        return text
-    host('validate', graph)
     if fmt == 'json':
+        host('validate', graph)
         return dump(graph) + '\n'
-    tree = ET.Element('conversation', schema=SCHEMA)
-    for name in ('nodes', 'links'):
-        group = ET.SubElement(tree, name)
-        for record in graph[name]:
-            ET.SubElement(group, name[:-1]).text = dump(record)
-    ET.indent(tree)
-    return ET.tostring(tree, encoding='unicode') + '\n'
+    text = host('encode', graph, fmt)
+    if host('decode', text, fmt) != graph:
+        raise ValueError(f'{fmt} codec changed data. Use JSON to preserve this session.')
+    return text
 
 
 def graph_for(tool, sid=None):
@@ -133,7 +116,7 @@ def blocks(part):
         return blocks(dict(part['functionCall'], type='function_call'))
     if 'functionResponse' in part:
         return blocks(dict(part['functionResponse'], type='tool_result'))
-    call = (part.get('callID') or part.get('call_id') or part.get('tool_use_id')
+    call = (part.get('callId') or part.get('callID') or part.get('call_id') or part.get('tool_use_id')
             or part.get('tool_id') or part.get('id'))
     if kind in ('tool_call', 'tool_use', 'function_call', 'custom_tool_call', 'tool'):
         state = part.get('state', part)
@@ -197,7 +180,9 @@ def normalize(row):
                 'custom_tool_call_output', 'tool_use', 'tool_call', 'tool') or (
                     kind == 'tool_result' and msg is row):
         content = [msg]
-    if kind in ROLES and isinstance(row.get('message'), str):
+    if msg.get('thought') or kind in ('reasoning', 'thinking', 'thought'):
+        content = [dict(type='native', value=msg)]
+    elif kind in ROLES and isinstance(row.get('message'), str):
         content = row['message']
     if kind == 'result' and isinstance(msg.get('result'), str):
         role, content = 'assistant', msg['result']
@@ -221,6 +206,7 @@ def append(graph, tool, rows, reply_to=None):
     root, previous = ordered(graph)
     last = previous[-1]['id'] if previous else None
     parent = reply_to or next((r['id'] for r in reversed(previous) if r['type'] == 'message'), None)
+    last_message = next((r for r in reversed(previous) if r['type'] == 'message'), None)
     fragments = {}
     native_ids = {}
     used = {n['id'] for n in graph['nodes']}
@@ -242,9 +228,8 @@ def append(graph, tool, rows, reply_to=None):
                     answer = ''.join(fragments.pop(key))
                     if answer:
                         message = dict(role='assistant', content=blocks(answer))
-        if (row.get('type') or row.get('event')) == 'result' and message and parent:
-            last_node = graph['nodes'][-1]
-            if last_node.get('role') == message['role'] and last_node.get('content') == message['content']:
+        if (row.get('type') or row.get('event')) == 'result' and message and last_message:
+            if last_message['role'] == message['role'] and last_message['content'] == message['content']:
                 message = {}
         node = dict(id=rid, type='message' if message else 'event', nativeFormat=tool,
                     original=row, **message)
@@ -255,6 +240,7 @@ def append(graph, tool, rows, reply_to=None):
             edges.append(dict(type='precedes', source=last, target=rid))
         last = rid
         if message:
+            last_message = node
             info = row['info'] if isinstance(row.get('info'), dict) else row
             reply = info.get('parentUuid', info.get('parentID'))
             source = native_ids.get(reply) if reply or 'parentUuid' in info else parent
@@ -266,6 +252,10 @@ def append(graph, tool, rows, reply_to=None):
 
 
 def native(tool, text):
+    # Commander also accepts controller streams and simplified Claude/Codex
+    # records beyond the two native rollout dialects.
+    if tool in TOOLS and tool not in ('claude', 'codex'):
+        return host('session', text, tool)
     try:
         doc = json.loads(text)
     except json.JSONDecodeError:
@@ -281,8 +271,6 @@ def native(tool, text):
     if not rows or not all(isinstance(row, dict) for row in rows):
         raise ValueError('Expected native JSON records')
     for row in rows:
-        if tool == 'gemini' and isinstance(row.get('$set'), dict):
-            sid = row['$set'].get('sessionId', sid)
         info = row.get('payload') if row.get('type') == 'session_meta' else row
         sid = (sid or info.get('sessionId') or info.get('session_id') or info.get('sessionID')
                or info.get('thread_id') or info.get('conversation_id')
@@ -291,28 +279,17 @@ def native(tool, text):
             sid = row['result'].get('conversation_id')
         if sid:
             break
-    if tool in ('antigravity', 'agy'):
-        for row in reversed(rows):
-            result = row.get('result')
-            if isinstance(result, dict) and result.get('conversation_id'):
-                sid = result['conversation_id']
-                break
-    if tool == 'gemini':
-        # A JSONL recording may update the same message repeatedly or rewind.
-        active = {}
-        for row in rows:
-            if isinstance(row.get('$set'), dict) and 'messages' in row['$set']:
-                active = {m['id']: m for m in row['$set']['messages']}
-            elif 'id' in row and row.get('type') in ('gemini', 'user'):
-                active[row['id']] = row
-        if active or any('messages' in (r.get('$set') or {}) for r in rows):
-            rows = [dict(recording=rows), *active.values()]
     return append(graph_for(tool, sid or hashlib.sha256(text.encode()).hexdigest()), tool, rows)
 
 
 def replay(graph, until=None, budget=None, handoff=False):
-    root, records = ordered(graph)
-    if until:
+    if handoff:
+        lines = host('handoff', graph, until).rstrip('\n').split('\n')
+        return fit_history(lines, budget)
+    _, records = ordered(graph)
+    if until is not None:
+        if not any(r['id'] == until and r['type'] == 'message' for r in records):
+            raise ValueError('Unknown replay message')
         parents = {e['target']: e['source'] for e in graph['links'] if e['type'] == 'reply_to'}
         branch = set()
         while until:
@@ -324,17 +301,13 @@ def replay(graph, until=None, budget=None, handoff=False):
         if node['type'] != 'message':
             continue
         content = node['content']
-        if handoff:
-            # Unknown provider blocks may carry private reasoning, signatures
-            # or binary attachments. Only send the portable message fields.
-            fields = {'text': ('text',), 'tool_call': ('name', 'callId', 'arguments'),
-                      'tool_result': ('callId', 'content')}
-            content = [dict(type=b['type'], **{k: b[k] for k in fields[b['type']] if k in b})
-                       if b['type'] in fields else dict(type='native', omitted=True)
-                       for b in content]
         history.append(dump(dict(id=node['id'], role=node['role'], content=content)))
     if not history:
         raise ValueError('No replayable messages in this selection')
+    return fit_history(history, budget)
+
+
+def fit_history(history, budget):
     if budget is not None:
         total = 0
         for i, line in enumerate(reversed(history)):
@@ -345,24 +318,6 @@ def replay(graph, until=None, budget=None, handoff=False):
                 history = [f'[{len(history)-i} earlier messages omitted]', *history[-i:]]
                 break
     return '\n'.join(history) + '\n'
-
-
-def ontology(graph):
-    """Project only fixed vocabulary and anonymous identifiers into the kernel."""
-    root, records = ordered(graph)
-    nodes = [root, *records]
-    ids = {node['id']: f'record{i}' for i, node in enumerate(nodes)}
-    facts = ['type: type type', 'conversation: type conversation',
-             'message: type message', 'event: type event']
-    for node in nodes:
-        name = ids[node['id']]
-        facts.append(f"{name}: {node['type']} {name}")
-        if node['type'] == 'message':
-            facts.append(f"  role {node['role']}")
-    for edge in graph['links']:
-        facts.append(ids[edge['source']])
-        facts.append(f"  {edge['type']} {ids[edge['target']]}")
-    return '\n'.join(facts) + '\n'
 
 
 def load(name):
@@ -404,6 +359,11 @@ def continue_run(args, graph):
         events.append(dict(role='assistant', content=result['output']))
     if graph is None:
         graph = graph_for(args.tool, result.get('sessionId'))
+    # A revision can no longer be reconstructed as the source container,
+    # even when the new run happens to use the same provider.
+    root, _ = ordered(graph)
+    if isinstance(root.get('original'), dict) and root['original'].get('container') == 'messages':
+        root['original'].pop('container')
     append(graph, args.tool, [metadata, dict(role='user', content=args.prompt), *events],
            getattr(args, 'until', None))
     save(args.output, encode(graph, fmt))
@@ -513,6 +473,7 @@ def database(path, tool):
         db.execute('pragma trusted_schema=off')
         db.row_factory = sqlite3.Row
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        seen = set()
         for session, message, part in [('session_v2', 'session_message', 'session_part'),
                                        ('session', 'message', 'part')]:
             if not {session, message} <= tables:
@@ -521,23 +482,28 @@ def database(path, tool):
             order = 'seq' if current else 'rowid'
             for info in db.execute(f'SELECT * FROM {session} ORDER BY id'):
                 sid = info['id']
-                rows = [dict(info=dict(info))]
+                if sid in seen:
+                    continue
+                seen.add(sid)
+                messages = []
                 for row in db.execute(f'SELECT * FROM {message} WHERE session_id=? ORDER BY {order}', (sid,)):
-                    msg = dict(json.loads(row['data']), id=row['id'])
-                    if current:
+                    msg = dict(json.loads(row['data']), id=row['id'], sessionID=sid)
+                    if 'type' in row.keys():
                         msg['type'] = row['type']
+                    entry = dict(info=msg)
                     if part in tables:
                         by = 'ordinal' if current else 'rowid'
                         parts = []
                         for item in db.execute(f'SELECT * FROM {part} WHERE message_id=? ORDER BY {by}', (row['id'],)):
                             block = json.loads(item['data'])
-                            if current:
-                                block['type'] = item['type']
+                            for key in ('id', 'type', 'call_id'):
+                                if key in item.keys() and item[key] is not None:
+                                    block[key] = item[key]
                             parts.append(block)
                         if parts:
-                            msg['parts'] = parts
-                    rows.append(msg)
-                yield append(graph_for(tool, sid), tool, rows)
+                            entry['parts'] = parts
+                    messages.append(entry)
+                yield native(tool, dump(dict(info=dict(info), messages=messages)))
 
 
 def agent_record(text):
@@ -593,21 +559,37 @@ def agent_record(text):
 def agent_sessions(files):
     sessions, messages, parts = {}, {}, {}
     for path in files:
-        if path.suffix != '.lino' or path.parent.parent.name not in ('session', 'message', 'part'):
+        folder = path.parent.parent.name
+        if path.suffix not in ('.lino', '.json') or folder not in ('session', 'message', 'part'):
             continue
-        order, kind, value = agent_record(path.read_text(encoding='utf-8'))
-        if kind == 'agent.session':
-            sessions[value['id']] = (path, value)
-        elif kind == 'agent.message':
-            messages.setdefault(value['sessionID'], []).append((order, value))
+        text = path.read_text(encoding='utf-8')
+        if path.suffix == '.json':
+            try:
+                value = json.loads(text)
+            except ValueError:
+                continue
+            if not isinstance(value, dict) or value.get('id') != path.stem:
+                continue
+            order, kind = path.stem, 'agent.' + folder
+            field = {'session': 'projectID', 'message': 'sessionID', 'part': 'messageID'}[folder]
+            value.setdefault(field, path.parent.name)
         else:
-            parts.setdefault(value['messageID'], []).append((order, value))
-    for sid, (path, info) in sessions.items():
-        rows = [dict(info=info)]
-        for _, msg in sorted(messages.get(sid, []), key=lambda item: item[0]):
-            children = sorted(parts.get(msg['id'], []), key=lambda item: item[0])
+            order, kind, value = agent_record(text)
+        # IDs are local to one storage root. Never combine unrelated stores.
+        store_root = path.parents[2]
+        yield path, None
+        if kind == 'agent.session':
+            sessions[store_root, value['id']] = (path, value)
+        elif kind == 'agent.message':
+            messages.setdefault((store_root, value['sessionID']), []).append((order, value))
+        else:
+            parts.setdefault((store_root, value['messageID']), []).append((order, value))
+    for key, (path, info) in sessions.items():
+        rows = []
+        for _, msg in sorted(messages.get(key, []), key=lambda item: item[0]):
+            children = sorted(parts.get((key[0], msg['id']), []), key=lambda item: item[0])
             rows.append(dict(info=msg, parts=[p for _, p in children]))
-        yield path, append(graph_for('agent', sid), 'agent', rows)
+        yield path, native('agent', dump(dict(info=info, messages=rows)))
 
 
 def known_secrets(args):
@@ -623,14 +605,25 @@ def audit_copy(graph, secrets):
         if isinstance(original, dict) and original.get('kind') == 'run':
             # The raw controller stream can duplicate secrets from structured fields.
             original.pop('output', None)
-    def clean(value):
+    def clean(value, depth=0):
         if isinstance(value, dict):
             return {k: '[REDACTED]' if re.search(
                 r'(?i)^(authorization|password|api[-_]?key|(?:access[-_]?|refresh[-_]?)?token|secret)$', k)
-                    else clean(v) for k, v in value.items()}
+                    else clean(v, depth) for k, v in value.items()}
         if isinstance(value, list):
-            return [clean(v) for v in value]
+            return [clean(v, depth) for v in value]
         if isinstance(value, str):
+            # SQLite rows and tool arguments may hold another JSON document.
+            # Only reserialize if a field in that document actually changed.
+            if depth < 4 and value.lstrip().startswith(('{', '[')):
+                try:
+                    embedded = json.loads(value)
+                except ValueError:
+                    pass
+                else:
+                    redacted = clean(embedded, depth + 1)
+                    if embedded != redacted:
+                        value = dump(redacted)
             for literal in secrets:
                 value = value.replace(literal, '[REDACTED]')
             return re.sub(r'(?i)\b(?:bearer\s+|gh[pousr]_|github_pat_|sk-)[a-z0-9._+/=-]{8,}',
@@ -675,16 +668,20 @@ def tool_results(session, cutoff):
 
 def conversions(path, tool, stream, sessions, audit):
     """Keep arbitrary generated files recoverable, even in converted-only mode."""
-    if path in sessions:
-        yield 'session', sessions.pop(path)
+    record = path in sessions
+    if record:
+        graph = sessions.pop(path)
+        if graph:
+            yield 'session', graph
     if (tool in ('opencode', 'agent') and path.suffix in ('.db', '.sqlite', '.sqlite3')
             and stream.peek(16).startswith(b'SQLite format 3\x00')):
-        if Path(str(path) + '-wal').exists() and Path(str(path) + '-wal').stat().st_size:
-            raise ValueError('Close the database and checkpoint its WAL before converting')
+        if any(sidecar.exists() and sidecar.stat().st_size
+               for sidecar in (Path(str(path) + suffix) for suffix in ('-wal', '-journal'))):
+            raise ValueError('Close the database and checkpoint its WAL or journal before converting')
         for graph in database(path, tool):
             yield 'session', graph
     attachment = tool == 'claude' and 'tool-results' in path.parts
-    if not attachment and path.suffix.lower() in ('.json', '.jsonl', '.ndjson', '.lino', '.yaml', '.yml', '.xml'):
+    if not record and not attachment and path.suffix.lower() in ('.json', '.jsonl', '.ndjson', '.lino', '.yaml', '.yml', '.xml'):
         try:
             text = stream.read().decode('utf-8')
             if path.suffix in ('.jsonl', '.ndjson'):
@@ -918,6 +915,7 @@ def arguments():
         sub = commands.add_parser(cmd, help=help_text)
         if cmd == 'export':
             sub.add_argument('tool', choices=TOOLS)
+            sub.add_argument('--session', help='Session ID in an OpenCode database or Agent directory')
         if cmd != 'record':
             sub.add_argument('input')
         if cmd in ('export', 'import', 'resume', 'record'):
@@ -926,7 +924,7 @@ def arguments():
             sub.add_argument('--redact', action='store_true', help='Create an audit copy')
             sub.add_argument('--known-secrets-file', help='Redact extra literals, one per line')
         if cmd == 'import':
-            sub.add_argument('--target', choices=['codex', 'claude', 'original'])
+            sub.add_argument('--target', choices=[*TOOLS, 'original', 'session'])
         if cmd in ('resume', 'replay'):
             sub.add_argument('--until', help='Select the reply ancestry ending at this record ID')
             sub.add_argument('--max-bytes', type=int, help='Keep newest whole messages within this budget')
@@ -951,8 +949,17 @@ def main(args):
         return transfer(args)
     if cmd == 'record':
         return continue_run(args, None)
-    text = load(args.input)
-    graph = native(args.tool, text) if cmd == 'export' else decode(text, extension(args.input))
+    if cmd == 'export':
+        path = Path(args.input)
+        if ((args.tool == 'agent' and path.is_dir()) or
+                (args.tool in ('agent', 'opencode') and path.suffix.lower() in ('.sqlite', '.sqlite3', '.db'))):
+            graph = host('store', dict(path=str(path.resolve()), session=args.session), args.tool)
+        elif args.session is not None:
+            raise ValueError('--session requires an OpenCode database or Agent directory')
+        else:
+            graph = native(args.tool, load(args.input))
+    else:
+        graph = decode(load(args.input), extension(args.input))
     if cmd in ('export', 'import') and (args.redact or args.known_secrets_file):
         graph = audit_copy(graph, known_secrets(args))
     if cmd == 'export':
@@ -961,18 +968,16 @@ def main(args):
     if cmd == 'resume':
         return continue_run(args, graph)
     if cmd == 'ontology':
-        return ontology(graph)
+        return host('ontology', graph)
     if cmd == 'inspect':
         return dump(dict(root=root, records=len(records),
                          messages=sum(n['type'] == 'message' for n in records),
                          tools=sorted({n['nativeFormat'] for n in records if 'nativeFormat' in n}),
                          sessions=[n['original'].get('sessionId') for n in records
-                                   if (n.get('original') or {}).get('kind') == 'run'])) + '\n'
+                                   if isinstance(n.get('original'), dict) and n['original'].get('kind') == 'run'])) + '\n'
     if cmd == 'replay':
         return replay(graph, args.until, args.max_bytes)
-    if args.target == 'original':
-        output = ''.join(dump(n['original']) + '\n' for n in records)
-    elif args.target:
+    if args.target:
         output = host('native', graph, args.target)
     else:
         output = encode(graph, extension(args.output))
