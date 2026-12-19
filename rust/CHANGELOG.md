@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.11.0] - 2026-12-19
+
+### Added
+- Export, replay, continue and back up portable agent conversations through the Rust library and conversation-agent CLI.
+
+### Changed
+- Sync Hive Mind model aliases and Antigravity session metadata. The bundled defaults for Codex and Agent are now `gpt-6.3-astra` and `kilo/nemotron-3.5-lightning-free`.
+- Use Conversation 0.2.0 for shared codecs and store readers, and upgrade command-stream to 3.0.
+
 ## [0.10.0] - 2026-12-16
 
 ### Added
