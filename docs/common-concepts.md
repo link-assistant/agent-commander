@@ -155,6 +155,7 @@ The extractors are public for callers that read the streams themselves: `extract
 | `claude` | text or content blocks (text, image) | `control_request` `interrupt` | Claude can read a queued message during the running turn.                    |
 | `qwen`   | text or content blocks               | `control_request` `interrupt` | Qwen turns non-text blocks into JSON text.                                   |
 | `agent`  | text                                 | ❌ (stop the agent instead)   | The message runs after the current turn.                                     |
+| `agy` or `antigravity` | text | ❌ | Requires a version with `--input-format stream-json`. |
 | others   | ❌                                   | ❌                            | `codex`, `opencode` and `gemini` read a plain prompt, so `liveInput` throws. |
 
 `endInput()` / `end_input()` closes stdin so the tool finishes the queued input and exits; `stop()` and `cancel()` also close it. In JavaScript, a run that also relays permission requests keeps stdin open until the last turn reports its result.

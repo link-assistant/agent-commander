@@ -33,16 +33,16 @@ export function supportsLiveInput(toolConfig) {
  * @returns {string} Error message
  */
 export function liveInputUnsupportedError({ tool }) {
-  return `Tool "${tool}" does not read live input (no stream-json stdin channel). Choose one of: claude, qwen, agent; or run without liveInput.`;
+  return `Tool "${tool}" does not read live input (no stream-json stdin channel). Choose claude, qwen, agent, agy or antigravity. You can also run without liveInput.`;
 }
 
 /**
  * Build one user-message frame.
  * @param {Object} options - Options
- * @param {string} options.tool - Tool name (`claude` | `qwen` | `agent`)
+ * @param {string} options.tool - Tool name (`claude` | `qwen` | `agent` | `agy` | `antigravity`)
  * @param {string|Object[]} options.content - Message text, or Anthropic
  *   content blocks (text, image) for Claude and Qwen
- * @param {string} [options.systemPrompt] - Prepended to text for qwen and
+ * @param {string} [options.systemPrompt] - Prepended to text for qwen, agy and
  *   agent, which have no separate system-prompt channel on stdin
  * @returns {Object} Frame ready to be serialized as NDJSON
  */
@@ -67,6 +67,9 @@ export function buildUserInputFrame({ tool, content, systemPrompt }) {
       type: 'user',
       message: { role: 'user', content: withSystemPrompt(content) },
     };
+  }
+  if (tool === 'agy' || tool === 'antigravity') {
+    return { event: 'user', message: { content: withSystemPrompt(content) } };
   }
   return { type: 'user', message: withSystemPrompt(content) };
 }

@@ -64,7 +64,7 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  *   instead of retrying until the caller's timeout. Defaults to `true` with a `gateway`
  *   (its token cannot change during the run), `false` otherwise
  * @param {boolean} [options.liveInput=false] - Keep stdin open as a stream-json channel so
- *   `sendMessage()` / `interrupt()` can reach the running session (claude, qwen, agent)
+ *   `sendMessage()` / `interrupt()` can reach the running session (interrupt only on Claude and Qwen)
  * @param {boolean} [options.handleSignals=true] - Stop the run on SIGINT/SIGTERM of the
  *   host process (non-detached runs without isolation). Library hosts that own shutdown
  *   pass `false` and call `cancel()` themselves; `start({ signalHandlers })` overrides it per run

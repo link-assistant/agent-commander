@@ -36,11 +36,14 @@ function buildArgs(options) {
   )) {
     args.push('--add-dir', dir);
   }
-  if (options.json) {
+  if (options.streamInput) {
+    args.push('--input-format', 'stream-json');
+  }
+  if (options.json || options.streamInput) {
     args.push('--output-format', 'stream-json');
   }
   args.push(...normalizeExtraArgs(options.extraArgs));
-  if (!options.promptFile) {
+  if (!options.promptFile && !options.streamInput) {
     args.push(
       `--print=${[options.systemPrompt, options.prompt]
         .filter(Boolean)
@@ -55,7 +58,7 @@ function buildCommand(options) {
     fixedEnv: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
   });
   const command = [head, ...buildArgs(options).map(escapeArg)].join(' ');
-  if (!options.promptFile) {
+  if (!options.promptFile || options.streamInput) {
     return command;
   }
   const prefix = options.systemPrompt
@@ -73,7 +76,7 @@ export const agyTool = {
   modelMap,
   mapModelToId,
   supportsJsonOutput: true,
-  supportsJsonInput: false,
+  supportsJsonInput: true,
   supportsInputFiles: true,
   supportsPlanOnly: true,
   supportsResume: true,

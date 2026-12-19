@@ -24,20 +24,20 @@ fn uses_envelope(tool: &str) -> bool {
 
 /// Whether a tool reads live NDJSON user frames from stdin.
 pub fn supports_live_input(tool: &str) -> bool {
-    matches!(tool, "claude" | "qwen" | "agent")
+    matches!(tool, "claude" | "qwen" | "agent" | "agy" | "antigravity")
 }
 
 /// Error text for tools without a live input channel.
 pub fn live_input_unsupported_error(tool: &str) -> String {
     format!(
-        "Tool \"{tool}\" does not read live input (no stream-json stdin channel). Choose one of: claude, qwen, agent; or run without live_input."
+        "Tool \"{tool}\" does not read live input (no stream-json stdin channel). Choose claude, qwen, agent, agy or antigravity. You can also run without live_input."
     )
 }
 
 /// Build one user-message frame.
 ///
 /// `content` is text, or Anthropic content blocks (text, image) for Claude
-/// and Qwen. `system_prompt` is prepended to text for qwen and agent, which
+/// and Qwen. `system_prompt` is prepended to text for qwen, agy and agent, which
 /// have no separate system-prompt channel on stdin.
 pub fn build_user_input_frame(
     tool: &str,
@@ -61,7 +61,9 @@ pub fn build_user_input_frame(
         _ => return Err(format!("Tool \"{tool}\" accepts only text live input")),
     };
     let text = system_prompt.map_or_else(|| text.to_string(), |sys| format!("{sys}\n\n{text}"));
-    Ok(if uses_envelope(tool) {
+    Ok(if matches!(tool, "agy" | "antigravity") {
+        json!({"event": "user", "message": {"content": text}})
+    } else if uses_envelope(tool) {
         json!({"type": "user", "message": {"role": "user", "content": text}})
     } else {
         json!({"type": "user", "message": text})

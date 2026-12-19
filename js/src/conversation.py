@@ -391,7 +391,7 @@ def continue_run(args, graph):
         raise ValueError('Recording requires a new output file')
     options = dict(tool=args.tool, workingDirectory=str(Path(args.cwd).resolve()),
                    executable=args.executable, prompt=prompt, model=args.model,
-                   planOnly=args.plan_only, resume=args.native_id)
+                   planOnly=args.plan_only, resume=args.native_id, liveInput=args.live_input)
     # Explicit nulls override JavaScript defaults such as the executable on PATH.
     result = host('run', {key: value for key, value in options.items() if value is not None})
     metadata = dict(kind='run', time=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -886,6 +886,7 @@ def arguments():
             sub.add_argument('--model')
             sub.add_argument('--executable')
             sub.add_argument('--plan-only', action='store_true')
+            sub.add_argument('--live-input', action='store_true', help='Send a stream-json stdin frame on supported CLIs')
             sub.add_argument('--native-id', help='Use an existing local session instead of replay')
     backup_commands(commands)
     return parser.parse_args()

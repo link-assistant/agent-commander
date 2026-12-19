@@ -245,7 +245,7 @@ pub struct AgentOptions {
     /// Schema for structured output
     pub launch: LaunchOptions,
     /// Keep stdin open for [`Agent::send_message`] and [`Agent::interrupt`]
-    /// (`claude`, `qwen`, `agent`; attached runs without isolation). The
+    /// (attached runs without isolation, interrupts on Claude and Qwen only). The
     /// prompt becomes the first stream-json frame and JSON output is forced.
     pub live_input: bool,
     /// Stop on a Claude 401/403 `api_retry` as `auth_refused` (#69); `None`: on with a gateway

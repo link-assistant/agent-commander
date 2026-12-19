@@ -20,6 +20,7 @@ async fn run(data: &Value) -> Result<Value, String> {
         resume: field("resume"),
         model: field("model"),
         plan_only: data["planOnly"] == true,
+        live_input: data["liveInput"] == true,
         skip_default_safety_flags: true,
         json: true,
         ..Default::default()

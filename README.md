@@ -93,6 +93,7 @@ bun add agent-commander
 | `qwen`     | Qwen Code CLI             | ✅ (stream-json) | ✅ (stream-json) | ✅ `--approval-mode plan`            | `qwen3-coder`, `coder`, `gpt-4o`                                |
 | `gemini`   | Gemini CLI                | ✅ (stream-json) | ❌               | ✅ `--approval-mode plan`            | `flash`, `pro`, `lite`                                          |
 | `agent`    | @link-assistant/agent     | ✅               | ✅               | ✅ `--permission-mode readonly/plan` | `kilo/nemotron-3.5-lightning-free` (default), `grok`, `sonnet`, `haiku`    |
+| `agy` or `antigravity` | Antigravity CLI | ✅ (stream-json) | ✅ on versions with `--input-format` | `--mode plan` | `auto`, `pro`, `flash`, `neon` |
 
 ### Claude-specific Features
 
@@ -750,7 +751,7 @@ Creates an agent controller.
 - `options.jsonSchema` (object or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen). A top-level `$schema` declaration (zod 4 emits draft 2020-12) is dropped before the schema reaches the tool
 - `options.gateway` (object, optional) - Route Claude, Codex, Agent or OpenCode through an API gateway: `{ baseUrl, tokenEnv }` or `{ router, tokenEnv }` (link-assistant/router preset). The token is read from the `tokenEnv` variable and never placed on the command line. `standaloneWebSearch` (boolean, optional; default `true` with `router`, `false` with `baseUrl`) declares that the gateway serves Codex's standalone web search route, so Codex Responses Lite models get the `web.run` tool
 - `options.failFastOnAuthError` (boolean, optional) - Stop the run on the first Claude `api_retry` event with status 401 or 403 instead of letting it retry until your timeout; the result has `errorType: 'auth_refused'` and `apiErrorStatus`. Defaults to `true` with `gateway`, `false` otherwise
-- `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (claude, qwen, agent)
+- `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (Claude, Qwen, Agent and compatible Antigravity versions). Only Claude and Qwen accept interrupts.
 - `options.toolOverrides` (object, optional) - Replace parts of the tool configuration for this run: `buildCommand`, `parseOutput`, `extractSessionId`, `extractUsage`, `detectErrors` or the `supports*` capability flags. A `buildCommand` also drives an unregistered tool. See [tool overrides](docs/common-concepts.md#tool-overrides)
 - `options.isolation` (string, optional) - 'none', 'screen', or 'docker' (default: 'none')
 - `options.screenName` (string, optional) - Screen session name (required for screen isolation)

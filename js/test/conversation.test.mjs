@@ -707,3 +707,52 @@ test('Antigravity keeps native steps and replays one complete reply under the fi
   const history = await conversation(['replay', '@.json'], archive);
   assert.match(history, /question.*hello there/s);
 });
+
+test(
+  'portable Antigravity handoff uses a single NDJSON frame with --live-input',
+  unix,
+  async () => {
+    await temporary(async (dir) => {
+      const mock = join(dir, 'agy');
+      await writeFile(
+        mock,
+        `#!/bin/sh
+echo "$@" > "${dir}/args"
+cat > "${dir}/stdin"
+echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"ag","response":"done"}}'
+`,
+        { mode: 0o700 }
+      );
+      const archive = await conversation(
+        ['export', 'opencode', '-', '@.json'],
+        source
+      );
+      const output = join(dir, 'new.lino');
+      await conversation(
+        [
+          'resume',
+          '@.json',
+          output,
+          '--tool',
+          'agy',
+          '--executable',
+          mock,
+          '--live-input',
+          '--prompt',
+          'more',
+        ],
+        archive
+      );
+      const args = await readFile(join(dir, 'args'), 'utf8');
+      assert.match(args, /--input-format stream-json/);
+      assert.doesNotMatch(args, /--print|first answer|more/);
+      const frame = JSON.parse(await readFile(join(dir, 'stdin'), 'utf8'));
+      assert.equal(frame.event, 'user');
+      assert.match(frame.message.content, /first answer.*more/s);
+      assert.match(
+        await conversation(['replay', output]),
+        /first answer.*more.*done/s
+      );
+    });
+  }
+);

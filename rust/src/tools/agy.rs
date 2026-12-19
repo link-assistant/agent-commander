@@ -1,4 +1,4 @@
-//! Antigravity headless print protocol.
+//! Antigravity headless print and stream-json protocols.
 use super::shell::{escape_arg, lookup_model_alias};
 use crate::command_builder::AgentCommandOptions;
 use serde_json::{json, Value};
@@ -89,7 +89,7 @@ impl super::Tool for Agy {
         true
     }
     fn supports_json_input(&self) -> bool {
-        false
+        true
     }
     fn supports_system_prompt(&self) -> bool {
         false
@@ -129,10 +129,16 @@ pub fn build_command(o: &AgentCommandOptions) -> String {
     for dir in &o.launch.additional_directories {
         args.push(format!("--add-dir {}", escape_arg(dir)));
     }
-    if o.json {
+    if o.stream_input {
+        args.push("--input-format stream-json".into());
+    }
+    if o.json || o.stream_input {
         args.push("--output-format stream-json".into());
     }
     args.extend(o.extra_args.iter().map(|arg| escape_arg(arg)));
+    if o.stream_input {
+        return args.join(" ");
+    }
     let prefix = o
         .system_prompt
         .as_ref()

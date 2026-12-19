@@ -57,11 +57,24 @@ fn live_input_frames_match_each_tool_stdin_protocol() {
     assert!(build_interrupt_frame("agent", None)
         .unwrap_err()
         .contains("no interrupt control request"));
-    let live: Vec<&str> = ["claude", "agent", "codex", "opencode", "gemini", "qwen"]
-        .into_iter()
-        .filter(|tool| supports_live_input(tool))
-        .collect();
-    assert_eq!(live, ["claude", "agent", "qwen"]);
+    assert_eq!(
+        build_user_input_frame("agy", &json!("go"), Some("brief")).unwrap(),
+        json!({"event":"user","message":{"content":"brief\n\ngo"}})
+    );
+    let live: Vec<&str> = [
+        "claude",
+        "agent",
+        "codex",
+        "opencode",
+        "gemini",
+        "qwen",
+        "agy",
+        "antigravity",
+    ]
+    .into_iter()
+    .filter(|tool| supports_live_input(tool))
+    .collect();
+    assert_eq!(live, ["claude", "agent", "qwen", "agy", "antigravity"]);
 }
 
 #[test]
@@ -82,6 +95,10 @@ fn stream_input_commands_read_frames_from_stdin() {
     let qwen = command("qwen");
     assert!(qwen.contains("--input-format stream-json"), "{qwen}");
     assert!(!qwen.contains(" -p "), "{qwen}");
+    let agy = command("antigravity");
+    assert!(agy.contains("--input-format stream-json"), "{agy}");
+    assert!(agy.contains("--output-format stream-json"), "{agy}");
+    assert!(!agy.contains("--print"), "{agy}");
     let agent_command = command("agent");
     assert!(
         agent_command.contains("--input-format stream-json"),
