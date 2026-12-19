@@ -68,3 +68,29 @@ echo '{"type":"turn.completed"}'
     let replay = conversation(&["replay", name], "").await.unwrap();
     assert!(replay.contains("previous") && replay.contains("next"));
 }
+
+#[test]
+fn cli_reads_piped_transcripts_and_portable_archives() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let pipe = |args: &[&str], input: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_conversation-agent"))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success());
+        result.stdout
+    };
+    let archive = pipe(
+        &["export", "opencode", "-", "@.lino"],
+        br#"{"type":"user","text":"read from stdin"}"#,
+    );
+    let replay = pipe(&["replay", "@.lino"], &archive);
+    assert!(String::from_utf8(replay)
+        .unwrap()
+        .contains("read from stdin"));
+}

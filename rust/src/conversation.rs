@@ -3,7 +3,7 @@ use crate::{agent, AgentOptions};
 use link_assistant_conversation::{decode_lino, encode_lino, export_jsonl, Conversation};
 use serde_json::{json, Value};
 use std::process::Stdio;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 fn error(e: impl std::fmt::Display) -> String {
@@ -68,6 +68,14 @@ async fn dispatch(mut request: Value) -> Result<Value, String> {
 /// Use "-" for native input or "@.EXT" for a portable archive in memory.
 /// For example, `conversation(&["export", "codex", "-", "@.lino"], jsonl).await`.
 pub async fn conversation(args: &[&str], input: &str) -> Result<String, String> {
+    conversation_with_reader(args, input.as_bytes()).await
+}
+
+/// Read a transcript or archive only when the operation requests piped input.
+pub async fn conversation_with_reader(
+    args: &[&str],
+    mut input: impl AsyncRead + Unpin,
+) -> Result<String, String> {
     let mut child = Command::new("python3")
         .args([
             "-I",
@@ -84,11 +92,7 @@ pub async fn conversation(args: &[&str], input: &str) -> Result<String, String> 
     let mut lines = BufReader::new(child.stdout.take().ok_or("Missing worker stdout")?).lines();
     let result = async {
         // Avoid platform command-line size limits for the embedded worker.
-        let mut reply = format!(
-            "{}\n{}",
-            serde_json::to_string(include_str!("conversation.py")).map_err(error)?,
-            serde_json::to_string(input).map_err(error)?
-        );
+        let mut reply = serde_json::to_string(include_str!("conversation.py")).map_err(error)?;
         loop {
             reply.push('\n');
             writer.write_all(reply.as_bytes()).await.map_err(error)?;
@@ -102,6 +106,11 @@ pub async fn conversation(args: &[&str], input: &str) -> Result<String, String> 
             match request["op"].as_str() {
                 Some("result") => return Ok(data()),
                 Some("error") => return Err(data()),
+                Some("input") => {
+                    let mut text = String::new();
+                    input.read_to_string(&mut text).await.map_err(error)?;
+                    reply = serde_json::to_string(&text).map_err(error)?;
+                }
                 _ => reply = dispatch(request).await?.to_string(),
             }
         }

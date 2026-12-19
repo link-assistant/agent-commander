@@ -3,7 +3,7 @@
 async fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    match agent_commander::conversation(&args, "").await {
+    match agent_commander::conversation_with_reader(&args, tokio::io::stdin()).await {
         Ok(result) => {
             print!("{result}");
             std::process::ExitCode::SUCCESS

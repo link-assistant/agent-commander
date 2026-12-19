@@ -82,6 +82,7 @@ Run `python3 experiments/issue-95-native.py` after the Cargo test with Node and 
 
 ### Validation findings
 
+- Both CLI wrappers supplied an empty string when reading a pipeline, causing `Expected native JSON records`. The worker now requests input only for a stream argument. Each CLI test pipes native JSON through LiNo export and replay.
 - With no executable override, JS launched `null` and exited 127 during the Claude turn. Explicit JSON nulls had disabled the controller defaults. Omitting unset options fixed the PATH lookup regression. Separate failed-process tests check that plain diagnostics and structured error results remain in the archive and stay out of subsequent prompts.
 
 - The Conversation Rust dependency enables JSON insertion order. Existing launch tests exposed changed Codex MCP and schema arguments. Sorting those objects restores their previous representation. The local Cargo suite passed after the change.

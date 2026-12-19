@@ -53,7 +53,7 @@ async function dispatch({ op, data, format }) {
 /**
  * Run a conversation-agent operation. Use "-" for in-memory input/output.
  * @param {string[]} args Operation and arguments, e.g. ['export','codex','-','@.lino']
- * @param {string} [input] Native transcript or portable archive
+ * @param {string|function():Promise<string>} [input] Native transcript, portable archive or lazy input reader
  * @returns {Promise<string>} Archive, replay, agent output or JSON receipt
  */
 export async function conversation(args, input = '') {
@@ -69,13 +69,14 @@ export async function conversation(args, input = '') {
   // An argument error can close the reader before the initial write.
   child.stdin.on('error', () => child.stdin.destroy());
   const send = (value) => child.stdin.write(`${JSON.stringify(value)}\n`);
-  send(input);
   let result;
   try {
     for await (const line of lines) {
       const request = JSON.parse(line);
       if (request.op === 'result') {
         result = request.data;
+      } else if (request.op === 'input') {
+        send(typeof input === 'function' ? await input() : input);
       } else if (request.op === 'error') {
         throw new Error(request.data);
       } else {

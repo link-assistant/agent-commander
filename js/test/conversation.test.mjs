@@ -756,3 +756,13 @@ echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"ag","res
     });
   }
 );
+
+test('the CLI reads piped transcripts and portable archives', unix, () => {
+  const cli = fileURLToPath(
+    new URL('../bin/conversation-agent.mjs', import.meta.url)
+  );
+  const pipe = (input, ...args) =>
+    execFileSync('node', [cli, ...args], { input, encoding: 'utf8' });
+  const archive = pipe(source, 'export', 'opencode', '-', '@.lino');
+  assert.match(pipe(archive, 'replay', '@.lino'), /review <a>.*first answer/s);
+});

@@ -365,8 +365,10 @@ def ontology(graph):
     return '\n'.join(facts) + '\n'
 
 
-def load(name, data):
-    return data if name == '-' or name.startswith('@.') else Path(name).read_text(encoding='utf-8')
+def load(name):
+    if name == '-' or name.startswith('@.'):
+        return host('input', None)
+    return Path(name).read_text(encoding='utf-8')
 
 
 def save(name, text):
@@ -892,7 +894,7 @@ def arguments():
     return parser.parse_args()
 
 
-def main(args, data):
+def main(args):
     cmd = args.command
     if cmd == 'backup':
         return backup(args)
@@ -900,7 +902,7 @@ def main(args, data):
         return transfer(args)
     if cmd == 'record':
         return continue_run(args, None)
-    text = load(args.input, data)
+    text = load(args.input)
     graph = native(args.tool, text) if cmd == 'export' else decode(text, extension(args.input))
     if cmd in ('export', 'import') and (args.redact or args.known_secrets_file):
         graph = audit_copy(graph, known_secrets(args))
@@ -933,7 +935,6 @@ if __name__ == '__main__':
     sys.stdin.reconfigure(encoding='utf-8')
     sys.stdout.reconfigure(encoding='utf-8')
     try:
-        data = json.loads(sys.stdin.readline())
         help_text = io.StringIO()
         try:
             with contextlib.redirect_stdout(help_text):
@@ -943,6 +944,6 @@ if __name__ == '__main__':
                 raise
             send('result', help_text.getvalue())
         else:
-            send('result', main(args, data))
+            send('result', main(args))
     except Exception as exc:
         send('error', str(exc) or type(exc).__name__)

@@ -17,6 +17,12 @@ conversation-agent import final.xml history.json
 
 `export` also accepts Claude Code transcripts, Codex rollout JSONL, Agent JSON exports, Gemini chat JSON or JSONL, Qwen JSONL and command event streams including `agy` or `antigravity`. For output-only streams the initiating user input can be absent. Prefer `record` for complete new runs.
 
+For a pipeline, use `-` for native data and `@.EXT` for a portable archive on stdin or stdout. Each stage reads one complete session. File operations leave stdin alone.
+
+```sh
+opencode session export SESSION_ID | conversation-agent export opencode - @.lino | conversation-agent replay @.lino
+```
+
 ```sh
 conversation-agent record first.lino --tool gemini --prompt "Summarize this project" --plan-only
 conversation-agent resume first.lino followup.json --tool gemini --native-id LOCAL_SESSION_ID --prompt "What changed?"

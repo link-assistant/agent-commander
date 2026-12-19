@@ -22,7 +22,7 @@ pub mod command_builder;
 mod completion;
 pub mod context_usage;
 mod conversation;
-pub use conversation::conversation;
+pub use conversation::{conversation, conversation_with_reader};
 pub mod docker;
 mod isolation;
 mod prompt_files;
