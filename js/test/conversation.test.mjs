@@ -25,6 +25,7 @@ const source = JSON.stringify({
             content: [{ type: 'text', text: 'ok' }],
           },
         },
+        { type: 'reasoning', text: 'provider private data' },
       ],
     },
   ],
@@ -203,10 +204,14 @@ END
           (await readFile(join(dir, 'prompt'), 'utf8'));
         assert.ok(sent.includes(expected));
         assert.ok(sent.includes('continue'));
-        assert.doesNotMatch(sent, /--dangerously|--resume/);
+        assert.doesNotMatch(
+          sent,
+          /--dangerously|--resume|provider private data/
+        );
       }
       const replay = await conversation(['replay', third]);
       assert.match(replay, /first answer.*second answer.*third answer/s);
+      assert.match(replay, /provider private data/);
       assert.deepEqual(
         JSON.parse(await conversation(['inspect', third])).sessions,
         ['tid', 'cid']
