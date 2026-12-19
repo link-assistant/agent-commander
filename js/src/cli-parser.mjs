@@ -31,6 +31,7 @@ const EQUALS_OPTION_KEYS = new Set([
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
   'json',
+  'result-json',
   'gateway-standalone-web-search',
   'docker-keep-container',
   'no-gateway-standalone-web-search',
@@ -221,7 +222,8 @@ export function parseStartAgentArgs(args) {
       .filter((value) => value !== undefined),
     webAccess:
       webAccess === 'true' ? true : webAccess === 'false' ? false : webAccess,
-    json: parsed.json === true,
+    json: [parsed.json, parsed['result-json']].includes(true),
+    resultJson: parsed['result-json'] === true,
     jsonSchema: parsed['json-schema'],
     gateway: parseGatewayOption(parsed, args),
     verbose: parsed.verbose || false,
@@ -333,6 +335,7 @@ Options:
   --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
   --docker-arg <arg>               Extra docker run argument (repeatable)
   --docker-keep-container          Keep the container after it exits
+  --result-json                     Print one JSON response with final text, tool calls and results
   --json                            Request native JSON events for result monitoring
   --timeout-ms <ms>                 Overall deadline for an attached run
   --close-timeout-ms <ms>           Result or input wait (default 60000, 0 immediate), also kill grace
@@ -409,7 +412,15 @@ Examples:
 `);
 }
 
-function validateInputAndWebOptions(options, errors) {
+function validateRunOptions(options, errors) {
+  if (
+    options.resultJson &&
+    (options.detached || options.isolation === 'screen' || options.approveEach)
+  ) {
+    errors.push(
+      '--result-json requires a foreground run without screen or per-command approval'
+    );
+  }
   if (
     options.inputFiles?.some((file) => typeof file !== 'string' || !file.trim())
   ) {
@@ -430,7 +441,7 @@ function validateInputAndWebOptions(options, errors) {
  */
 export function validateStartAgentOptions(options) {
   const errors = [];
-  validateInputAndWebOptions(options, errors);
+  validateRunOptions(options, errors);
 
   for (const [validate, value] of [
     [validateMaxOutputTokens, options.maxOutputTokens],

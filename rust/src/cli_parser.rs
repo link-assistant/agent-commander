@@ -27,6 +27,7 @@ const EQUALS_OPTION_KEYS: &[&str] = &[
 /// Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS: &[&str] = &[
     "json",
+    "result-json",
     "gateway-standalone-web-search",
     "docker-keep-container",
     "no-gateway-standalone-web-search",
@@ -152,8 +153,10 @@ pub struct StartAgentOptions {
     /// Native web switch (`--web-access` or `--no-web-access`).
     pub web_access: Option<bool>,
     /// JSON Schema text for the final answer (`--json-schema`)
-    pub json: bool,
     pub json_schema: Option<String>,
+    pub json: bool,
+    /// Emit one final JSON response with tool activity.
+    pub result_json: bool,
     /// API gateway (`--gateway-base-url` / `--gateway-router` plus
     /// `--gateway-token-env`)
     pub gateway: Option<GatewayOptions>,
@@ -279,7 +282,8 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
         web_access,
         json_schema: parsed.get("json-schema").cloned(),
         gateway: parse_gateway_option(&parsed),
-        json: parsed.get_bool("json"),
+        json: parsed.get_bool("json") || parsed.get_bool("result-json"),
+        result_json: parsed.get_bool("result-json"),
         verbose: parsed.get_bool("verbose"),
         replay_user_messages: parsed.get_bool("replay-user-messages"),
         read_only: parsed.get_bool("read-only") || parsed.get_bool("plan-only"),
@@ -444,6 +448,7 @@ Options:
   --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
   --docker-arg <arg>               Extra docker run argument (repeatable)
   --docker-keep-container          Keep the container after it exits
+  --result-json                     Print one JSON response with final text, tool calls and results
   --json                            Request native JSON events for result monitoring
   --timeout-ms <ms>                 Overall deadline for an attached run
   --close-timeout-ms <ms>           Result or input wait (default 60000, 0 immediate), also kill grace
@@ -524,13 +529,7 @@ pub struct ValidationResult {
     pub errors: Vec<String>,
 }
 
-/// Validate start-agent options
-///
-/// # Arguments
-/// * `options` - Parsed options
-///
-/// # Returns
-/// Validation result with valid flag and errors
+/// Check start-agent options before launching a tool.
 pub fn validate_start_agent_options(options: &StartAgentOptions) -> ValidationResult {
     let mut errors = options.generation_option_errors.clone();
     if let Some(Err(error)) = options.max_output_tokens.map(validate_max_output_tokens) {
@@ -556,6 +555,13 @@ pub fn validate_start_agent_options(options: &StartAgentOptions) -> ValidationRe
         errors.push("--working-directory is required".to_string());
     }
 
+    if options.result_json
+        && (options.detached || options.isolation == "screen" || options.approve_each)
+    {
+        errors.push(
+            "--result-json requires a foreground run without screen or per-command approval".into(),
+        );
+    }
     if options.isolation == "screen" && options.screen_name.is_none() {
         errors.push("--screen-name is required for screen isolation".to_string());
     }

@@ -1,6 +1,9 @@
 //! start-agent CLI command
 //! Start an agent with specified configuration
 
+#[path = "start_agent/run_result.rs"]
+mod run_result;
+
 use agent_commander::{
     agent, parse_start_agent_args, show_start_agent_help, validate_start_agent_options,
     AgentOptions, AgentStartOptions, LaunchOptions,
@@ -104,7 +107,7 @@ async fn main() {
     let start_options = AgentStartOptions {
         dry_run: options.dry_run,
         detached: options.detached,
-        attached: options.attached,
+        attached: options.attached && !options.result_json,
         timeout: options.timeout,
         close_timeout: options.close_timeout,
     };
@@ -118,6 +121,13 @@ async fn main() {
     if !options.detached && !options.dry_run {
         match controller.stop(Default::default()).await {
             Ok(result) => {
+                if options.result_json {
+                    let response = run_result::response(&result);
+                    println!("{response}");
+                    if response["success"] == false {
+                        std::process::exit(result.exit_code.unwrap_or(124).max(1));
+                    }
+                }
                 if result.error_type.as_deref() == Some("timeout") {
                     eprintln!("The agent exceeded its run deadline.");
                 }

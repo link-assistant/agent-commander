@@ -5,6 +5,7 @@
  * Start an agent with specified configuration
  */
 
+import { runResult } from '../src/run-result.mjs';
 import { agent } from '../src/index.mjs';
 import {
   parseStartAgentArgs,
@@ -62,6 +63,23 @@ function createStdioApprovalBridge() {
       delete relayed.raw;
       process.stdout.write(stringifyNdjsonLine({ value: relayed }));
     });
+}
+
+function reportResult(result, resultJson) {
+  if (resultJson) {
+    const response = runResult(result);
+    console.log(JSON.stringify(response));
+    if (!response.success) {
+      return result.errorType === 'timeout' ? 124 : result.exitCode || 1;
+    }
+  }
+  if (result.errorType === 'timeout') {
+    console.error(result.metadata.errorMessage);
+    return 124;
+  }
+  return result.metadata.terminatedAfterResult && result.metadata.success
+    ? 0
+    : (result.exitCode ?? 1);
 }
 
 async function main() {
@@ -142,7 +160,7 @@ async function main() {
     await agentController.start({
       dryRun: options.dryRun,
       detached: options.detached,
-      attached: options.attached,
+      attached: options.attached && !options.resultJson,
       timeoutMs: options.timeoutMs,
       closeTimeoutMs: options.closeTimeoutMs,
     });
@@ -150,15 +168,7 @@ async function main() {
     // Exit with the agent's exit code
     if (!options.detached && !options.dryRun) {
       const result = await agentController.stop();
-      if (result.errorType === 'timeout') {
-        console.error(result.metadata.errorMessage);
-      }
-      process.exitCode =
-        result.errorType === 'timeout'
-          ? 124
-          : result.metadata.terminatedAfterResult && result.metadata.success
-            ? 0
-            : (result.exitCode ?? 1);
+      process.exitCode = reportResult(result, options.resultJson);
     }
   } catch (error) {
     console.error('Error:', error.message);

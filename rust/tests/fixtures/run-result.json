@@ -1,0 +1,88 @@
+[
+  {
+    "tool":"opencode", "status":"settled", "content":"Saved.\nDone.",
+    "events":[
+      {"type":"step_start","sessionID":"s1"},
+      {"type":"text","part":{"text":"Working..."}},
+      {"type":"tool_use","part":{"type":"tool","id":"part1","callID":"one","tool":"read","state":{"status":"running","input":{"path":"x"}}}},
+      {"type":"tool_use","part":{"type":"tool","id":"part1","callID":"one","tool":"read","state":{"status":"error","input":{"path":"x"},"error":"missing"}}},
+      {"type":"tool_use","part":{"type":"tool","id":"two","tool":"write","state":{"status":"completed","input":{"path":"x","text":"a\nb"},"output":{"ok":true}}}},
+      {"type":"step_finish","part":{"reason":"tool-calls"}},
+      {"type":"step_start"},
+      {"type":"text","part":{"text":"Saved.\n"}},
+      {"type":"text","part":{"text":"Done."}},
+      {"type":"step_finish","part":{"reason":"stop"}}
+    ],
+    "calls":[["one","read",{"path":"x"},"error","missing"],["two","write",{"path":"x","text":"a\nb"},"completed",{"ok":true}]]
+  },
+  {
+    "tool":"opencode", "status":"settled", "content":"42",
+    "events":[{"type":"text","part":{"text":"42"}},{"type":"step_finish","part":{"reason":"stop"}}],
+    "calls":[]
+  },
+  {
+    "tool":"opencode", "status":"no_work", "content":"",
+    "events":[{"type":"step_finish","part":{"reason":"stop"}}], "calls":[]
+  },
+  {
+    "tool":"opencode", "status":"failed", "content":"",
+    "events":[{"type":"tool_use","part":{"tool":"bash","id":"run","state":{"input":{"command":"ls"},"status":"running"}}},{"type":"step_finish","part":{"reason":"tool-calls"}}],
+    "calls":[["run","bash",{"command":"ls"},"unavailable",null]]
+  },
+  {
+    "tool":"opencode", "status":"failed", "content":"partial",
+    "events":[{"type":"text","part":{"text":"partial"}},{"type":"step_finish","part":{"reason":"error"}}], "calls":[]
+  },
+  {
+    "tool":"agent", "status":"settled", "content":"",
+    "events":[{"type":"tool_use","part":{"callID":"r","tool":"bash","state":{"status":"completed","input":{"command":"true"},"output":""}}},{"type":"step_finish","part":{"reason":"stop"}}],
+    "calls":[["r","bash",{"command":"true"},"completed",""]]
+  },
+  {
+    "tool":"claude", "status":"settled", "content":"Done",
+    "events":[
+      {"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"a"}},{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"b"}}]}},
+      {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b","content":"not found","is_error":true},{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"ok"}]}]}},
+      {"type":"result","subtype":"success","result":"Done"}
+    ],
+    "calls":[["a","Read",{"file_path":"a"},"completed",[{"type":"text","text":"ok"}]],["b","Read",{"file_path":"b"},"error","not found"]]
+  },
+  {
+    "tool":"codex", "status":"settled", "content":"Done",
+    "events":[
+      {"type":"item.started","item":{"type":"command_execution","id":"c","command":"pwd"}},
+      {"type":"item.completed","item":{"type":"command_execution","id":"c","aggregated_output":"dir\n","exit_code":0}},
+      {"type":"item.completed","item":{"type":"agent_message","text":"Done"}},
+      {"type":"turn.completed"}
+    ],
+    "calls":[["c","shell",{"command":"pwd"},"completed","dir\n"]]
+  },
+  {
+    "tool":"gemini", "status":"settled", "content":"Done",
+    "events":[
+      {"type":"tool_use","tool_name":"read_file","tool_id":"t","parameters":{"path":"x"}},
+      {"type":"tool_result","tool_id":"t","status":"success","output":"ok"},
+      {"type":"message","role":"assistant","content":"Do"},
+      {"type":"message","role":"assistant","content":"ne"},
+      {"type":"result","status":"success"}
+    ],
+    "calls":[["t","read_file",{"path":"x"},"completed","ok"]]
+  },
+  {
+    "tool":"qwen", "status":"settled", "content":"Done",
+    "events":[
+      {"type":"assistant","message":{"content":[{"type":"tool_use","id":"q","name":"read","input":{"path":"x"}}]}},
+      {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q","content":"ok"}]}},
+      {"type":"result","result":"Done"}
+    ],
+    "calls":[["q","read",{"path":"x"},"completed","ok"]]
+  },
+  {
+    "tool":"agy", "status":"settled", "content":"Done",
+    "events":[
+      {"event":"step_update","step_update":{"state":"DONE","step_type":"tool","tool_info":{"id":"a","name":"read","input":{"path":"x"},"output":"ok"}}},
+      {"event":"result","result":{"status":"SUCCESS","response":"Done"}}
+    ],
+    "calls":[["a","read",{"path":"x"},"completed","ok"]]
+  }
+]
