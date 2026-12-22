@@ -35,6 +35,9 @@ pub fn prepare(
     selected_model: Option<&str>,
     env: &mut Vec<(String, String)>,
 ) -> Result<Option<String>, String> {
+    if tool == "pi" && gateway.is_some() && selected_model.is_none_or(|id| id.trim().is_empty()) {
+        return Err("The API gateway for pi needs a model (--model).".into());
+    }
     let (Some(variable), Some(gateway)) = (config_variable(tool, gateway), gateway) else {
         return Ok(selected_model.map(str::to_owned));
     };

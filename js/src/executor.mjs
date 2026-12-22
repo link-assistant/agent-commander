@@ -143,6 +143,7 @@ export async function startCommand(command, options = {}) {
     onStdout,
     onStderr,
     pipeStdin = false,
+    inheritStdio = false,
     pipeDrainMs = DEFAULT_PIPE_DRAIN_MS,
     env,
   } = options;
@@ -161,19 +162,17 @@ export async function startCommand(command, options = {}) {
     resolveExit = resolve;
   });
 
+  const pipes = [pipeStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'];
   const child = spawn('bash', ['-c', command], {
     detached: process.platform !== 'win32',
-    stdio: [pipeStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    stdio: inheritStdio ? 'inherit' : pipes,
     ...(env ? { env } : {}),
   });
 
   // A write after the tool exited fails with EPIPE; it must not crash the host.
   child.stdin?.on('error', () => {});
 
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-
-  child.stdout.on('data', (chunk) => {
+  child.stdout?.setEncoding('utf8').on('data', (chunk) => {
     const data = chunk.toString();
     stdout += data;
     if (attached) {
@@ -184,7 +183,7 @@ export async function startCommand(command, options = {}) {
     }
   });
 
-  child.stderr.on('data', (chunk) => {
+  child.stderr?.setEncoding('utf8').on('data', (chunk) => {
     const data = chunk.toString();
     stderr += data;
     if (attached) {
@@ -243,8 +242,8 @@ export async function startCommand(command, options = {}) {
       if (isProcessGroupAlive(child.pid)) {
         signalGroup('SIGKILL');
       }
-      child.stdout.destroy();
-      child.stderr.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       finish({ code, signal: exitSignal });
     }, pipeDrainMs);
     drainTimer.unref?.();

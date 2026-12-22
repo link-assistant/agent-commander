@@ -237,6 +237,7 @@ export const ROUTER_SERVICE_PATHS = Object.freeze({
   codex: '/api/services/codex/v1',
   agent: '/api/services/openai/v1',
   opencode: '/api/services/openai/v1',
+  pi: '/api/services/openai/v1',
 });
 
 /**

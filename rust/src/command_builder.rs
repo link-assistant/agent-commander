@@ -368,6 +368,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
             };
             gemini::build_command(&options)
         }
+        "pi" => crate::tools::pi::build_command(options),
         "agy" | "antigravity" => crate::tools::agy::build_command(options),
         "qwen" => {
             let options = QwenBuildOptions {

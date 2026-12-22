@@ -50,7 +50,30 @@ function resultTurnState(event, type) {
     : 'completed';
 }
 
+function piTurnState(event, type) {
+  if (
+    ['session', 'agent_start', 'turn_start', 'auto_retry_start'].includes(type)
+  ) {
+    return 'incomplete';
+  }
+  if (type !== 'agent_end') {
+    return type === 'agent_settled' && event.aborted ? 'failed' : null;
+  }
+  if (event.willRetry) {
+    return 'incomplete';
+  }
+  const last = event.messages?.findLast?.(
+    (message) => message?.role === 'assistant'
+  );
+  return ['error', 'aborted'].includes(last?.stopReason)
+    ? 'failed'
+    : 'completed';
+}
+
 function toolTurnState(tool, event, type) {
+  if (tool === 'pi') {
+    return piTurnState(event, type);
+  }
   if (tool === 'agy' || tool === 'antigravity') {
     const status =
       event?.event === 'result' ? event.result?.status : event?.status;

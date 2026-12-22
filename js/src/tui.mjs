@@ -141,6 +141,7 @@ const ARG_BUILDERS = {
   agent: agentArgs,
   gemini: geminiArgs,
   qwen: qwenArgs,
+  pi: ({ model }) => (model ? ['--model', model] : []),
 };
 
 const DEFAULT_CAPTURE_GEOMETRY = Object.fromEntries(

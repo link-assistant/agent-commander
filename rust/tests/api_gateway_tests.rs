@@ -148,7 +148,8 @@ fn router_preset_derives_each_tool_path_and_strips_trailing_slashes() {
             ("claude", "/api/services/anthropic"),
             ("codex", "/api/services/codex/v1"),
             ("agent", "/api/services/openai/v1"),
-            ("opencode", "/api/services/openai/v1")
+            ("opencode", "/api/services/openai/v1"),
+            ("pi", "/api/services/openai/v1")
         ]
     );
     assert_eq!(
@@ -196,7 +197,7 @@ async fn tools_without_a_gateway_mapping_reject_the_option_by_name() {
         assert_eq!(
             error,
             format!(
-                "Tool \"{tool}\" does not support an API gateway (--gateway-base-url / --gateway-router). Choose one of: claude, codex, opencode, agent; or omit the option."
+                "Tool \"{tool}\" does not support an API gateway (--gateway-base-url / --gateway-router). Choose one of: claude, codex, opencode, agent, pi; or omit the option."
             )
         );
     }

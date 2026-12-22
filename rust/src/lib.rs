@@ -315,19 +315,12 @@ pub struct Agent {
     close_timeout: Option<std::time::Duration>,
 }
 
-fn supports_prompt_file_input(tool: &str) -> bool {
-    matches!(
-        tool,
-        "claude" | "codex" | "opencode" | "agent" | "qwen" | "gemini" | "agy" | "antigravity"
-    )
-}
-
 fn build_prompt_file_content(
     tool: &str,
     prompt: Option<&str>,
     system_prompt: Option<&str>,
 ) -> String {
-    if tool == "claude" {
+    if matches!(tool, "claude" | "pi") {
         return prompt.unwrap_or_default().to_string();
     }
 
@@ -339,13 +332,13 @@ fn build_prompt_file_content(
     }
 }
 
-/// Names of prompt directories created by this process
+/// Keep user prompts off the shell command line for registered tools.
 fn should_create_prompt_file(options: &AgentOptions, dry_run: bool) -> bool {
-    if dry_run || options.prompt_file.is_some() || !supports_prompt_file_input(&options.tool) {
+    if dry_run || options.prompt_file.is_some() || !is_tool_supported(&options.tool) {
         return false;
     }
 
-    if options.tool == "claude" {
+    if matches!(options.tool.as_str(), "claude" | "pi") {
         return options.prompt.is_some();
     }
 
@@ -680,7 +673,7 @@ impl Agent {
                     .prepare_prompt_file(start_options.dry_run, prompt.as_deref(), &notice)
                     .await?;
                 let private_prompt = command_options.prompt_file != self.options.prompt_file;
-                if private_prompt && self.options.tool != "claude" {
+                if private_prompt && !matches!(self.options.tool.as_str(), "claude" | "pi") {
                     command_options.system_prompt = None;
                 }
                 if !private_prompt {
@@ -728,8 +721,11 @@ impl Agent {
             }
         } else {
             // For attached mode, start command without waiting
-            let started =
-                start_command_with_env(&command, start_options.attached, live, &child_env).await;
+            let started = if start_options.attached && tools::pi::interactive(&command_options) {
+                executor::start_interactive(&command, &child_env)
+            } else {
+                start_command_with_env(&command, start_options.attached, live, &child_env).await
+            };
             let mut handle = match started.map_err(|e| e.to_string()) {
                 Ok(handle) => handle,
                 Err(error) => {
@@ -857,6 +853,7 @@ impl Agent {
                     "agent" => {
                         self.session_id = tools::agent::extract_session_id(stdout);
                     }
+                    "pi" => self.session_id = tools::pi::extract_session_id(stdout),
                     "agy" | "antigravity" => {
                         self.session_id = tools::agy::extract_session_id(stdout);
                     }

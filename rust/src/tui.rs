@@ -11,7 +11,9 @@ use std::time::Duration;
 use thiserror::Error;
 
 const READ_ONLY_OPENCODE_PERMISSION: &str = r#"{"edit":"deny","bash":"deny","task":"deny"}"#;
-const SUPPORTED_TOOLS: [&str; 6] = ["claude", "codex", "opencode", "agent", "gemini", "qwen"];
+const SUPPORTED_TOOLS: [&str; 7] = [
+    "claude", "codex", "opencode", "agent", "gemini", "qwen", "pi",
+];
 
 /// Options for launching and driving an agent's real interactive terminal UI.
 #[derive(Debug, Clone)]
@@ -316,6 +318,11 @@ pub fn build_agent_tui_launch(options: &AgentTuiOptions) -> Result<AgentTuiLaunc
         "agent" => agent_args(options),
         "gemini" => gemini_args(options),
         "qwen" => qwen_args(options),
+        "pi" => {
+            let mut args = Vec::new();
+            push_model(&mut args, options);
+            args
+        }
         _ => unreachable!("supported tools were validated"),
     };
     let mut args =
