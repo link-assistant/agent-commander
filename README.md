@@ -5,7 +5,7 @@
 [![JavaScript CI/CD](https://github.com/link-assistant/agent-commander/actions/workflows/js.yml/badge.svg)](https://github.com/link-assistant/agent-commander/actions/workflows/js.yml)
 [![Rust CI/CD](https://github.com/link-assistant/agent-commander/actions/workflows/rust.yml/badge.svg)](https://github.com/link-assistant/agent-commander/actions/workflows/rust.yml)
 
-A JavaScript and Rust library for Claude Code, Codex, OpenCode, Qwen Code, Gemini CLI, Antigravity (agy), and @link-assistant/agent.
+A JavaScript and Rust library for Claude Code, Codex, OpenCode, Qwen Code, Gemini CLI, Pi, Antigravity (agy), and @link-assistant/agent.
 
 Built on the success of [hive-mind](https://github.com/link-assistant/hive-mind), `agent-commander` provides flexible language bindings and CLI tools for managing agent processes with various isolation levels.
 
@@ -27,6 +27,7 @@ Language-specific package documentation:
   - `opencode` - OpenCode CLI
   - `qwen` - Qwen Code CLI (Alibaba's AI coding agent)
   - `agy` or `antigravity` - Google Antigravity CLI
+  - `pi` - Pi coding agent
   - `gemini` - Gemini CLI (Google's AI coding agent)
   - `agent` - @link-assistant/agent (OpenCode fork with native permission modes)
 - **Multiple Isolation Modes**:
@@ -97,6 +98,7 @@ bun add agent-commander
 | `gemini`   | Gemini CLI                | ✅ (stream-json) | ❌               | ✅ `--approval-mode plan`            | `flash`, `pro`, `lite`                                          |
 | `agent`    | @link-assistant/agent     | ✅               | ✅               | ✅ `--permission-mode readonly/plan` | `kilo/nemotron-3.5-lightning-free` (default), `grok`, `sonnet`, `haiku`    |
 | `agy` or `antigravity` | Antigravity CLI | ✅ (stream-json) | ✅ on versions with `--input-format` | `--mode plan` | `auto`, `pro`, `flash`, `neon` |
+| `pi` | Pi coding agent | ✅ (`--mode json`) | ❌ | ❌ | Native model IDs |
 
 ### Claude-specific Features
 
@@ -221,7 +223,7 @@ Use a foreground run without screen isolation or per-command approval. Validatio
 
 #### Options
 
-- `--tool <name>` - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'agy' or 'antigravity') [required]
+- `--tool <name>` - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'pi', 'agy' or 'antigravity') [required]
 - `--working-directory <path>` - Working directory for the agent [required]
 - `--prompt <text>` - Prompt for the agent
 - `--prompt-file <path>` - Read prompt input from a file
@@ -783,7 +785,7 @@ Creates an agent controller.
 
 **Parameters:**
 
-- `options.tool` (string, required) - CLI tool to use ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'agy' or 'antigravity')
+- `options.tool` (string, required) - CLI tool to use ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'agent', 'pi', 'agy' or 'antigravity')
 - `options.workingDirectory` (string, required) - Working directory
 - `options.prompt` (string, optional) - Prompt for the agent
 - `options.systemPrompt` (string, optional) - System prompt
@@ -1067,3 +1069,14 @@ start-agent --tool agy --working-directory . --prompt "Summarize this project" -
 Use `agy` or `antigravity` for a current CLI with headless print support. It accepts model, reasoning effort, additional directories and conversation resume. Use planning mode or `--skip-default-safety-flags` to avoid automatic permission bypass. The native print argument can be visible in the process list.
 
 `--json` requests native events for reliable completion detection. During attached collection, the default wait after a terminal event or recognized input request is 60 seconds. Set `--close-timeout-ms 0` to signal on the next poll. The library settings are `closeTimeoutMs` and `close_timeout`. Extra background wait defaults to zero. A successful native result survives commander-initiated termination. Prompts like “Waiting for user input” and “Press enter to continue” can be detected in plain output. Silence alone does not establish an input wait. Use `--timeout-ms` for an absolute deadline. Detached runs have their own lifecycle. Unix group cleanup cannot reach a descendant that creates a separate session.
+
+### Pi coding agent
+
+Install `pi` on PATH. With a prompt, the command builder selects `--print` for text or `--mode json` for a JSON event stream. The TUI launch builder leaves both flags off. An attached launch without a prompt or JSON inherits the terminal descriptors. On Unix the Rust launcher uses `setsid` or Python 3 to create a session.
+
+```sh
+start-agent --tool pi --working-directory . --prompt "Summarize this project" --json \
+  --model vendor/model --gateway-router https://router.example --gateway-token-env ROUTER_TOKEN
+```
+
+Set `ROUTER_TOKEN` in the environment first. A gateway requires a model ID. Pi uses the router's OpenAI-compatible endpoint or an explicit `--gateway-base-url`. The command creates a private `PI_CODING_AGENT_DIR`, writes a `models.json` with an environment reference, and removes the directory on exit. Without a gateway Pi uses its normal configuration.

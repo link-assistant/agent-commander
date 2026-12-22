@@ -47,12 +47,18 @@ const CODEX_ROUTER_OVERRIDES = [
   'model_providers.agent_commander_gateway.supports_standalone_web_search=true',
 ];
 
-test('gateway capability is reported for Claude, Codex, Agent and OpenCode', () => {
+test('gateway capability is reported for Claude, Codex, Agent, OpenCode and Pi', () => {
   const supported = Object.values(tools)
     .filter((tool) => getLaunchCapabilities(tool).gateway)
     .map((tool) => tool.name)
     .sort();
-  assert.deepStrictEqual(supported, ['agent', 'claude', 'codex', 'opencode']);
+  assert.deepStrictEqual(supported, [
+    'agent',
+    'claude',
+    'codex',
+    'opencode',
+    'pi',
+  ]);
 });
 
 test('claude maps the gateway to ANTHROPIC_BASE_URL and an apiKeyHelper', () => {
@@ -113,6 +119,7 @@ test('router preset derives each tool path and strips trailing slashes', () => {
     codex: '/api/services/codex/v1',
     agent: '/api/services/openai/v1',
     opencode: '/api/services/openai/v1',
+    pi: '/api/services/openai/v1',
   });
   assert.deepStrictEqual(resolveGateway(ROUTER, 'claude'), {
     baseUrl: 'https://router.example/api/services/anthropic',
@@ -134,7 +141,7 @@ test('tools without a gateway mapping reject the option by name', () => {
     assert.throws(
       () => buildAgentCommand({ ...base, tool, gateway: ROUTER }),
       new RegExp(
-        `Tool "${tool}" does not support an API gateway \\(--gateway-base-url / --gateway-router\\)\\. Choose one of: claude, codex, opencode, agent; or omit the option\\.`
+        `Tool "${tool}" does not support an API gateway \\(--gateway-base-url / --gateway-router\\)\\. Choose one of: claude, codex, opencode, agent, pi; or omit the option\\.`
       )
     );
   }

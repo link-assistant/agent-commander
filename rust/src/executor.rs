@@ -466,6 +466,23 @@ fn apply_env(command_builder: &mut Command, env: Option<&[(String, String)]>) {
     }
 }
 
+/// Keep the terminal descriptors for an interactive CLI. On Unix create a
+/// session so the child can read the inherited TTY without a background
+/// process group receiving SIGTTIN. Its PID still identifies the kill group.
+pub(crate) fn start_interactive(
+    command: &str,
+    env: &[(String, String)],
+) -> io::Result<ProcessHandle> {
+    let mut builder = Command::new("bash");
+    apply_env(&mut builder, Some(env));
+    #[cfg(unix)]
+    builder.args(["-c", r#"if command -v setsid >/dev/null; then exec setsid bash -c "$1"; else exec python3 -c 'import os,sys; os.setsid(); os.execvp("bash", ["bash", "-c", sys.argv[1]])' "$1"; fi"#, "bash"]);
+    #[cfg(not(unix))]
+    builder.arg("-c");
+    let child = builder.arg(command).kill_on_drop(true).spawn()?;
+    Ok(process_handle(command, child, true))
+}
+
 fn spawn_command(
     command: &str,
     attached: bool,
@@ -479,7 +496,7 @@ fn spawn_command(
         use std::os::unix::process::CommandExt;
         command_builder.as_std_mut().process_group(0);
     }
-    let mut child = command_builder
+    let child = command_builder
         .arg("-c")
         .arg(command)
         .stdout(Stdio::piped())
@@ -491,19 +508,24 @@ fn spawn_command(
         })
         .kill_on_drop(true)
         .spawn()?;
+    Ok(process_handle(command, child, attached))
+}
+
+fn process_handle(command: &str, mut child: Child, attached: bool) -> ProcessHandle {
     let stdin = child.stdin.take();
-    let stdout = child.stdout.take().expect("piped stdout");
-    let stderr = child.stderr.take().expect("piped stderr");
+    let pipes = child.stdout.take().zip(child.stderr.take());
     let stdout_buffer = Buffer::default();
     let stderr_buffer = Buffer::default();
-    Ok(ProcessHandle {
+    ProcessHandle {
         command: command.into(),
         pid: child.id(),
         child: RunningChild::Direct(child),
-        readers: Some((
-            tokio::spawn(drain(stdout, Arc::clone(&stdout_buffer), attached, false)),
-            tokio::spawn(drain(stderr, Arc::clone(&stderr_buffer), attached, true)),
-        )),
+        readers: pipes.map(|(stdout, stderr)| {
+            (
+                tokio::spawn(drain(stdout, Arc::clone(&stdout_buffer), attached, false)),
+                tokio::spawn(drain(stderr, Arc::clone(&stderr_buffer), attached, true)),
+            )
+        }),
         stdout_buffer,
         stderr_buffer,
         pipe_drain: Some(DEFAULT_PIPE_DRAIN),
@@ -512,7 +534,7 @@ fn spawn_command(
         exit_code: None,
         signal: None,
         stdin,
-    })
+    }
 }
 
 /// Start a detached command with all standard streams disconnected, in its

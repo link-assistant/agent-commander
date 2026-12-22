@@ -26,6 +26,7 @@ import {
   setupSignalHandler,
   startCommand,
 } from './executor.mjs';
+import { isPiInteractive } from './tools/pi.mjs';
 import { isToolSupported, resolveToolConfig, tools } from './tools/index.mjs';
 import { buildChildEnvironment, escapeArg } from './tools/shell.mjs';
 import {
@@ -81,6 +82,7 @@ const PROMPT_FILE_TOOLS = new Set([
   'agent',
   'qwen',
   'agy',
+  'pi',
   'antigravity',
   'gemini',
 ]);
@@ -125,7 +127,7 @@ function supportsPromptFileInput(toolName) {
 function buildPromptFileContent(options) {
   const { toolName, prompt, systemPrompt } = options;
 
-  if (toolName === 'claude') {
+  if (toolName === 'claude' || toolName === 'pi') {
     return prompt || '';
   }
 
@@ -149,7 +151,7 @@ function shouldCreatePromptFile(options) {
     return false;
   }
 
-  if (toolName === 'claude') {
+  if (toolName === 'claude' || toolName === 'pi') {
     return Boolean(prompt);
   }
 
@@ -614,7 +616,9 @@ export class AgentController {
       prompt: promptHandledByTempFile ? undefined : prompt,
       promptFile: preparedPromptFile,
       systemPrompt:
-        promptHandledByTempFile && tool !== 'claude' ? undefined : systemPrompt,
+        promptHandledByTempFile && tool !== 'claude' && tool !== 'pi'
+          ? undefined
+          : systemPrompt,
       isolation: config.isolation,
       screenName: config.screenName,
       containerName: config.containerName,
@@ -755,7 +759,11 @@ export class AgentController {
       if (run.detached) {
         await this.startDetached(env);
       } else {
-        await this.startAttached(env, run);
+        const inheritStdio =
+          run.attached &&
+          commandOptions.tool === 'pi' &&
+          isPiInteractive(commandOptions);
+        await this.startAttached(env, { ...run, inheritStdio });
       }
     } catch (error) {
       await this.cleanupPromptTempDir();
@@ -838,11 +846,12 @@ export class AgentController {
    * @param {Object} env - Child environment
    * @param {Object} run - Start options with defaults applied
    */
-  async startAttached(env, { attached, onOutput, timeoutMs }) {
+  async startAttached(env, { attached, onOutput, timeoutMs, inheritStdio }) {
     const { tool, prompt, systemPrompt } = this.config;
     this.deadlineFinished = undefined;
     this.processHandle = await startCommand(this.command, {
       attached,
+      inheritStdio,
       pipeStdin: this.streamingInput,
       env,
       ...this.outputHandlers(onOutput),

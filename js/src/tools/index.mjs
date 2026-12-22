@@ -1,3 +1,4 @@
+import { piTool } from './pi.mjs';
 import { agyTool } from './agy.mjs';
 /**
  * Tool configurations and utilities
@@ -23,6 +24,7 @@ export const tools = {
   qwen: qwenTool,
   agy: agyTool,
   antigravity: { ...agyTool, name: 'antigravity' },
+  pi: piTool,
 };
 
 /**
@@ -88,4 +90,12 @@ export function isToolSupported(options) {
   return toolName in tools;
 }
 
-export { claudeTool, codexTool, opencodeTool, agentTool, geminiTool, qwenTool };
+export {
+  claudeTool,
+  codexTool,
+  opencodeTool,
+  agentTool,
+  geminiTool,
+  qwenTool,
+  piTool,
+};

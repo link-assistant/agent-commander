@@ -8,6 +8,7 @@ pub mod codex;
 pub mod gemini;
 pub mod launch_options;
 pub mod opencode;
+pub mod pi;
 pub mod qwen;
 pub(crate) mod shell;
 pub(crate) mod usage;
@@ -216,6 +217,7 @@ impl ToolRegistry {
         tools.insert("agent", Box::new(AgentTool::default()));
         tools.insert("gemini", Box::new(GeminiTool::default()));
         tools.insert("qwen", Box::new(QwenTool::default()));
+        tools.insert("pi", Box::new(pi::Pi));
         for name in ["agy", "antigravity"] {
             tools.insert(name, Box::new(agy::Agy(name)));
         }
@@ -253,9 +255,10 @@ pub fn get_tool(tool_name: &str) -> Result<Box<dyn Tool + Send + Sync>, String> 
         "agent" => Ok(Box::new(AgentTool::default())),
         "gemini" => Ok(Box::new(GeminiTool::default())),
         "qwen" => Ok(Box::new(QwenTool::default())),
+        "pi" => Ok(Box::new(pi::Pi)),
         "agy"=>Ok(Box::new(agy::Agy("agy"))), "antigravity"=>Ok(Box::new(agy::Agy("antigravity"))),
         _ => Err(format!(
-            "Unknown tool: {}. Available tools: claude, codex, opencode, agent, gemini, qwen, agy, antigravity",
+            "Unknown tool: {}. Available tools: claude, codex, opencode, agent, gemini, qwen, agy, antigravity, pi",
             tool_name
         )),
     }
@@ -272,6 +275,7 @@ pub fn list_tools() -> Vec<&'static str> {
         "qwen",
         "agy",
         "antigravity",
+        "pi",
     ]
 }
 
@@ -292,6 +296,7 @@ pub fn is_tool_supported(tool_name: &str) -> bool {
         "qwen",
         "agy",
         "antigravity",
+        "pi",
     ]
     .contains(&tool_name)
 }

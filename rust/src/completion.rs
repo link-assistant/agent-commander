@@ -22,6 +22,27 @@ pub fn completion_state(tool: &str, messages: &[Value]) -> Option<&'static str> 
             });
         }
         match tool {
+            "pi" => match kind {
+                "session" | "agent_start" | "turn_start" | "auto_retry_start" => {
+                    state = Some("incomplete");
+                }
+                "agent_end" if event["willRetry"] == true => state = Some("incomplete"),
+                "agent_end" => {
+                    let reason = event["messages"]
+                        .as_array()
+                        .and_then(|messages| {
+                            messages.iter().rev().find(|m| m["role"] == "assistant")
+                        })
+                        .and_then(|m| m["stopReason"].as_str());
+                    state = Some(if matches!(reason, Some("error" | "aborted")) {
+                        "failed"
+                    } else {
+                        "completed"
+                    });
+                }
+                "agent_settled" if event["aborted"] == true => state = Some("failed"),
+                _ => {}
+            },
             "agy" | "antigravity" => {
                 let status = if event["event"] == "result" {
                     &event["result"]["status"]

@@ -45,7 +45,7 @@ pub struct LaunchOptions {
     /// `--append-system-prompt`)
     pub append_system_prompt_file: Option<String>,
     /// Route the tool through an API gateway (`--gateway-base-url` /
-    /// `--gateway-router` with `--gateway-token-env`; claude, codex, agent, opencode)
+    /// `--gateway-router` with `--gateway-token-env`; claude, codex, agent, opencode, pi)
     pub gateway: Option<GatewayOptions>,
 }
 
@@ -111,6 +111,7 @@ pub const ROUTER_SERVICE_PATHS: &[(&str, &str)] = &[
     ("codex", "/api/services/codex/v1"),
     ("agent", "/api/services/openai/v1"),
     ("opencode", "/api/services/openai/v1"),
+    ("pi", "/api/services/openai/v1"),
 ];
 
 /// Codex provider id used for the gateway; Codex does not let `-c` redefine
@@ -362,6 +363,7 @@ const TOOLS: &[&str] = &[
     "qwen",
     "agy",
     "antigravity",
+    "pi",
 ];
 
 pub(crate) const MAX_OUTPUT_TOKENS_ERROR: &str =
@@ -426,7 +428,7 @@ pub fn launch_capabilities(tool: &str) -> LaunchCapabilities {
         input_files: TOOLS.contains(&tool),
         web_access: matches!(tool, "claude" | "codex" | "agent" | "opencode"),
         json_schema,
-        gateway: matches!(tool, "claude" | "codex" | "agent" | "opencode"),
+        gateway: matches!(tool, "claude" | "codex" | "agent" | "opencode" | "pi"),
         timeout: true,
     }
 }

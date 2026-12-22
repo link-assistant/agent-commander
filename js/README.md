@@ -54,7 +54,7 @@ To collect a run in one JSON response, use `start-agent --tool opencode --workin
 
 Common options:
 
-- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, `agent`, or `agy` (alias `antigravity`)
+- `--tool <name>`: `claude`, `codex`, `opencode`, `qwen`, `gemini`, `agent`, `pi`, or `agy` (alias `antigravity`)
 - `--working-directory <path>`: directory where the agent command runs
 - `--prompt <text>` and `--system-prompt <text>`: user and system prompts
 - `--prompt-file <path>`: read prompt input from a file for stdin-based tools

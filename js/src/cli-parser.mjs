@@ -305,9 +305,9 @@ Options:
   --json-schema <json>             JSON Schema for the final answer (claude, qwen
                                    --json-schema; codex --output-schema)
   --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
-                                   agent, opencode); needs --gateway-token-env
+                                   agent, opencode, pi); needs --gateway-token-env
   --gateway-router <origin>        link-assistant/router origin; the tool's service
-                                   path is appended (claude, codex, agent, opencode)
+                                   path is appended (claude, codex, agent, opencode, pi)
   --gateway-token-env <name>       Variable holding the gateway token; inherited by
                                    the tool, its value never reaches the command line
   --[no-]gateway-standalone-web-search
