@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.23.0
+
+### Minor Changes
+
+- a2e2e14: Support Pi interactive launches, print and JSON output, and isolated gateway credentials.
+
 ## 0.22.0
 
 ### Minor Changes
