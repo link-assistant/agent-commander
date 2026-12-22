@@ -4,8 +4,8 @@ set -eu
 [ "$ROUTER_TOKEN" = synthetic-secret ]
 [ "$(cat)" = hi ]
 [ "$PI_CODING_AGENT_DIR" != "$PWD" ]
-[ "$(ls -ld "$PI_CODING_AGENT_DIR" | cut -c1-10)" = drwx------ ]
-[ "$(ls -l "$PI_CODING_AGENT_DIR/models.json" | cut -c1-10)" = -rw------- ]
+[ -n "$(find "$PI_CODING_AGENT_DIR" -prune -type d -perm 0700 -print)" ]
+[ -n "$(find "$PI_CODING_AGENT_DIR/models.json" -type f -perm 0600 -print)" ]
 if [ -r "/proc/$PPID/cmdline" ] && grep -q synthetic-secret "/proc/$PPID/cmdline"; then exit 8; fi
 printf '%s' "$PI_CODING_AGENT_DIR" > directory
 cp "$PI_CODING_AGENT_DIR/models.json" observed.json
