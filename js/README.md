@@ -9,6 +9,16 @@ This package supports Node.js 22.13 or later, Bun, and Deno. It provides `start-
 
 On Windows, Deno also needs `--allow-sys=osRelease` for terminal color detection in command-stream's dependencies.
 
+## Links Notation configuration
+
+Use `agent-commander/config` for typed `agent`, `createConfigScope`, `checkConfig` and `inspectConfig` functions. Inspect the settings and their sources without starting an agent.
+
+```sh
+start-agent --tool claude --no-config --show-config --config-lino 'defaults timeout-ms 1m'
+```
+
+The [configuration guide](https://github.com/link-assistant/agent-commander/blob/main/docs/configuration.md) covers precedence, trust, native settings, supported connectors and examples for every tool.
+
 ## Portable conversations
 
 Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](https://github.com/link-assistant/agent-commander/blob/main/docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.

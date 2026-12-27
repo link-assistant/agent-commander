@@ -48,6 +48,16 @@ Language-specific package documentation:
 - **Version Probe**: Check the installed CLI version against a minimum
 - **Tool Overrides**: Replace a tool's command builder, output parser, session-ID or usage extractor, or capability flags for one run, or drive an unregistered CLI
 
+## Links Notation configuration
+
+Set user defaults, opt into a trusted project file, select a profile or override one invocation. Inspect the settings and their sources without starting an agent.
+
+```sh
+start-agent --tool claude --no-config --show-config --config-lino 'defaults timeout-ms 1m'
+```
+
+The [configuration guide](docs/configuration.md) covers precedence, trust, native settings, supported connectors and examples for every tool.
+
 ## Portable conversations
 
 Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.

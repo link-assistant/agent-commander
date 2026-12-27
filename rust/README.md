@@ -7,6 +7,16 @@ Rust bindings and CLI tools for controlling AI coding agents through their nativ
 
 This crate provides the same core behavior as the JavaScript package: command building, process control, isolation wrappers, JSON streaming helpers, model aliasing, and read-only planning mode.
 
+## Links Notation configuration
+
+Use `agent_commander::config::ConfigScope` for grouped calls and per-call overrides, or `check_config` to validate a single file. Inspect the settings and their sources without starting an agent.
+
+```sh
+start-agent --tool claude --no-config --show-config --config-lino 'defaults timeout-ms 1m'
+```
+
+The [configuration guide](https://github.com/link-assistant/agent-commander/blob/main/docs/configuration.md) covers precedence, trust, native settings, supported connectors and examples for every tool.
+
 ## Portable conversations
 
 Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](https://github.com/link-assistant/agent-commander/blob/main/docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.
