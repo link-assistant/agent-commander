@@ -281,6 +281,13 @@ export function showStartAgentHelp() {
   console.log(`
 Usage: start-agent [options]
 
+Explicit connections (optional, use --connector ID --help for details)
+  --list-connectors                List routes and capabilities as JSON
+  --connector <id>                 Select a route, or auto for opt-in selection
+  --connector-config <file>        Read connector defaults from JSON
+  --probe-connector                Probe the selected route without a prompt
+  --connector-stdio                Exchange JSONL commands and events
+
 Options:
   --tool <name>                    CLI tool to use (e.g., 'claude') [required]
   --working-directory <path>       Working directory for the agent [required]
