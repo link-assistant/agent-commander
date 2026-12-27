@@ -170,6 +170,62 @@ test(
 );
 
 test(
+  'OpenCode async idle preserves failure, interruption and final assistant text',
+  small,
+  async () => {
+    await fixture(opencode, async ({ options, emit, seen }) => {
+      const session = await connectAgent({
+        ...options,
+        tool: 'opencode',
+        connector: 'http-async',
+      });
+      const update = (type, data) =>
+        emit({ type, properties: { sessionID: 'session', ...data } });
+      try {
+        await session.sendMessage('first');
+        const error = {
+          name: 'ProviderAuthError',
+          data: { message: 'denied' },
+        };
+        update('session.error', { error });
+        update('session.idle');
+        assert.equal((await session.waitForCompletion()).status, 'failed');
+
+        await session.sendMessage('second');
+        const info = { id: 'a', role: 'assistant' };
+        update('message.updated', {
+          info: { ...info, error: { name: 'MessageAbortedError' } },
+        });
+        update('session.idle');
+        assert.equal((await session.waitForCompletion()).status, 'interrupted');
+
+        await session.sendMessage('third');
+        update('message.updated', { info: { id: 'u', role: 'user' } });
+        const part = { id: 'p', messageID: 'u', type: 'text', text: 'third' };
+        update('message.part.updated', { part });
+        update('message.updated', { info });
+        for (const text of ['an', 'answer']) {
+          update('message.part.updated', {
+            part: { ...part, id: 'q', messageID: 'a', text },
+          });
+        }
+        update('session.idle');
+        assert.equal((await session.waitForCompletion()).status, 'idle');
+        const results = seen.filter((event) => event.type === 'result');
+        assert.deepEqual(
+          results.map((event) => event.text),
+          ['answer']
+        );
+        assert.equal(results[0].turnId, 'a');
+        assert.equal(results[0].native.type, 'message.part.updated');
+      } finally {
+        await session.close();
+      }
+    });
+  }
+);
+
+test(
   'OpenCode v2 distinguishes steering and follow-ups and retains terminal events',
   small,
   async () => {

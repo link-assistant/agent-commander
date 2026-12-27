@@ -45,11 +45,15 @@ function classify(native, data) {
   if (['permission.asked', 'question.asked', 'form.created'].includes(kind)) {
     return { type: 'request', requestId: data.id };
   }
-  if (kind === 'session.error' || kind === 'session.execution.failed') {
+  if (
+    kind === 'session.error' ||
+    kind === 'session.execution.failed' ||
+    (kind === 'message.updated' && data.info?.error)
+  ) {
+    const error = data.error ?? data.info?.error;
     return {
       type: 'error',
-      message:
-        data.error?.data?.message ?? data.error?.message ?? 'Session error',
+      message: error?.data?.message ?? error?.message ?? 'Session error',
     };
   }
   return output(kind, data);
@@ -163,6 +167,56 @@ function sessionOf(data) {
   return data.sessionID ?? data.info?.sessionID ?? data.part?.sessionID;
 }
 
+function eventData(native) {
+  return native.properties ?? native.data?.form ?? native.data ?? {};
+}
+
+function terminalEvent(type, v2) {
+  return v2
+    ? [
+        'session.execution.succeeded',
+        'session.execution.failed',
+        'session.execution.interrupted',
+      ].includes(type)
+    : type === 'session.idle';
+}
+
+// OpenCode v1 sends idle after every outcome, including an aborted prompt.
+// Keep only the latest snapshot of each text part until its role is known.
+function asyncTurn() {
+  const assistants = new Set();
+  const parts = new Map();
+  let status = 'idle';
+  return {
+    update(native, { info, part, error, partID }, event) {
+      if (event.type === 'error') {
+        status =
+          (error ?? info?.error)?.name === 'MessageAbortedError'
+            ? 'interrupted'
+            : 'failed';
+      }
+      if (info?.role === 'assistant') {
+        assistants.add(info.id);
+      }
+      if (native.type === 'message.part.updated' && part?.type === 'text') {
+        parts.set(part.id, native);
+      }
+      if (native.type === 'message.part.removed') {
+        parts.delete(partID);
+      }
+    },
+    finish(emit, sessionId) {
+      for (const native of parts.values()) {
+        const { messageID, text } = eventData(native).part;
+        if (assistants.has(messageID)) {
+          emit({ type: 'result', sessionId, turnId: messageID, text, native });
+        }
+      }
+      return status;
+    },
+  };
+}
+
 export async function openSession(
   options,
   emit,
@@ -185,13 +239,14 @@ export async function openSession(
       fail(error);
     }
   };
-  let sessionId, model;
+  let sessionId, model, turn;
   function handle(native) {
-    const data = native.properties ?? native.data?.form ?? native.data ?? {};
+    const data = eventData(native);
     if (closed || sessionOf(data) !== sessionId) {
       return;
     }
     const event = classify(native, data);
+    turn?.update(native, data, event);
     if (
       ['session.inbox.delivered', 'session.inbox.cancelled'].includes(
         native.type
@@ -202,30 +257,26 @@ export async function openSession(
     if (event.type === 'request') {
       requests.set(event.requestId, native.type);
     }
-    const terminal = v2
-      ? [
-          'session.execution.succeeded',
-          'session.execution.failed',
-          'session.execution.interrupted',
-        ].includes(native.type)
-      : native.type === 'session.idle';
     const metadata = {
       sessionId,
       native,
       turnId: data.assistantMessageID ?? data.messageID,
     };
     emit({ ...metadata, ...event });
-    if (!synchronous && terminal && pending) {
+    if (!synchronous && pending && terminalEvent(native.type, v2)) {
       // v2 can drain several inbox entries in one execution. Its terminal
       // event applies to every delivered item, including queued follow-ups.
       if (native.type !== 'session.execution.succeeded') {
         outstanding.clear();
       }
       pending = outstanding.size;
+      const status =
+        turn?.finish(emit, sessionId) ?? native.type.split('.').at(-1);
+      turn = undefined;
       emit({
         ...metadata,
         type: 'complete',
-        status: native.type.split('.').at(-1),
+        status,
         queued: pending,
       });
     }
@@ -267,6 +318,9 @@ export async function openSession(
         );
       }
       const body = prompt(content, attachments, model, v2);
+      if (connector === 'http-async') {
+        turn = asyncTurn();
+      }
       if (v2) {
         body.delivery = mode === 'steer' ? 'steer' : 'queue';
         body.id = `msg_${randomUUID().replaceAll('-', '')}`;
