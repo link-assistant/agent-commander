@@ -24,6 +24,9 @@ fn parse_tool_env(entries: Vec<String>) -> Result<Vec<(String, String)>, String>
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = agent_commander::connectors::run_connector_cli(&args) {
+        std::process::exit(code);
+    }
     let options = parse_start_agent_args(&args);
 
     // Show help if requested

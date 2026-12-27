@@ -394,6 +394,7 @@ pub fn show_start_agent_help() {
         r#"
 Usage: start-agent [options]
 
+Use --list-connectors or --connector ID --help for opt-in connections.
 Options:
   --tool <name>                    CLI tool to use (e.g., 'claude') [required]
   --working-directory <path>       Working directory for the agent [required]

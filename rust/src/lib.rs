@@ -20,6 +20,7 @@ mod compact_json_schema;
 pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
 mod completion;
+pub mod connectors;
 pub mod context_usage;
 mod conversation;
 pub use conversation::{conversation, conversation_with_reader};
