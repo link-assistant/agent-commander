@@ -49,7 +49,6 @@ function policy(options) {
   ensurePolicy(options, {
     model: tool !== 'pi' && !(v2 && options.resume),
     planning: interactive || (tool === 'codex' && !options.planOnly),
-    approvals: interactive,
   });
   if (systemPrompt && !interactive && tool !== 'gemini') {
     throw problem('SDK does not support systemPrompt', 'unsupported');

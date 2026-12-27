@@ -83,7 +83,7 @@ export function openCodex(
   const settings = {
     model,
     workingDirectory,
-    ...(readOnly ? { sandboxMode: 'read-only' } : {}),
+    ...(readOnly ? { sandboxMode: 'read-only', approvalPolicy: 'never' } : {}),
   };
   const thread = resume
     ? sdk.resumeThread(resume, settings)

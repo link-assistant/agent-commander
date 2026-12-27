@@ -200,6 +200,9 @@ function checkPermissions(options) {
 
 function checkPermissionFlags(options) {
   const { tool, sandboxMode, readOnly, planOnly, approveEach, help } = options;
+  if (tool === 'claude' && approveEach && !help.includes('"manual"')) {
+    unsupported('Claude approveEach requires manual permission mode');
+  }
   const cliHelp = options.subHelp || help;
   if (sandboxMode || (tool === 'codex' && readOnly)) {
     requiredFlag(cliHelp, '--sandbox');
@@ -394,10 +397,7 @@ function addClaudePolicy(args, { readOnly, planOnly, approveEach, help }) {
   if (readOnly || planOnly) {
     args.push('--permission-mode', 'plan');
   } else if (approveEach) {
-    args.push(
-      '--permission-mode',
-      help.includes('"manual"') ? 'manual' : 'default'
-    );
+    args.push('--permission-mode', 'manual');
     if (help.includes('--permission-prompts')) {
       args.push('--permission-prompts', 'host');
     }

@@ -33,7 +33,7 @@ if (has("--version")) {
 --json-standard opencode claude
 --json
 --format
---permission-mode
+--permission-mode ${process.env.OLD_CLI ? "" : '"manual"'}
 --session-id
 --input-file
 --json-file

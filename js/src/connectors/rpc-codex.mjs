@@ -116,7 +116,7 @@ const sandboxTypes = new Map([
   ['danger-full-access', 'dangerFullAccess'],
 ]);
 
-function threadOptions(options) {
+export function threadOptions(options) {
   guardOptions(options, ['planOnly']);
   const { readOnly, sandboxMode, approveEach } = options;
   const sandbox = readOnly ? 'read-only' : sandboxMode;
@@ -297,7 +297,7 @@ export async function codex({ peer, options, emit, capabilities }) {
   };
 }
 
-function queueArgs(options) {
+export function queueArgs(options) {
   guardOptions(options, [
     'readOnly',
     'approveEach',

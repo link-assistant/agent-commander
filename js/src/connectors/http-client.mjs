@@ -12,11 +12,11 @@ export function segment(id) {
 
 export function ensurePolicy(
   options,
-  { model = false, planning = false, approvals = false } = {}
+  { model = false, planning = false } = {}
 ) {
   if (
     (!planning && (options.readOnly || options.planOnly)) ||
-    (!approvals && options.approveEach) ||
+    options.approveEach ||
     options.sandbox ||
     options.sandboxMode
   ) {

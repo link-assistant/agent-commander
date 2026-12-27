@@ -331,6 +331,12 @@ test(
     for (const options of [
       { tool: 'agy', connector: 'stream-json', extraEnv: { OLD_CLI: '1' } },
       {
+        tool: 'claude',
+        connector: 'stream-json',
+        approveEach: true,
+        extraEnv: { OLD_CLI: '1' },
+      },
+      {
         tool: 'agent',
         connector: 'stream-json',
         approveEach: true,

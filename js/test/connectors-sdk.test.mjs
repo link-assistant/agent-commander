@@ -33,6 +33,7 @@ test(
         resumeThread(id, config) {
           assert.equal(id, 'thread');
           assert.equal(config.sandboxMode, 'read-only');
+          assert.equal(config.approvalPolicy, 'never');
           return thread;
         }
       },
@@ -64,6 +65,13 @@ for (const tool of ['claude', 'qwen']) {
     `${tool} SDK accepts a follow-up and handles rejected permissions without granting access`,
     small,
     async () => {
+      const probe = await probeConnector({
+        ...options,
+        tool,
+        sdk: {},
+        approveEach: true,
+      });
+      assert.equal(probe.code, 'unsupported');
       const frames = [],
         decisions = [];
       let interrupted = false;
@@ -92,7 +100,7 @@ for (const tool of ['claude', 'qwen']) {
         ...options,
         tool,
         sdk,
-        approveEach: true,
+
         onEvent: async (event) => {
           if (event.type === 'request') {
             await session.reply(event.requestId, 'reject');

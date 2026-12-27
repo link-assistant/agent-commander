@@ -1,5 +1,5 @@
 import { guardOptions, openPeer, unsupported } from './rpc-client.mjs';
-import { codex, openQueue } from './rpc-codex.mjs';
+import { codex, openQueue, queueArgs, threadOptions } from './rpc-codex.mjs';
 import { acp } from './rpc-acp.mjs';
 import { mcp } from './rpc-mcp.mjs';
 import { pi } from './rpc-pi.mjs';
@@ -127,8 +127,10 @@ function rpcAdapter(metadata, argsFor, initialize) {
 }
 
 function appServer(id, transport) {
-  const argsFor = (options) =>
-    transport === 'stdio' ? requireCommand(options, 'app-server') : null;
+  const argsFor = (options) => {
+    threadOptions(options);
+    return transport === 'stdio' ? requireCommand(options, 'app-server') : null;
+  };
   return rpcAdapter(
     {
       id,
@@ -172,6 +174,7 @@ export const adapters = [
     capabilities: ['prompt', 'queue', 'resume'],
     probe(options) {
       requireCommand(options, 'queue');
+      queueArgs(options);
       return { available: true };
     },
     open: openQueue,

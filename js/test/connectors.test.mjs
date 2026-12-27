@@ -107,6 +107,10 @@ test('connector registry scopes tool identity, selection precedence, completion 
     connector: 'test',
     model: 'chosen',
   });
+  await assert.rejects(
+    session.sendMessage('hello', { attachments: { type: 'image' } }),
+    /attachments/
+  );
   assert.equal((await session.sendMessage('hello')).status, 'delivered');
   assert.equal((await session.waitForCompletion()).text, 'hello');
   await assert.rejects(session.sendMessage('again'), /successive/);
@@ -126,6 +130,15 @@ test(
       connector: 'auto',
       required: ['steer'],
     });
+    for (const settings of [
+      { connector: 'queue' },
+      { connector: 'queue', resume: 'thread', readOnly: true },
+      { readOnly: true, sandboxMode: 'workspace-write' },
+      { planOnly: true },
+    ]) {
+      const probe = await probeConnector({ ...mock, ...settings });
+      assert.equal(probe.code, 'unsupported', JSON.stringify(settings));
+    }
     assert.equal(result.id, 'app-server');
     assert.ok(result.attempts.length);
     assert.equal(result.version, '0.180.0');

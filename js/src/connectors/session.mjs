@@ -136,6 +136,9 @@ class Session {
       throw unsupported('Expected prompt, queue or steer');
     }
     this.#check(mode);
+    if (attachments !== undefined && !Array.isArray(attachments)) {
+      throw unsupported('Provide attachments as an array');
+    }
     if (attachments?.length) {
       this.#check('attachments');
     }
