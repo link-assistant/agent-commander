@@ -1,7 +1,13 @@
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import { connectAgent } from './session.mjs';
-import { listConnectors, probeConnector, configure } from './registry.mjs';
+import {
+  listConnectors,
+  probeConnector,
+  registerConnector,
+  configure,
+} from './registry.mjs';
 import { ConnectorError, diagnostic, redact } from './diagnostics.mjs';
 
 const flags = {
@@ -10,6 +16,7 @@ const flags = {
     'working-directory',
     'connector',
     'connector-config',
+    'connector-module',
     'endpoint',
     'token-env',
     'username',
@@ -82,7 +89,14 @@ function parse(args) {
 function output(options) {
   // Avoid logging request headers or tokens echoed by an upstream error.
   return (record) => {
-    const line = JSON.stringify(record, (key, value) => {
+    const line = JSON.stringify(record, function sanitize(key, value) {
+      // A short credential must never corrupt control words or protocol IDs.
+      if (
+        (this === record && ['type', 'status', 'id', 'code'].includes(key)) ||
+        (this === record.event && ['type', 'status'].includes(key))
+      ) {
+        return value;
+      }
       if (/^(?:authorization|token|password|secret|api[_-]?key)$/i.test(key)) {
         return '[redacted]';
       }
@@ -291,7 +305,18 @@ export async function connectorMain(args) {
         options = parseControl((await iterator.next()).value);
       }
     }
-    await command(options, input);
+    // Only an explicit host flag or bridge field can load executable code.
+    // Never discover adapters in an agent-controlled working directory.
+    const unregister = options.connectorModule
+      ? registerConnector(
+          (await import(pathToFileURL(options.connectorModule).href)).default
+        )
+      : undefined;
+    try {
+      await command(options, input);
+    } finally {
+      unregister?.();
+    }
   } catch (error) {
     const { code, message } = diagnostic(error);
     const record = { type: 'failure', code, message };

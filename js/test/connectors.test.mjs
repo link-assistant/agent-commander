@@ -301,3 +301,29 @@ test('CLI replies and waits on the same open input stream', unix, async (t) => {
   assert.equal(completed, 2);
   assert.deepEqual(receipts.sort(), [1, 2, 3, 4]);
 });
+
+test('CLI loads a trusted custom adapter only when explicitly named', async () => {
+  const { stdout } = await invoke('node', [
+    cli,
+    '--tool',
+    'demo',
+    '--connector',
+    'echo',
+    '--connector-module',
+    join(root, 'examples/connectors/echo.mjs'),
+    '--prompt',
+    'hello',
+  ]);
+  const frames = stdout
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.equal(
+    frames.find((frame) => frame.type === 'receipt').status,
+    'delivered'
+  );
+  assert.equal(
+    frames.find((frame) => frame.event?.type === 'result').event.text,
+    'hello'
+  );
+});

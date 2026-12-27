@@ -36,7 +36,7 @@ export interface ConnectorInfo {
   ownership: 'owned' | 'shared';
   capabilities: string[];
   version?: string;
-  server?: string;
+  server?: string | Record<string, unknown>;
   dependency?: string;
   referenceVersion?: string;
 }
