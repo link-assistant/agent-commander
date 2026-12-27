@@ -1,0 +1,36 @@
+# Configuration case study for [issue 103](https://github.com/link-assistant/agent-commander/issues/103) and [PR 104](https://github.com/link-assistant/agent-commander/pull/104)
+
+## Intake and reproduction
+
+The [request](issue.json) and [original PR](original-pr.json) identify the examples, revisions and proposed scope. At intake the paginated [discussion](issues-103-comments.json), [sub-issues](issues-103-sub_issues.json), [PR conversation](issues-104-comments.json), [inline comments](pulls-104-comments.json) and [reviews](pulls-104-reviews.json) were empty. [Issue 101](https://github.com/link-assistant/agent-commander/issues/101) tracks the wider connector project separately. The two stdio connectors used in the overlay are part of this request. [Issue 77](https://github.com/link-assistant/agent-commander/issues/77) shipped with [PR 80](https://github.com/link-assistant/agent-commander/pull/80).
+
+With the original start-agent parser at `70dd340`, these flags were accepted and ignored. The resulting Claude command contained `--dangerously-skip-permissions -p sample` even though the user selected a review policy. Run this in a checkout with the [fixtures](../../../../../../examples/config) available.
+
+```sh
+node js/bin/start-agent.mjs --tool claude --working-directory . --prompt sample \
+  --config examples/config/global.lino --profile review --dry-run
+```
+
+Two separate mistakes could produce this outcome even after adding a file reader. First, interpreting `defaults: (timeout-ms 60000)` as a setting confuses a named node with a relation. The checker accepts the definition on its own. Second, both CLI parsers fill in booleans, empty lists and an isolation mode before launch. Merging those structs over file settings would turn an omitted flag into an explicit override. Resolve independent graphs first and track presence through the last merge. Validate the resulting tool policy before any subprocess can start.
+
+## Requirement inventory and verification plan
+
+| Requirement | Implementation decision and test oracle |
+| --- | --- |
+| Ordinary references, ordered relations, version, booleans, durations, lists, nesting and reset | Use the official parsers and a small typed schema. Compare every resolved edge to [graph.json](../../../../../../examples/config/graph.json). Test invalid versions, list replacement, removal and explicit false and zero. |
+| Shared identity, conflicts, missing targets, expansion cycles and document boundaries | Expand only `uses` edges by graph identity. Compare both profiles to the single handle in [shared.lino](../../../../../../examples/config/shared.lino). Reject an accidental definition as well as ambiguous or unresolvable policies. Reuse names in separate files. |
+| Global, trusted project, environment, ordered files, profiles, inline and explicit options | Apply common then tool options per layer. Check the issue's 900000, 300000, 120000, 60000 and 30000 millisecond results and a subsequent fresh invocation. Test the trust switch, discovery opt-out, source lines and scope isolation. |
+| Every tool, including both Antigravity spellings and future adapters | Feed the existing launch paths. Compare normalized values, model arguments and native child settings against the same table in both packages. Keep tool-specific settings out of other launches. |
+| Model, reasoning, safety, sandbox, deadlines, logging, input, output, protocol, transport and endpoint | Reuse native capability checks. Exercise the review policy with Claude and an unsupported tool. Check Codex App Server and Pi RPC using scripted peers, and the OpenCode attach argument without modifying the server. |
+| Inspection, validation, original diagnostics and credential handling | Check a file alone, then inspect effective settings without execution. Assert file and line, source precedence, invalid documents, unsupported combinations and absence of synthetic credentials. |
+| One-shot and concurrent library calls, native state, cancellation, error and timeout | Keep state local to a call and pass overrides through argv, child environment or a turn request. Check conflicting sessions, fixture bytes and prompt/live input. Reuse lifecycle coverage for existing generated provider files, staged input and process cleanup. |
+| Backward compatibility, equivalent CLI and library entry points, examples, restrictions, resume and crash recovery | Run legacy command, permissions, deadline and stream tests alongside configuration tests. Publish one guide for the language bindings and all eight adapters, with release fragments for both packages. |
+| Checker and exact examples, research and evidence | Extract the two fenced documents and the quoted one-shot value from the issue snapshot. Check separately against the pinned parser versions. Keep research, intake and test evidence in this directory. |
+
+## Online component and protocol audit
+
+- The [reference graph guide](https://github.com/link-foundation/links-notation/blob/8b5b4bac29cf4461449ef0ddb51bc1615f20a36a/docs/reference-graphs.md) defines ordered handles local to one forest. Both packages expose this resolver in 0.35.1. A named leaf can be an external vocabulary reference. [Checker policy](https://github.com/link-foundation/links-notation/blob/8b5b4bac29cf4461449ef0ddb51bc1615f20a36a/docs/checking-documents.md) and [issue 525](https://github.com/link-foundation/links-notation/issues/525) explain why checking syntax alone misses a single accidental definition. The [checker results](checker.json) record four clean fixtures.
+- [Cosmiconfig](https://github.com/cosmiconfig/cosmiconfig#readme) offers search locations and custom loaders. [Figment](https://docs.rs/figment/latest/figment/) tracks metadata and profiles. Using different discovery engines would require reconciling traversal, merge rules and trust. One explicit lookup order and one project path avoid implicit parent traversal. The [XDG spec](https://specifications.freedesktop.org/basedir/latest/) requires absolute base directories.
+- [Codex App Server](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md) separates initialization, thread creation or resume, and turns from persistent configuration writes. Use a private stdio process. [Pi RPC](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md) distinguishes acceptance from settlement after queued work and retries. Tests need more than a successful spawn or first response.
+- [OpenCode 1.19.5](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/cli/cmd/run.ts#L191-L207) exposes `run --attach` for an existing server. An agent endpoint and a model provider URL have different effects. A local environment change cannot enforce a remote server's permissions. Fail closed on incompatible combinations.
+- [PR 100](https://github.com/link-assistant/agent-commander/pull/100) provides Pi's private gateway directory pattern, [PR 98](https://github.com/link-assistant/agent-commander/pull/98) covers result collection, and [PR 86](https://github.com/link-assistant/agent-commander/pull/86) introduced per-run controls. Reuse them to preserve existing defaults. [PR 102](https://github.com/link-assistant/agent-commander/pull/102) is parallel work on additional connectors and was unmerged at intake.

@@ -1,0 +1,18 @@
+[
+  {
+    "file": "examples/config/global.lino",
+    "diagnostics": []
+  },
+  {
+    "file": "examples/config/inline.lino",
+    "diagnostics": []
+  },
+  {
+    "file": "examples/config/shared.lino",
+    "diagnostics": []
+  },
+  {
+    "file": "examples/config/trial.lino",
+    "diagnostics": []
+  }
+]
