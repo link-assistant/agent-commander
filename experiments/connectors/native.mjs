@@ -50,6 +50,9 @@ if (has("--version")) {
 } else if (has("--input-file")) {
   const path = value("--input-file");
   const fd = Number(value("--json-fd")) || value("--json-file");
+  if (fd === 3 && !process.env.QWEN_CODE_NO_RELAUNCH) {
+    throw new Error("The relaunch supervisor does not inherit descriptor 3");
+  }
   const send = (frame) => appendFileSync(fd, `${JSON.stringify(frame)}\n`);
   let cursor = 0;
   watchFile(path, { interval: 40 }, () => {
@@ -59,7 +62,12 @@ if (has("--version")) {
     for (const item of frames) {
       const command = JSON.parse(item);
       if (command.type === "submit") {
-        send({ type: "result", result: command.text, session_id: "s1" });
+        send({
+          type: "assistant",
+          message: { content: command.text },
+          session_id: "s1",
+        });
+        send({ type: "stream_event", event: { type: "message_stop" } });
       }
     }
   });

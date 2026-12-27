@@ -98,7 +98,13 @@ async function launch(options, inputFile, jsonFile) {
     return await openTerminal({
       ...command,
       cwd: options.workingDirectory,
-      env: { ...env, TERM: 'xterm-256color' },
+      env: {
+        ...env,
+        TERM: 'xterm-256color',
+        // Qwen 0.31 relaunches the TUI with IPC on descriptor 3. Keep
+        // the original process and its redirection for --json-fd.
+        ...(jsonFd ? { QWEN_CODE_NO_RELAUNCH: 'true' } : {}),
+      },
       recording: false,
     });
   } catch (error) {
