@@ -7,6 +7,10 @@ Rust bindings and CLI tools for controlling AI coding agents through their nativ
 
 This crate provides the same core behavior as the JavaScript package: command building, process control, isolation wrappers, JSON streaming helpers, model aliasing, and read-only planning mode.
 
+## Agent connectors
+
+Use `agent_commander::connectors::ConnectorRegistry` with the npm `agent-connector` host on PATH. The default Rust launch APIs work without this host. Run `start-agent --list-connectors` to compare one-shot, persistent and remote interfaces. The [versioned matrix and examples](https://github.com/link-assistant/agent-commander/blob/main/docs/connectors.md) cover configuration, queueing, steering, replies, runtime requirements and migration.
+
 ## Portable conversations
 
 Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](https://github.com/link-assistant/agent-commander/blob/main/docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.

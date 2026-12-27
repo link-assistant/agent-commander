@@ -79,3 +79,23 @@ For an opt-in model run, provide an array such as the one below to `RUN_AGENT_CO
   { "tool": "qwen", "connector": "http", "endpoint": "http://127.0.0.1:4170", "tokenEnv": "QWEN_SERVER_TOKEN", "during": "queue" }
 ]
 ```
+
+## Isolated published SDK verification
+
+After the clean-install dependency probes, installed four packages outside the project in disposable directories and supplied their absolute entry points to the experiments. This exercises real SDK implementations with isolated local model responses. It leaves the optional packages out of the distribution and the dependency tests.
+
+| Published SDK | Agent or entry point | Observed result |
+| --- | --- | --- |
+| @openai/codex-sdk 0.180.0 | Codex CLI 0.180.0, `dist/index.js` | Two completed prompts in the same session, close, resume by ID and complete a third prompt. Three provider responses. |
+| @anthropic-ai/claude-agent-sdk 0.3.358 | Claude Code 2.1.358, `sdk.mjs` | Same two prompts and resume. Three provider responses. |
+| @qwen-code/sdk 0.1.62 | Qwen Code 0.31.1, `dist/index.mjs` | Same two prompts and resume. Six provider responses, including auxiliary calls. |
+| @earendil-works/pi-coding-agent 1.12.0 | `dist/index.js` | In-flight steering and queued work reached the provider before `agent_settled`. A successive prompt, resume and abort also passed. |
+
+To reproduce with a trusted installation, substitute the absolute package entry and CLI path. Use `claude` or `qwen` in place of `codex` with the matching package.
+
+```sh
+AGENT_BIN="$(command -v codex)" SDK_ENTRY=/absolute/path/to/codex-sdk/dist/index.js RESUME_NATIVE=1 node experiments/connectors/native-local.mjs codex sdk
+PI_SDK=/absolute/path/to/pi-coding-agent/dist/index.js node experiments/connectors/pi-live.mjs sdk
+```
+
+These checks used Node 26.15.1 on Linux. No live provider credentials, remote TLS service or production account was used. Embedded OpenCode v2 and the Gemini source SDK have fixture coverage only.
