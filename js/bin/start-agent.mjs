@@ -6,7 +6,8 @@
  */
 
 import { runResult } from '../src/run-result.mjs';
-import { agent } from '../src/index.mjs';
+import { AgentController } from '../src/agent-controller.mjs';
+import { checkConfig, resolveConfig } from '../src/config/index.mjs';
 import {
   parseStartAgentArgs,
   showStartAgentHelp,
@@ -84,14 +85,26 @@ function reportResult(result, resultJson) {
 
 async function main() {
   const args = process.argv.slice(2);
-  const options = parseStartAgentArgs(args);
+  const parsed = parseStartAgentArgs(args, true);
 
   // Show help if requested
-  if (options.help) {
+  if (parsed.help) {
     showStartAgentHelp();
     process.exit(0);
   }
 
+  if (parsed.checkConfig) {
+    console.log(JSON.stringify(checkConfig(parsed.checkConfig)));
+    return;
+  }
+  if (parsed.showConfig) {
+    if (!parsed.tool) {
+      throw new Error('--tool is required');
+    }
+    console.log(JSON.stringify(resolveConfig(parsed, 'cli', true)));
+    return;
+  }
+  const options = resolveConfig(parsed, 'cli');
   // Validate options
   const validation = validateStartAgentOptions(options);
   if (!validation.valid) {
@@ -109,58 +122,16 @@ async function main() {
       : undefined;
 
     // Create agent controller
-    const agentController = agent({
-      tool: options.tool,
-      workingDirectory: options.workingDirectory,
-      prompt: options.prompt,
-      promptFile: options.promptFile,
-      systemPrompt: options.systemPrompt,
-      model: options.model,
-      resume: options.resume,
-      readOnly: options.readOnly,
-      planOnly: options.planOnly,
-      approveEach: options.approveEach,
+    const agentController = new AgentController({
+      ...options,
       onPermissionRequest,
-      isolation: options.isolation,
-      screenName: options.screenName,
-      containerName: options.containerName,
-      dockerImage: options.dockerImage,
-      dockerNetwork: options.dockerNetwork,
-      dockerMemory: options.dockerMemory,
-      dockerCpus: options.dockerCpus,
-      dockerArgs: options.dockerArgs,
-      dockerKeepContainer: options.dockerKeepContainer,
-      reasoningEffort: options.reasoningEffort,
-      maxOutputTokens: options.maxOutputTokens,
-      temperature: options.temperature,
-      mcpConfig: options.mcpConfig,
-      strictMcpConfig: options.strictMcpConfig,
-      additionalDirectories: options.additionalDirectories,
-      attachments: options.attachments,
-      inputFiles: options.inputFiles,
-      webAccess: options.webAccess,
-      json: options.json,
-      jsonSchema: options.jsonSchema,
-      gateway: options.gateway,
-      toolOptions: {
-        appendSystemPrompt: options.appendSystemPrompt,
-        fallbackModel: options.fallbackModel,
-        verbose: options.verbose,
-        replayUserMessages: options.replayUserMessages,
-        sessionId: options.sessionId,
-        forkSession: options.forkSession,
-        executable: options.toolExecutable,
-        extraArgs: options.toolArgs,
-        extraEnv: options.toolEnv,
-        skipDefaultSafetyFlags: options.skipDefaultSafetyFlags,
-      },
     });
 
     // Start the agent
     await agentController.start({
       dryRun: options.dryRun,
       detached: options.detached,
-      attached: options.attached && !options.resultJson,
+      attached: (options.attached ?? !options.detached) && !options.resultJson,
       timeoutMs: options.timeoutMs,
       closeTimeoutMs: options.closeTimeoutMs,
     });
@@ -180,4 +151,7 @@ async function main() {
   }
 }
 
-main();
+main().catch((error) => {
+  console.error('Error:', error.message);
+  process.exitCode = 1;
+});

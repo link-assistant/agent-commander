@@ -1,0 +1,44 @@
+import { mergeLayers } from './layers.mjs';
+import {
+  effectiveOptions,
+  explicitOptions,
+  describeSettings,
+} from './options.mjs';
+import { validateConfig } from './validate.mjs';
+
+export { checkConfig } from './layers.mjs';
+
+/** Resolve once per invocation. The empty path preserves legacy launch behavior. */
+export function resolveConfig(options, source = 'api', inspect = false) {
+  const settings = mergeLayers(
+    options,
+    explicitOptions(options, source),
+    inspect
+  );
+  if (!settings) {
+    return options;
+  }
+  const effective = effectiveOptions(options, settings);
+  validateConfig(effective, settings);
+  return inspect ? describeSettings(settings) : effective;
+}
+
+/** Return redacted values and their provenance without launching a process. */
+export function inspectConfig(options) {
+  if (!options.tool) {
+    throw new Error('tool is required');
+  }
+  return resolveConfig(options, 'api', true);
+}
+
+/** Keep scope documents independent, lower priority than invocation documents. */
+export function scopedOptions(scope, call) {
+  const result = { ...scope, ...call };
+  for (const key of ['configFiles', 'configLino']) {
+    result[key] = [scope[key] ?? [], call[key] ?? []].flat();
+  }
+  if (scope.toolOptions || call.toolOptions) {
+    result.toolOptions = { ...scope.toolOptions, ...call.toolOptions };
+  }
+  return result;
+}

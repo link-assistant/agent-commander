@@ -5,7 +5,8 @@
   "type": "module",
   "main": "./js/src/index.mjs",
   "exports": {
-    ".": "./js/src/index.mjs"
+    ".": "./js/src/index.mjs",
+    "./config": "./js/src/config/public.mjs"
   },
   "bin": {
     "start-agent": "./js/bin/start-agent.mjs",
@@ -38,6 +39,7 @@
     "@xterm/headless": "^6.0.0",
     "command-stream": "^4.0.1",
     "gifenc": "^1.0.3",
+    "links-notation": "^0.35.1",
     "unpdf": "^3.1.0"
   },
   "repository": {

@@ -102,6 +102,42 @@ class Activity {
     }
   }
 
+  // App-server v2 uses camelCase items under params, while exec uses
+  // snake_case items under the top-level event.
+  appServer({ method, params }, sessionId) {
+    if (
+      params?.threadId !== sessionId ||
+      !['item/started', 'item/completed'].includes(method)
+    ) {
+      return;
+    }
+    const item = params.item;
+    if (!item?.type) {
+      return;
+    }
+    this.codex({
+      type: method.replace('/', '.'),
+      item: {
+        ...item,
+        type: item.type.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`),
+        aggregated_output: item.aggregatedOutput,
+        exit_code: item.exitCode,
+      },
+    });
+  }
+
+  pi(event) {
+    if (event.type === 'message_end' && event.message?.role === 'assistant') {
+      this.blocks({ type: 'assistant', message: event.message });
+    } else if (event.type === 'tool_execution_start') {
+      this.call(event.toolCallId, event.toolName, event.args);
+    } else if (event.type === 'tool_execution_end') {
+      this.result(event.toolCallId, event.result, event.isError);
+    } else {
+      this.chat(event);
+    }
+  }
+
   chat(event) {
     if (event.type === 'tool_use') {
       this.call(event.tool_id, event.tool_name, event.parameters);
@@ -159,13 +195,17 @@ class Activity {
     this.content = event.result?.response ?? event.response ?? this.content;
   }
 
-  collect(tool, event) {
+  collect(tool, event, sessionId) {
     switch (tool) {
       case 'agent':
       case 'opencode':
         return this.step(event);
       case 'codex':
-        return this.codex(event);
+        return event.method
+          ? this.appServer(event, sessionId)
+          : this.codex(event);
+      case 'pi':
+        return this.pi(event);
       case 'agy':
       case 'antigravity':
         return this.antigravity(event);
@@ -180,7 +220,7 @@ export function runResult({ output, metadata }) {
   const activity = new Activity();
   for (const event of output.parsed ?? []) {
     if (event) {
-      activity.collect(metadata.tool, event);
+      activity.collect(metadata.tool, event, metadata.sessionId);
     }
   }
   const toolCalls = [...activity.calls.values()];

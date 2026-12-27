@@ -273,6 +273,9 @@ export function extractSessionId(options) {
   const messages = parseOutput({ output });
 
   for (const msg of messages) {
+    if (msg.id === 2 && msg.result?.thread?.id) {
+      return msg.result.thread.id;
+    }
     if (msg.thread_id) {
       return msg.thread_id;
     }

@@ -29,6 +29,14 @@ function parseJsonText(text) {
  */
 function lastCodexAgentMessage(messages) {
   for (const message of [...messages].reverse()) {
+    const nativeItem = message?.params?.item;
+    if (
+      message?.method === 'item/completed' &&
+      nativeItem?.type === 'agentMessage' &&
+      typeof nativeItem.text === 'string'
+    ) {
+      return nativeItem.text;
+    }
     const item = message?.item;
     if (
       message?.type === 'item.completed' &&

@@ -3,6 +3,7 @@
  * Simple argument parser without external dependencies
  */
 
+import { booleans } from './config/settings.mjs';
 import { validateDockerOptions } from './docker.mjs';
 import { validateTimeout } from './run-deadline.mjs';
 import {
@@ -17,8 +18,27 @@ const NUMERIC_OPTION_KEYS = new Set([
   'temperature',
   'timeout-ms',
   'close-timeout-ms',
+  'background-wait-ms',
+]);
+const CONFIG_VALUES = [
+  'config',
+  'config-lino',
+  'profile',
+  'check-config',
+  'connector',
+  'protocol',
+  'transport',
+  'endpoint',
+  'sandbox',
+  'approval-mode',
+];
+const REQUIRED_VALUES = new Set([
+  ...NUMERIC_OPTION_KEYS,
+  ...CONFIG_VALUES,
+  'input-file',
 ]);
 const EQUALS_OPTION_KEYS = new Set([
+  ...CONFIG_VALUES,
   ...NUMERIC_OPTION_KEYS,
   'docker-arg',
   'docker-image',
@@ -30,6 +50,9 @@ const EQUALS_OPTION_KEYS = new Set([
 ]);
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
+  'show-config',
+  'no-config',
+  'trust-project-config',
   'json',
   'result-json',
   'gateway-standalone-web-search',
@@ -59,6 +82,9 @@ export function parseArgs(args) {
         );
         continue;
       }
+      if (parseBooleanFlag(options, key)) {
+        continue;
+      }
       const equals = key.indexOf('=');
       if (equals !== -1 && EQUALS_OPTION_KEYS.has(key.slice(0, equals))) {
         setOptionValue(options, key.slice(0, equals), key.slice(equals + 1));
@@ -74,7 +100,7 @@ export function parseArgs(args) {
       ) {
         setOptionValue(options, key, nextArg);
         i++; // Skip next arg as it's the value
-      } else if (NUMERIC_OPTION_KEYS.has(key) || key === 'input-file') {
+      } else if (REQUIRED_VALUES.has(key)) {
         setOptionValue(options, key, true);
       } else {
         options[key] = true;
@@ -86,6 +112,25 @@ export function parseArgs(args) {
 
   options._positional = positional;
   return options;
+}
+
+function parseBooleanFlag(options, key) {
+  if (key.startsWith('no-') && booleans.has(key.slice(3))) {
+    options[key.slice(3)] = false;
+    return true;
+  }
+  const [name, value, ...extra] = key.split('=');
+  if (!booleans.has(name) || name === 'web-access') {
+    return false;
+  }
+  if (
+    extra.length ||
+    (value !== undefined && !['true', 'false'].includes(value))
+  ) {
+    throw new Error(`--${name} expects true or false`);
+  }
+  options[name] = value !== 'false';
+  return true;
 }
 
 /**
@@ -132,34 +177,15 @@ function parseNumberOption(value, pattern) {
 }
 
 /**
- * Read `--gateway-standalone-web-search` / `--no-gateway-standalone-web-search`;
- * the last one given wins.
- * @param {string[]} args - Process arguments
- * @returns {boolean|undefined} The requested value, or undefined for the default
- */
-function parseStandaloneWebSearchFlag(args) {
-  let value;
-  for (const arg of args) {
-    if (arg === '--gateway-standalone-web-search') {
-      value = true;
-    } else if (arg === '--no-gateway-standalone-web-search') {
-      value = false;
-    }
-  }
-  return value;
-}
-
-/**
  * Collect the `--gateway-*` flags into a `gateway` launch option.
  * @param {Object} parsed - Parsed options
- * @param {string[]} args - Process arguments (flag order decides the search flag)
  * @returns {Object|undefined} `{ baseUrl, router, tokenEnv, standaloneWebSearch }` when any flag is set
  */
-function parseGatewayOption(parsed, args) {
+function parseGatewayOption(parsed) {
   const baseUrl = parsed['gateway-base-url'];
   const router = parsed['gateway-router'];
   const tokenEnv = parsed['gateway-token-env'];
-  const standaloneWebSearch = parseStandaloneWebSearchFlag(args);
+  const standaloneWebSearch = parsed['gateway-standalone-web-search'];
   if (
     baseUrl === undefined &&
     router === undefined &&
@@ -192,13 +218,15 @@ function parsePermissionFlags(parsed) {
 /**
  * Parse start-agent CLI arguments
  * @param {string[]} args - Process arguments
+ * @param {boolean} [explicitOnly] - Omit implied defaults and group native options for merging
  * @returns {Object} Parsed configuration
  */
-export function parseStartAgentArgs(args) {
+export function parseStartAgentArgs(args, explicitOnly = false) {
   const parsed = parseArgs(args);
   const webAccess = getOptionValues(parsed, 'web-access').at(-1);
 
-  return {
+  const options = {
+    ...configurationArgs(parsed),
     tool: parsed.tool,
     workingDirectory: parsed['working-directory'],
     prompt: parsed.prompt,
@@ -214,7 +242,7 @@ export function parseStartAgentArgs(args) {
       /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
     ),
     mcpConfig: parsed['mcp-config'],
-    strictMcpConfig: parsed['strict-mcp-config'] || false,
+    strictMcpConfig: parsed['strict-mcp-config'] === true,
     additionalDirectories: getOptionValues(parsed, 'add-dir'),
     attachments: getOptionValues(parsed, 'attach'),
     inputFiles: [parsed['input-file']]
@@ -225,18 +253,19 @@ export function parseStartAgentArgs(args) {
     json: [parsed.json, parsed['result-json']].includes(true),
     resultJson: parsed['result-json'] === true,
     jsonSchema: parsed['json-schema'],
-    gateway: parseGatewayOption(parsed, args),
-    verbose: parsed.verbose || false,
-    replayUserMessages: parsed['replay-user-messages'] || false,
+    gateway: parseGatewayOption(parsed),
+    verbose: parsed.verbose === true,
+    replayUserMessages: parsed['replay-user-messages'] === true,
     ...parsePermissionFlags(parsed),
     resume: parsed.resume,
     sessionId: parsed['session-id'],
-    forkSession: parsed['fork-session'] || false,
+    forkSession: parsed['fork-session'] === true,
     toolExecutable: parsed['tool-executable'],
     toolArgs: getOptionValues(parsed, 'tool-arg'),
     toolEnv: getOptionValues(parsed, 'tool-env'),
     skipDefaultSafetyFlags: parsed['skip-default-safety-flags'] || false,
     timeoutMs: parseNumberOption(parsed['timeout-ms'], /^\d+$/),
+    backgroundWaitMs: parseNumberOption(parsed['background-wait-ms'], /^\d+$/),
     closeTimeoutMs: parseNumberOption(parsed['close-timeout-ms'], /^\d+$/),
     isolation: parsed.isolation || parsed.isolated || 'none',
     dockerImage: parsed['docker-image'],
@@ -252,9 +281,91 @@ export function parseStartAgentArgs(args) {
     containerName: parsed['container-name'],
     dryRun: parsed['dry-run'] || false,
     detached: parsed.detached || false,
-    attached: !parsed.detached, // Default is attached unless detached is specified
+    attached: parsed.attached ?? !parsed.detached,
     help: parsed.help || parsed.h || false,
   };
+  return explicitOnly ? explicitStartOptions(parsed, options) : options;
+}
+
+function configurationArgs(parsed) {
+  for (const key of CONFIG_VALUES) {
+    if (
+      [parsed[key]].flat().some((value) => value === true || value === '') ||
+      (Array.isArray(parsed[key]) && !['config', 'config-lino'].includes(key))
+    ) {
+      throw new Error(`--${key} requires a value`);
+    }
+  }
+  const sandbox = ['true', 'false'].includes(parsed.sandbox)
+    ? parsed.sandbox === 'true'
+    : parsed.sandbox;
+  return {
+    configFiles: getOptionValues(parsed, 'config'),
+    configLino: getOptionValues(parsed, 'config-lino'),
+    checkConfig: parsed['check-config'],
+    showConfig: parsed['show-config'],
+    profile: parsed.profile,
+    discoverConfig: !parsed['no-config'],
+    trustProjectConfig: parsed['trust-project-config'],
+    connector: parsed.connector,
+    protocol: parsed.protocol,
+    transport: parsed.transport,
+    endpoint: parsed.endpoint,
+    approvalMode: parsed['approval-mode'],
+    sandbox,
+    liveInput: parsed['live-input'],
+    handleSignals: parsed['handle-signals'],
+    failFastOnAuthError: parsed['fail-fast-on-auth-error'],
+  };
+}
+
+// Keep parseStartAgentArgs' public defaults for existing callers. A launcher
+// merging documents needs only flags the caller actually supplied.
+function explicitStartOptions(parsed, options) {
+  for (const [name, value] of Object.entries(options)) {
+    const key = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    if (
+      value === undefined ||
+      (Array.isArray(value) && !value.length) ||
+      (value === false &&
+        booleans.has(key) &&
+        parsed[key] === undefined &&
+        key !== 'web-access')
+    ) {
+      delete options[name];
+    }
+  }
+  if (!parsed.isolation && !parsed.isolated) {
+    delete options.isolation;
+  }
+  if (parsed.attached === undefined) {
+    delete options.attached;
+  }
+  const toolOptions = {};
+  for (const name of [
+    'appendSystemPrompt',
+    'fallbackModel',
+    'verbose',
+    'replayUserMessages',
+    'sessionId',
+    'forkSession',
+    'toolExecutable',
+    'toolArgs',
+    'toolEnv',
+    'skipDefaultSafetyFlags',
+  ]) {
+    if (options[name] !== undefined) {
+      toolOptions[
+        {
+          toolExecutable: 'executable',
+          toolArgs: 'extraArgs',
+          toolEnv: 'extraEnv',
+        }[name] ?? name
+      ] = options[name];
+      delete options[name];
+    }
+  }
+  return { ...options, toolOptions };
 }
 
 /**
@@ -284,6 +395,19 @@ Usage: start-agent [options]
 Options:
   --tool <name>                    CLI tool to use (e.g., 'claude') [required]
   --working-directory <path>       Working directory for the agent [required]
+  --config <path>                  Apply a Links Notation file (repeatable)
+  --config-lino <text>             Inline LiNo overrides (repeatable)
+  --profile <name>                 Select a named configuration profile
+  --no-config                      Disable global, project and environment discovery
+  --trust-project-config           Read .agent-commander/config.lino in the working directory
+  --check-config <path>            Validate one file without launching
+  --show-config                    Inspect redacted effective settings and sources
+  --connector <name>               cli, app-server (Codex) or rpc (Pi)
+  --protocol <name>                stdio, json-rpc, rpc or http
+  --transport <name>               stdio or http
+  --endpoint <url>                 Attach OpenCode to an HTTP(S) server
+  --sandbox <mode>                 Codex sandbox mode or Gemini true/false
+  --approval-mode <mode>           Codex approval policy
   --prompt <text>                  Prompt for the agent
   --prompt-file <path>             Read prompt input from a file
   --system-prompt <text>           System prompt for the agent
@@ -339,6 +463,7 @@ Options:
   --json                            Request native JSON events for result monitoring
   --timeout-ms <ms>                 Overall deadline for an attached run
   --close-timeout-ms <ms>           Result or input wait (default 60000, 0 immediate), also kill grace
+  --background-wait-ms <ms>        Extra wait for background tasks
   --detached                       Run in detached mode
   --dry-run                        Show command without executing
   --help, -h                       Show this help message
@@ -476,6 +601,7 @@ export function validateStartAgentOptions(options) {
 
   try {
     validateTimeout(options.timeoutMs, '--timeout-ms');
+    validateTimeout(options.backgroundWaitMs, '--background-wait-ms', 0);
     validateTimeout(options.closeTimeoutMs, '--close-timeout-ms', 0);
     if (options.timeoutMs !== undefined && options.detached) {
       errors.push('--timeout-ms requires an attached run');

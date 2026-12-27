@@ -1,0 +1,42 @@
+[
+  {
+    "args": ["--tool", "claude", "--profile", "review"],
+    "values": {"timeout-ms": 300000, "model": "sonnet", "read-only": true, "json": true}
+  },
+  {
+    "overlay": true,
+    "args": ["--tool", "codex"],
+    "values": {"timeout-ms": 120000, "connector": "app-server", "protocol": "json-rpc", "transport": "stdio", "reasoning-effort": "high", "native.agents.max_concurrent_threads_per_session": 256}
+  },
+  {
+    "overlay": true,
+    "args": ["--tool", "pi"],
+    "values": {"timeout-ms": 120000, "connector": "rpc", "transport": "stdio"}
+  },
+  {
+    "args": ["--tool", "codex", "--config", "trial.lino", "--config-lino", "defaults timeout-ms 60000"],
+    "values": {"timeout-ms": 60000, "connector": "app-server"}
+  },
+  {
+    "args": ["--tool", "codex", "--config", "trial.lino", "--config-lino", "defaults timeout-ms 60000", "--timeout-ms", "30000"],
+    "values": {"timeout-ms": 30000, "connector": "app-server"}
+  },
+  {
+    "args": ["--tool", "codex"],
+    "values": {"timeout-ms": 900000, "connector": "cli", "json": true}
+  },
+  {
+    "args": ["--tool", "claude", "--trust-project-config"],
+    "values": {"timeout-ms": 42000, "json": false}
+  },
+  {
+    "overlay": true,
+    "args": ["--tool", "claude", "--trust-project-config", "--config", "global.lino", "--config", "trial.lino", "--profile", "review", "--config-lino", "defaults close-timeout-ms 0", "--no-json"],
+    "values": {"timeout-ms": 300000, "read-only": true, "json": false, "close-timeout-ms": 0}
+  },
+  {
+    "overlay": true,
+    "args": ["--tool", "codex", "--no-config", "--trust-project-config", "--config", "shared.lino", "--profile", "audit"],
+    "values": {"timeout-ms": 300000, "connector": "cli", "read-only": true, "json": false}
+  }
+]

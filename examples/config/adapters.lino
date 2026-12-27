@@ -1,0 +1,9 @@
+tool codex model probe-codex
+tool opencode model probe-opencode
+tool gemini model probe-gemini
+tool agent model probe-agent
+tool agent temperature 0
+tool antigravity model probe-agy
+tool pi model probe-pi
+tool pi native env AC_CONFIG_PROBE private-pi
+tool pi native arg --no-session

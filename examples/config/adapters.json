@@ -1,0 +1,11 @@
+{
+  "codex": {"model": "probe-codex", "args": ["--json", "model_reasoning_effort=high", "agents.max_concurrent_threads_per_session=256"]},
+  "claude": {"model": "sonnet", "args": ["--output-format", "stream-json", "--permission-mode", "plan"]},
+  "opencode": {"model": "probe-opencode", "args": ["run", "--format", "json"]},
+  "qwen": {"model": "qwen3-coder", "args": ["--output-format", "stream-json"]},
+  "gemini": {"model": "probe-gemini", "args": ["--output-format", "stream-json"]},
+  "agent": {"model": "probe-agent", "args": ["--temperature", "0"]},
+  "agy": {"model": "probe-agy", "args": ["--output-format", "stream-json"]},
+  "antigravity": {"model": "probe-agy", "args": ["--output-format", "stream-json"]},
+  "pi": {"model": "probe-pi", "args": ["--mode", "json"]}
+}
