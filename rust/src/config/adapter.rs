@@ -290,7 +290,14 @@ impl EffectiveConfig {
         let mut extra_env = vec![];
         let mut redact = false;
         for (key, (value, at)) in &self.settings {
-            redact |= at.line > 0
+            // Raw arguments and embedded configuration can carry credentials
+            // even when supplied directly by the caller (line zero).
+            let private_arg = key.starts_with("native.")
+                || matches!(
+                    key.as_str(),
+                    "tool-arg" | "docker-arg" | "mcp-config" | "json-schema" | "endpoint"
+                );
+            redact |= (at.line > 0 || private_arg)
                 && schema::sensitive(key, value)
                 && !matches!(key.as_str(), "tool-env" | "gateway-token-env");
             if let Some(name) = key.strip_prefix("native.env.") {

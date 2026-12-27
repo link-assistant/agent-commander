@@ -142,6 +142,43 @@ fn inspection_and_debug_redact_private_settings() {
 }
 
 #[test]
+fn configured_dry_run_redacts_explicit_native_arguments() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_start-agent"))
+        .args([
+            "--no-config",
+            "--tool",
+            "claude",
+            "--working-directory",
+            ".",
+            "--dry-run",
+            "--config-lino",
+            "defaults json true",
+            "--tool-arg=--api-token=confidential",
+            "--prompt",
+            "sample",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("confidential"));
+    assert!(stdout.contains("[REDACTED]"));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("confidential"));
+
+    let (options, _) = scope("defaults json true")
+        .resolve(
+            "codex",
+            Path::new("."),
+            &json!({"native.arg": ["--key", "confidential"]}),
+        )
+        .unwrap()
+        .options()
+        .unwrap();
+    assert!(options.redact_command);
+    assert_eq!(options.extra_args, ["--key", "confidential"]);
+}
+
+#[test]
 fn reject_unenforceable_protection_and_connection_options_before_launch() {
     for (tool, text, key) in [
         ("pi", "defaults read-only true", "read-only"),
