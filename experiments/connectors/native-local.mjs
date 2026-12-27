@@ -298,7 +298,8 @@ try {
   session = await connectAgent(options);
   console.log(tool, session.info.version, connector, session.info.output);
   await session.sendMessage(connector === "file" ? "" : prompt);
-  if (connector === "stream-json") {
+  const queue = session.info.capabilities.includes("queue");
+  if (queue) {
     assert.equal(
       (await session.sendMessage(prompt, { mode: "queue" })).status,
       "queued",
@@ -313,12 +314,11 @@ try {
     assert.equal(session.sessionId, id);
     if (connector !== "sdk") assert.ok(seen.includes("partial"));
   }
-  let expected =
-    connector === "stream-json"
-      ? 3
-      : session.info.capabilities.includes("successive")
-        ? 2
-        : 1;
+  let expected = queue
+    ? 3
+    : session.info.capabilities.includes("successive")
+      ? 2
+      : 1;
   if (process.env.RESUME_NATIVE) {
     const resume = session.sessionId;
     assert.ok(resume);

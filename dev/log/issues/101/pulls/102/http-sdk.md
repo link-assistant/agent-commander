@@ -99,8 +99,8 @@ After the clean-install dependency probes, installed four packages outside the p
 | Published SDK | Agent or entry point | Observed result |
 | --- | --- | --- |
 | @openai/codex-sdk 0.180.0 | Codex CLI 0.180.0, `dist/index.js` | Two completed prompts in the same session, close, resume by ID and complete a third prompt. Three provider responses. |
-| @anthropic-ai/claude-agent-sdk 0.3.358 | Claude Code 2.1.358, `sdk.mjs` | Same two prompts and resume. Three provider responses. |
-| @qwen-code/sdk 0.1.62 | Qwen Code 0.31.1, `dist/index.mjs` | Same two prompts and resume. Six provider responses, including auxiliary calls. |
+| @anthropic-ai/claude-agent-sdk 0.3.358 | Claude Code 2.1.358, `sdk.mjs` | First prompt, queued follow-up, successive prompt and resume. Four provider responses. |
+| @qwen-code/sdk 0.1.62 | Qwen Code 0.31.1, `dist/index.mjs` | First prompt, queued follow-up, successive prompt and resume. Eight provider responses, including auxiliary calls. |
 | @earendil-works/pi-coding-agent 1.12.0 | `dist/index.js` | In-flight steering and queued work reached the provider before `agent_settled`. A successive prompt, resume and abort also passed. |
 
 To reproduce with a trusted installation, substitute the absolute package entry and CLI path. Use `claude` or `qwen` in place of `codex` with the matching package.
