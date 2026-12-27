@@ -1,5 +1,7 @@
 // Opt-in ACP smoke check with isolated config and a loopback-only provider.
 // node experiments/connectors/rpc-acp-live.mjs qwen|opencode|gemini
+import { launch } from './gemini-a2a.mjs';
+import { probeConnector } from '../../js/src/connectors/registry.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +15,7 @@ const tool = process.argv[2];
 assert.ok(['opencode', 'gemini', 'qwen'].includes(tool));
 const home = await mkdtemp(join(tmpdir(), 'acp-test-'));
 const calls = [];
+let a2a;
 const fixture = createServer(async (req, res) => {
   if (req.method !== 'POST') {
     res.writeHead(404).end();
@@ -119,14 +122,22 @@ try {
     GOOGLE_GEMINI_BASE_URL: base,
     NODE_OPTIONS: '--max-old-space-size=384',
   };
+  if (tool === 'gemini' && process.env.A2A_ENTRY) {
+    a2a = await launch(home, env);
+  }
   const events = [];
   const options = {
     tool,
     connector: 'acp',
+    ...a2a?.options,
     workingDirectory: home,
     env,
     timeoutMs: 20000,
-    onEvent: (event) => events.push(event),
+    onEvent(event) {
+      if (process.env.TRACE_A2A)
+        console.log(event.type, event.status, event.native?.result?.kind);
+      events.push(event);
+    },
   };
   const session = await connectAgent(options);
   try {
@@ -134,7 +145,7 @@ try {
     for (const prompt of ['Initial request.', 'Second request.']) {
       await session.sendMessage(prompt);
       const turn = await session.waitForCompletion();
-      assert.equal(turn.status, 'end_turn');
+      assert.equal(turn.status, a2a ? 'completed' : 'end_turn');
     }
     assert.ok(
       calls.some(
@@ -155,16 +166,35 @@ try {
   } finally {
     await session.close();
   }
+  if (a2a) assert.ok((await probeConnector(options)).available);
   if (session.info.capabilities.includes('resume')) {
     const restored = await connectAgent({
       ...options,
       resume: session.sessionId,
+      taskId: a2a
+        ? events.find((event) => event.type === 'complete').turnId
+        : undefined,
     });
-    assert.equal(restored.sessionId, session.sessionId);
-    await restored.close();
+    try {
+      assert.equal(restored.sessionId, session.sessionId);
+      if (a2a) {
+        await restored.sendMessage('Third request.');
+        assert.equal((await restored.waitForCompletion()).status, 'completed');
+        assert(
+          calls.some((messages) =>
+            ['Initial', 'Second', 'Third'].every((word) =>
+              JSON.stringify(messages)?.includes(word + ' request.')
+            )
+          )
+        );
+      }
+    } finally {
+      await restored.close();
+    }
     console.log(tool, 'resume passed');
   }
 } finally {
+  await a2a?.close();
   fixture.closeAllConnections();
   fixture.close();
   await rm(home, { recursive: true, force: true, maxRetries: 2 });

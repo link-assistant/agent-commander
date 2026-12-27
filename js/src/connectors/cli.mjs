@@ -25,6 +25,7 @@ const flags = {
     'model',
     'resume',
     'session-id',
+    'task-id',
     'prompt',
     'prompt-file',
     'tool-executable',

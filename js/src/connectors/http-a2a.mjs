@@ -55,12 +55,21 @@ function confirmation(id, response) {
   return [{ kind: 'data', data: { callId: id, outcome } }];
 }
 
+function awaitsNextPrompt(result, requests) {
+  return (
+    result.final &&
+    result.metadata?.coderAgent?.kind === 'state-change' &&
+    !result.status.message &&
+    !requests.size
+  );
+}
+
 // Only the explicitly configured origin is used. Never forward credentials
 // to a different address from the agent card.
 export function openA2a(options, emit, fail) {
   const http = client(options);
   let sessionId = options.resume,
-    taskId;
+    taskId = options.taskId;
   const requests = new Set();
   function handle(native, id) {
     const result = validate(native, id);
@@ -69,7 +78,16 @@ export function openA2a(options, emit, fail) {
     const event = { sessionId, native, turnId: taskId, requestId: id };
     emit({ ...event, ...classify(result, requests) });
     const state = result.status?.state;
+    if (result.metadata?.usageMetadata) {
+      emit({ ...event, type: 'usage', usage: result.metadata.usageMetadata });
+    }
     if (state === 'input-required') {
+      // Gemini keeps its task open between turns. A bare final state change
+      // invites another prompt, unless a preceding tool update needs a vote.
+      if (awaitsNextPrompt(result, requests)) {
+        emit({ ...event, type: 'complete', status: 'completed' });
+        return true;
+      }
       if (!requests.size) {
         requests.add(taskId);
       }

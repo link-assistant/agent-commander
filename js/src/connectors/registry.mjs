@@ -149,7 +149,7 @@ export async function configure(input) {
 }
 
 function validateArguments(options) {
-  for (const name of ['resume', 'model', 'tokenEnv', 'sessionId']) {
+  for (const name of ['resume', 'model', 'tokenEnv', 'sessionId', 'taskId']) {
     const value = options[name];
     if (
       value !== undefined &&
@@ -325,6 +325,12 @@ function checkLaunchFlags(adapter, options) {
 }
 
 function checkExtraFlags(adapter, options) {
+  if (options.taskId && (adapter.id !== 'a2a' || !options.resume)) {
+    throw new ConnectorError(
+      'unsupported',
+      'Use taskId with an A2A resume context'
+    );
+  }
   if (options.terminalMode && options.connector !== 'pty') {
     throw new ConnectorError('unsupported', 'terminalMode requires pty');
   }

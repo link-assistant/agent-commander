@@ -11,7 +11,7 @@ This part of the [PR 102](https://github.com/link-assistant/agent-commander/pull
 | Node → Bun hosting @link-assistant/agent 0.30.0, `http` | Bearer auth including rejection, two turns sharing history, detach, resume and server liveness | This API provides a synchronous message response. Live controls use a different protocol. |
 | OpenCode 1.x, `http` and `http-async` | Protocol fixtures for SSE, split UTF-8, sync results, async admission, unrelated session traffic, denial, abort and explicit resume | The installed server is v2. A 1.19.5 server was unavailable. |
 | @opencode-ai/sdk 1.19.6 `v2/client` | The published generated client sent one prompt when the HTTP peer accepted the request then dropped the response. Passed on all three runtimes. | Extracted client module with a local v1 peer. No real 1.x model call. |
-| Gemini A2A, SDK callbacks and streams | Local A2A and injected SDK fixtures. 16 tests in `connectors-http.test.mjs` and `connectors-sdk.test.mjs` passed on each of the three runtimes. | The Gemini server executable and optional SDK packages were absent. All seven SDK probes returned `dependency` before loading code. No hosted models or account-specific access tested. |
+| Gemini A2A, SDK callbacks and streams | Local A2A and injected SDK fixtures. 16 tests in `connectors-http.test.mjs` and `connectors-sdk.test.mjs` passed on each of the three runtimes. | The initial environment lacked the Gemini server executable and optional SDK packages. See the isolated runs below. All seven SDK probes returned `dependency` before loading code. No hosted models or account-specific access tested. |
 
 The [smoke script](../../../../../../experiments/connectors/http-smoke.mjs) starts the actual installed CLI server in a temporary home on loopback, configures a local OpenAI-compatible provider, withholds one reply until a queued message arrives, then holds another request for cancellation. It checks that the second request carries the first prompt in its history. It closes its own process group after checking that client detach leaves the server available. Run the following separately from the repository root with the appropriate tools on PATH. Use an isolated environment. `OPENCODE_BIN` can point directly to the package executable when a wrapper overrides provider settings.
 
@@ -54,6 +54,18 @@ Use `connector` `http`, `endpoint` `http://127.0.0.1:4180` and `tokenEnv` `AGENT
 ### Gemini
 
 The [A2A application](https://github.com/google-gemini/gemini-cli/blob/main/packages/a2a-server/src/http/app.ts) is separately distributed as [@google/gemini-cli-a2a-server 0.74.1](https://www.npmjs.com/package/@google/gemini-cli-a2a-server/v/0.74.1). Set `CODER_AGENT_AUTH_TOKEN` before starting `CODER_AGENT_PORT=41242 gemini-cli-a2a-server` from a trusted workspace. `GEMINI_IPC_SECRET` takes precedence if present. Use `connector` `a2a` with `http://localhost:41242` and the effective token variable. The server checks loopback Host and Origin. It also needs its normal model authentication. The connector requires a streaming 0.3.x card under `/.well-known/agent-card.json`, uses `message/stream`, carries `contextId` into the next turn, and uses `tasks/cancel` after a task ID arrives. A paused permission reply uses [the server's data-part format](https://github.com/google-gemini/gemini-cli/blob/main/packages/a2a-server/src/agent/task.ts) with `callId` and `outcome`. An installed `gemini` CLI alone cannot establish A2A availability.
+
+### Real Gemini A2A regression
+
+Tested the published server package 0.74.1 (agent card version 0.0.2, protocol 0.3.0) on Node 26.15.1. The first run timed out after receiving the model reply. The server's terminal SSE event had `final: true`, `status.state: "input-required"`, `metadata.coderAgent.kind: "state-change"` and no message. The [executor](https://github.com/google-gemini/gemini-cli/tree/main/packages/a2a-server/src/agent) keeps the task alive to accept the next user prompt. The original client incorrectly emitted a request and left the turn active. The new `Gemini final state change` regression test failed on that extra request before the fix. It now passes alongside the denied-permission and endpoint tests.
+
+An actual permission still pauses the turn when a preceding tool update awaits confirmation. The adapter also exposes usage and retains the task ID. Two prompts, detach, a successful server probe and a third prompt after explicit reconnect passed. The fixture verified that the model received all three prompts in its history. Use the complete package, including its `dist/policies` files, and an absolute path to its entry point.
+
+```sh
+A2A_ENTRY=/absolute/path/to/gemini-cli-a2a-server/dist/a2a-server.mjs node experiments/connectors/rpc-acp-live.mjs gemini
+```
+
+The script uses a disposable workspace, random bearer token, loopback provider and ephemeral localhost listener. It starts Node with IPv4 first to align the server binding with the client. Set `TRACE_A2A=1` only for this isolated fixture.
 
 ## Optional SDK selection
 

@@ -523,3 +523,63 @@ test(
     );
   }
 );
+
+test(
+  'Gemini final state change ends a turn and preserves the task across reconnect',
+  small,
+  async () => {
+    await fixture(
+      (url, body) => {
+        if (url.endsWith('agent-card.json')) {
+          return {
+            protocolVersion: '0.3.0',
+            capabilities: { streaming: true },
+          };
+        }
+        return {
+          jsonrpc: '2.0',
+          id: body.id,
+          result: {
+            kind: 'status-update',
+            taskId: 'task',
+            contextId: 'ctx',
+            final: true,
+            status: { state: 'input-required' },
+            metadata: {
+              coderAgent: { kind: 'state-change' },
+              usageMetadata: { totalTokenCount: 3 },
+            },
+          },
+        };
+      },
+      async ({ options, requests, seen }) => {
+        const config = { ...options, tool: 'gemini', connector: 'a2a' };
+        const session = await connectAgent(config);
+        try {
+          for (const text of ['first', 'second']) {
+            await session.sendMessage(text);
+            assert(!seen.some((e) => e.type === 'request'));
+            const done = await session.waitForCompletion();
+            assert.equal(done.turnId, 'task');
+            assert.equal(done.status, 'completed');
+          }
+          assert(seen.some((e) => e.usage?.totalTokenCount === 3));
+          assert.equal(requests.at(-1).body.params.message.taskId, 'task');
+        } finally {
+          await session.detach();
+        }
+        const next = await connectAgent({
+          ...config,
+          resume: session.sessionId,
+          taskId: 'task',
+        });
+        try {
+          await next.sendMessage('third');
+          assert.equal(requests.at(-1).body.params.message.taskId, 'task');
+        } finally {
+          await next.detach();
+        }
+      }
+    );
+  }
+);

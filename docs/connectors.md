@@ -122,6 +122,8 @@ Each command gets a `response` with its `id` and a `result` or `error`. Events c
 
 For a local test in an isolated environment, run `codex app-server --listen ws://127.0.0.1:4500` and use the WS example above. For a private Unix socket use `--listen unix:///absolute/path.sock` and pass the same URI as `--endpoint` with `app-server-unix`. Keep unauthenticated listeners private. Supply `--resume THREAD_ID` to reattach. The server outlives the client.
 
+Gemini A2A keeps the same task alive between prompts. Save the completion event's `sessionId` and `turnId`. Reconnect using `--resume CONTEXT_ID --task-id TASK_ID` (library keys `resume` and `taskId`). A bare final Gemini state change to `input-required` ends a turn. Pending permission requests still require a reply.
+
 The [server setup guide](../dev/log/issues/101/pulls/102/http-sdk.md#server-discovery-and-launch) includes authenticated `opencode serve`, Qwen's experimental `serve --http-bridge`, the [Bun host for agent](../examples/connectors/http-agent-server.mjs) and Gemini A2A. Check the endpoint with `--probe-connector` first. An agent's `--server` switch alone need not expose a usable listener.
 
 - To use the interactive client, choose `--connector pty --connector-stdio`. A prompt submits terminal text and Enter. Use `--prompt-after` with a known readiness marker. Check what is on screen before sending anything, especially when a human approval may be pending. Only process exit establishes completion. Use `close` to dispose of the terminal.

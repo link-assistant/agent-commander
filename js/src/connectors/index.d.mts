@@ -52,6 +52,7 @@ export interface ConnectorOptions {
   executable?: string;
   workingDirectory?: string;
   resume?: string;
+  taskId?: string;
   required?: string[];
   tokenEnv?: string;
   timeoutMs?: number;
