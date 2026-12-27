@@ -201,6 +201,13 @@ fn extract_result_summary(messages: &[Value], plain_output: &str) -> Option<Stri
             }
         }
 
+        if message["method"] == "item/completed"
+            && message["params"]["item"]["type"] == "agentMessage"
+        {
+            if let Some(text) = text_from_value(message.pointer("/params/item/text")) {
+                return Some(text);
+            }
+        }
         let nested_text = text_from_value(message.pointer("/part/text"))
             .or_else(|| text_from_value(message.pointer("/item/content")))
             .or_else(|| text_from_value(message.pointer("/item/text")))

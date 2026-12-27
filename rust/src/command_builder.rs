@@ -34,6 +34,10 @@ pub struct AgentCommandOptions {
     pub session_id: Option<String>,
     pub fork_session: bool,
     pub read_only: bool,
+    /// Codex sandbox policy.
+    pub sandbox: Option<String>,
+    /// Codex approval policy.
+    pub approval_mode: Option<String>,
     pub plan_only: bool,
     /// Approve each mutating command (`--permission-mode ask` / `--approve-each`)
     pub approve_each: bool,
@@ -308,8 +312,8 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
             unset_env: options.unset_env.clone(),
             extra_args: options.extra_args.clone(),
             skip_default_safety_flags: options.skip_default_safety_flags,
-            sandbox_mode: None,
-            approval_mode: None,
+            sandbox_mode: options.sandbox.clone(),
+            approval_mode: options.approval_mode.clone(),
             launch: options.launch.clone(),
         }),
         "opencode" => opencode::build_command(&OpencodeBuildOptions {
@@ -351,6 +355,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
         }),
         "gemini" => {
             let options = GeminiBuildOptions {
+                sandbox: options.sandbox.as_deref() == Some("true"),
                 resume: options.resume.clone(),
                 prompt: options.prompt.clone(),
                 prompt_file: options.prompt_file.clone(),

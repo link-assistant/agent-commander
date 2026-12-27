@@ -127,6 +127,51 @@ impl Activity {
         }
     }
 
+    fn app_server(&mut self, event: &Value, session_id: Option<&str>) {
+        let params = &event["params"];
+        if params["threadId"].as_str() != session_id {
+            return;
+        }
+        let kind = match event["method"].as_str() {
+            Some("item/started") => "item.started",
+            Some("item/completed") => "item.completed",
+            _ => return,
+        };
+        let mut item = params["item"].clone();
+        let name = match item["type"].as_str() {
+            Some("agentMessage") => "agent_message",
+            Some("commandExecution") => "command_execution",
+            Some("mcpToolCall") => "mcp_tool_call",
+            Some("fileChange") => "file_change",
+            Some("webSearch") => "web_search",
+            Some("collabToolCall") => "collab_tool_call",
+            _ => return,
+        };
+        item["type"] = json!(name);
+        item["aggregated_output"] = item["aggregatedOutput"].take();
+        item["exit_code"] = item["exitCode"].take();
+        self.codex(&json!({"type":kind,"item":item}));
+    }
+
+    fn pi(&mut self, event: &Value) {
+        match event["type"].as_str() {
+            Some("message_end") if event["message"]["role"] == "assistant" => {
+                self.blocks(&json!({"type":"assistant","message":event["message"]}));
+            }
+            Some("tool_execution_start") => {
+                self.call(&event["toolCallId"], &event["toolName"], &event["args"]);
+            }
+            Some("tool_execution_end") => {
+                self.result(
+                    event["toolCallId"].as_str().unwrap_or_default(),
+                    &event["result"],
+                    event["isError"] == true,
+                );
+            }
+            _ => self.chat(event),
+        }
+    }
+
     fn chat(&mut self, event: &Value) {
         match event["type"].as_str() {
             Some("tool_use") => {
@@ -209,7 +254,11 @@ pub fn response(result: &AgentResult) -> Value {
     for event in result.parsed_output.as_deref().unwrap_or_default() {
         match metadata.tool.as_str() {
             "opencode" | "agent" => activity.step(event),
+            "codex" if event["method"].is_string() => {
+                activity.app_server(event, metadata.session_id.as_deref());
+            }
             "codex" => activity.codex(event),
+            "pi" => activity.pi(event),
             "agy" | "antigravity" => activity.antigravity(event),
             _ => activity.chat(event),
         }

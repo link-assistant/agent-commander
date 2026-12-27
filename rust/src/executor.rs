@@ -1,5 +1,7 @@
 //! Execute commands while continuously draining both process pipes.
 use crate::run_deadline::{IsolationTarget, TimedChild};
+use crate::stdio_connector::Protocol;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     io,
     process::{ExitStatus, Stdio},
@@ -7,7 +9,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
     task::JoinHandle,
     time::Instant,
@@ -215,6 +217,7 @@ pub struct ProcessHandle {
     exit_code: Option<i32>,
     signal: Option<&'static str>,
     stdin: Option<ChildStdin>,
+    protocol_success: Option<Arc<AtomicBool>>,
 }
 enum RunningChild {
     Direct(Child),
@@ -314,7 +317,16 @@ impl ProcessHandle {
         }
         self.stdout = read_buffer(&self.stdout_buffer);
         self.stderr = read_buffer(&self.stderr_buffer);
-        let (code, signal) = normalize_exit(status);
+        let (mut code, signal) = normalize_exit(status);
+        // A clean child exit alone is insufficient for a protocol turn.
+        if code == 0
+            && self
+                .protocol_success
+                .as_ref()
+                .is_some_and(|flag| !flag.load(Ordering::Relaxed))
+        {
+            code = 1;
+        }
         self.exit_code = Some(code);
         self.signal = signal;
         Ok(code)
@@ -439,13 +451,13 @@ impl ProcessHandle {
 
 /// Start a command and drain stdout/stderr concurrently, with optional console output.
 pub async fn start_command(command: &str, attached: bool) -> io::Result<ProcessHandle> {
-    spawn_command(command, attached, false, None)
+    spawn_command(command, attached, false, None, None)
 }
 
 /// Like [`start_command`], with stdin piped for
 /// [`ProcessHandle::write_stdin`] (live input, stream-json frames).
 pub async fn start_command_with_stdin(command: &str, attached: bool) -> io::Result<ProcessHandle> {
-    spawn_command(command, attached, true, None)
+    spawn_command(command, attached, true, None, None)
 }
 
 /// Like [`start_command`], with an explicit child environment that replaces
@@ -456,7 +468,56 @@ pub async fn start_command_with_env(
     pipe_stdin: bool,
     env: &[(String, String)],
 ) -> io::Result<ProcessHandle> {
-    spawn_command(command, attached, pipe_stdin, Some(env))
+    spawn_command(command, attached, pipe_stdin, Some(env), None)
+}
+
+pub(crate) async fn start_connector(
+    command: &str,
+    attached: bool,
+    env: &[(String, String)],
+    options: &crate::AgentOptions,
+) -> io::Result<ProcessHandle> {
+    let protocol = Protocol::new(options).await?;
+    spawn_command(command, attached, true, Some(env), Some(protocol))
+}
+
+// Read LF-framed JSON, forwarding the original bytes to the usual buffers.
+// The reader owns protocol stdin so stop() can safely wait for a pending
+// handshake. On terminal notifications or failure, drop stdin and drain EOF.
+async fn drain_connector(
+    mut protocol: Protocol,
+    mut stdin: ChildStdin,
+    stdout: tokio::process::ChildStdout,
+    buffer: Buffer,
+    attached: bool,
+    success: Arc<AtomicBool>,
+) -> io::Result<()> {
+    let mut pipe = BufReader::new(stdout);
+    let mut line = Vec::new();
+    if protocol.start(&mut stdin).await.is_ok() {
+        while pipe.read_until(b'\n', &mut line).await? != 0 {
+            buffer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .extend_from_slice(&line);
+            if attached {
+                tokio::io::stdout().write_all(&line).await?;
+            }
+            if !line.trim_ascii().is_empty() {
+                match protocol.receive(&line, &mut stdin).await {
+                    Ok(None) => {}
+                    Ok(Some(done)) => {
+                        success.store(done, Ordering::Relaxed);
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+            line.clear();
+        }
+    }
+    drop(stdin);
+    drain(pipe, buffer, attached, false).await
 }
 
 fn apply_env(command_builder: &mut Command, env: Option<&[(String, String)]>) {
@@ -480,7 +541,7 @@ pub(crate) fn start_interactive(
     #[cfg(not(unix))]
     builder.arg("-c");
     let child = builder.arg(command).kill_on_drop(true).spawn()?;
-    Ok(process_handle(command, child, true))
+    Ok(process_handle(command, child, true, None))
 }
 
 fn spawn_command(
@@ -488,6 +549,7 @@ fn spawn_command(
     attached: bool,
     pipe_stdin: bool,
     env: Option<&[(String, String)]>,
+    protocol: Option<Protocol>,
 ) -> io::Result<ProcessHandle> {
     let mut command_builder = Command::new("bash");
     apply_env(&mut command_builder, env);
@@ -508,11 +570,17 @@ fn spawn_command(
         })
         .kill_on_drop(true)
         .spawn()?;
-    Ok(process_handle(command, child, attached))
+    Ok(process_handle(command, child, attached, protocol))
 }
 
-fn process_handle(command: &str, mut child: Child, attached: bool) -> ProcessHandle {
-    let stdin = child.stdin.take();
+fn process_handle(
+    command: &str,
+    mut child: Child,
+    attached: bool,
+    protocol: Option<Protocol>,
+) -> ProcessHandle {
+    let mut stdin = child.stdin.take();
+    let protocol_success = protocol.as_ref().map(|_| Arc::new(AtomicBool::new(false)));
     let pipes = child.stdout.take().zip(child.stderr.take());
     let stdout_buffer = Buffer::default();
     let stderr_buffer = Buffer::default();
@@ -522,7 +590,18 @@ fn process_handle(command: &str, mut child: Child, attached: bool) -> ProcessHan
         child: RunningChild::Direct(child),
         readers: pipes.map(|(stdout, stderr)| {
             (
-                tokio::spawn(drain(stdout, Arc::clone(&stdout_buffer), attached, false)),
+                if let (Some(protocol), Some(success)) = (protocol, &protocol_success) {
+                    tokio::spawn(drain_connector(
+                        protocol,
+                        stdin.take().expect("protocol child stdin"),
+                        stdout,
+                        Arc::clone(&stdout_buffer),
+                        attached,
+                        Arc::clone(success),
+                    ))
+                } else {
+                    tokio::spawn(drain(stdout, Arc::clone(&stdout_buffer), attached, false))
+                },
                 tokio::spawn(drain(stderr, Arc::clone(&stderr_buffer), attached, true)),
             )
         }),
@@ -533,6 +612,7 @@ fn process_handle(command: &str, mut child: Child, attached: bool) -> ProcessHan
         stderr: String::new(),
         exit_code: None,
         signal: None,
+        protocol_success,
         stdin,
     }
 }

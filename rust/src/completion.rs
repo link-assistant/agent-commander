@@ -1,6 +1,9 @@
 //! Native terminal events, independent of process exit status.
 use serde_json::Value;
 pub fn completion_state(tool: &str, messages: &[Value]) -> Option<&'static str> {
+    if let Some(state) = protocol_completion(tool, messages) {
+        return Some(state);
+    }
     let mut state = None;
     for event in messages {
         if event
@@ -121,5 +124,62 @@ pub fn require_completed_result(
         metadata.error_during_execution = true;
         metadata.error_type = Some("incomplete_stream".into());
         metadata.error_message = Some("Process exited before the native completion event".into());
+    }
+}
+
+// The completion may precede the acknowledgement. Only the main
+// thread and acknowledged turn should trigger the result-close timer.
+fn protocol_completion(tool: &str, messages: &[Value]) -> Option<&'static str> {
+    match tool {
+        "codex" => {
+            let turn_id = messages
+                .iter()
+                .find(|m| m["id"] == 3 && m["result"]["turn"].is_object())?["result"]["turn"]["id"]
+                .as_str()?;
+            let thread_id = messages
+                .iter()
+                .find(|m| m["id"] == 2 && m["result"]["thread"].is_object())?["result"]["thread"]
+                ["id"]
+                .as_str()?;
+            let Some(done) = messages.iter().find(|m| {
+                m["method"] == "turn/completed"
+                    && m["params"]["threadId"] == thread_id
+                    && m["params"]["turn"]["id"] == turn_id
+            }) else {
+                return Some("incomplete");
+            };
+            Some(if done["params"]["turn"]["status"] == "completed" {
+                "completed"
+            } else {
+                "failed"
+            })
+        }
+        "pi" => {
+            let ack = messages
+                .iter()
+                .find(|m| m["type"] == "response" && m["id"] == "prompt")?;
+            if ack["success"] != true {
+                return Some("failed");
+            }
+            if ack["data"]["disposition"] == "handled" {
+                return Some("completed");
+            }
+            let Some(settled) = messages.iter().find(|m| m["type"] == "agent_settled") else {
+                return Some("incomplete");
+            };
+            let failed = messages
+                .iter()
+                .rev()
+                .find(|m| m["type"] == "agent_end")
+                .is_some_and(|end| {
+                    completion_state("pi", std::slice::from_ref(end)) == Some("failed")
+                });
+            Some(if settled["aborted"] == true || failed {
+                "failed"
+            } else {
+                "completed"
+            })
+        }
+        _ => None,
     }
 }

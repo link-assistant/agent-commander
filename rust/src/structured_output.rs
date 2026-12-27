@@ -18,6 +18,10 @@ fn parse_json_text(text: &str) -> Option<Value> {
 /// Text of the last Codex `agent_message` item.
 fn last_codex_agent_message(messages: &[Value]) -> Option<&str> {
     messages.iter().rev().find_map(|message| {
+        let native_item = &message["params"]["item"];
+        if message["method"] == "item/completed" && native_item["type"] == "agentMessage" {
+            return native_item["text"].as_str();
+        }
         let item = &message["item"];
         (message["type"] == "item.completed" && item["type"] == "agent_message")
             .then(|| item["text"].as_str())

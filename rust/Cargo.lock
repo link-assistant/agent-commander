@@ -21,11 +21,12 @@ dependencies = [
 
 [[package]]
 name = "agent-commander"
-version = "0.10.0"
+version = "0.13.0"
 dependencies = [
  "command-stream",
  "indexmap",
  "link-assistant-conversation",
+ "links-notation 0.35.1",
  "lopdf",
  "regex",
  "serde",
@@ -519,6 +520,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "links-notation"
+version = "0.35.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7e07d9a091459c57e110e6b7f888ea9e0ad6361ab43ec798528b84c7725cc3f"
+dependencies = [
+ "nom",
+]
+
+[[package]]
 name = "links-notation-macro"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -536,7 +546,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55d4c7f90ff7a41e51b6f09873e56ee29dca043e482290a1b3fc6f7f18f810e9"
 dependencies = [
  "base64",
- "links-notation",
+ "links-notation 0.16.1",
 ]
 
 [[package]]

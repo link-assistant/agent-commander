@@ -56,6 +56,103 @@ pub async fn write_prompt_file(path: &Path, content: &str) -> Result<(), String>
     file.flush().await.map_err(|e| e.to_string())
 }
 
+use crate::{
+    build_prompt_file_content, input_files, json_schema_arg, should_create_prompt_file, Agent,
+    AgentCommandOptions,
+};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+impl Agent {
+    pub(crate) async fn ensure_prompt_temp_dir(&mut self) -> Result<PathBuf, String> {
+        if let Some(dir) = &self.prompt_temp_dir {
+            return Ok(dir.clone());
+        }
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_nanos();
+        let dir = create_prompt_temp_dir(&std::env::temp_dir(), nanos).await?;
+        self.prompt_temp_dir = Some(dir.clone());
+        Ok(dir)
+    }
+
+    /// Write system prompts and the JSON Schema to owner-only files so they
+    /// stay out of `ps` / `/proc/<pid>/cmdline` and argv limits (issue #60).
+    pub(crate) async fn move_inline_values_to_files(
+        &mut self,
+        options: &mut AgentCommandOptions,
+        checked_claude_schema: Option<String>,
+    ) -> Result<(), String> {
+        let claude = options.tool == "claude";
+        let schema_tool = matches!(options.tool.as_str(), "claude" | "codex" | "qwen");
+        let mut files: Vec<(&str, String)> = Vec::new();
+        if claude {
+            if let Some(text) = options.system_prompt.clone().filter(|t| !t.is_empty()) {
+                files.push(("system-prompt.txt", text));
+            }
+            if let Some(text) = options
+                .append_system_prompt
+                .clone()
+                .filter(|t| !t.is_empty())
+            {
+                files.push(("append-system-prompt.txt", text));
+            }
+        }
+        if let Some(schema) = checked_claude_schema {
+            files.push(("schema.json", schema));
+        } else if schema_tool && options.launch.json_schema_file.is_none() {
+            if let Some(schema) = options.launch.json_schema.take() {
+                files.push(("schema.json", json_schema_arg(&schema)));
+            }
+        }
+        if files.is_empty() {
+            return Ok(());
+        }
+        let dir = self.ensure_prompt_temp_dir().await?;
+        for (name, content) in files {
+            let path = dir.join(name);
+            write_prompt_file(&path, &content).await?;
+            let path = path.to_string_lossy().into_owned();
+            match name {
+                "system-prompt.txt" => options.launch.system_prompt_file = Some(path),
+                "append-system-prompt.txt" => {
+                    options.launch.append_system_prompt_file = Some(path);
+                }
+                _ => options.launch.json_schema_file = Some(path),
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn prepare_prompt_file(
+        &mut self,
+        dry_run: bool,
+        prompt: Option<&str>,
+        input_notice: &str,
+    ) -> Result<Option<String>, String> {
+        if !should_create_prompt_file(&self.options, dry_run)
+            && (dry_run || input_notice.is_empty())
+        {
+            return Ok(self.options.prompt_file.clone());
+        }
+
+        let temp_dir = self.ensure_prompt_temp_dir().await?;
+        let prompt_file = temp_dir.join("prompt.txt");
+        if let Some(source) = &self.options.prompt_file {
+            let source = Path::new(&self.options.working_directory).join(source);
+            input_files::append_input_notice(&source, &prompt_file, input_notice).await?;
+        } else {
+            let content = build_prompt_file_content(
+                &self.options.tool,
+                prompt,
+                self.options.system_prompt.as_deref(),
+            );
+            write_prompt_file(&prompt_file, &content).await?;
+        }
+
+        Ok(Some(prompt_file.to_string_lossy().into_owned()))
+    }
+}
 #[cfg(test)]
 mod prompt_dir_tests {
     use super::{create_prompt_temp_dir, write_prompt_file, PROMPT_DIR_SEQUENCE};
