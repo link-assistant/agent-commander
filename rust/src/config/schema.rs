@@ -5,7 +5,7 @@ use crate::tools::{
 };
 use serde_json::{json, Value};
 
-pub(super) const BOOLS: &[&str] = &[
+pub const BOOLS: &[&str] = &[
     "strict-mcp-config",
     "json",
     "result-json",
@@ -167,9 +167,6 @@ pub(super) fn setting(fields: &[&str], tool: Option<&str>) -> Result<(String, Va
         [_, ..] => return Err("unknown setting [invalid]".into()),
         [] => return Err("missing setting".into()),
     };
-    if values.iter().any(|s| s.is_empty()) {
-        return Err(format!("{key}: expected a nonempty value"));
-    }
     let value = typed(&key, values, tool, clearing).map_err(|e| format!("{key}: {e}"))?;
     Ok((key, value))
 }

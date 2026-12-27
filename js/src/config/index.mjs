@@ -16,6 +16,13 @@ export function resolveConfig(options, source = 'api', inspect = false) {
     inspect
   );
   if (!settings) {
+    if (source === 'cli') {
+      return {
+        ...options,
+        json: options.json || options.resultJson || false,
+        readOnly: options.readOnly || options.planOnly || false,
+      };
+    }
     return options;
   }
   const effective = effectiveOptions(options, settings);

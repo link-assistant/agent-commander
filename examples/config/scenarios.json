@@ -38,5 +38,9 @@
     "overlay": true,
     "args": ["--tool", "codex", "--no-config", "--trust-project-config", "--config", "shared.lino", "--profile", "audit"],
     "values": {"timeout-ms": 300000, "connector": "cli", "read-only": true, "json": false}
+  },
+  {
+    "args": ["--tool", "claude", "--config-lino", "defaults prompt \"\"\ntool claude native env EMPTY \"\"", "--json", "--json=false", "--model=cli-model"],
+    "values": {"model": "cli-model", "json": false, "prompt": "[REDACTED]", "native.env.EMPTY": "[REDACTED]"}
   }
 ]

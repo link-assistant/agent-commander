@@ -368,3 +368,14 @@ test('gateway model can come from the existing child configuration', () => {
     );
   }
 });
+
+test('planning cannot downgrade an independent read-only policy', () => {
+  for (const tool of ['agy', 'antigravity', 'agent']) {
+    const call = { tool, planOnly: true };
+    assert.doesNotThrow(() => inspect('defaults json true', call));
+    assert.throws(
+      () => inspect('defaults read-only true', call),
+      /inline:1:1: read-only/
+    );
+  }
+});

@@ -3,7 +3,7 @@
  * Simple argument parser without external dependencies
  */
 
-import { booleans } from './config/settings.mjs';
+import { booleans, optionKeys } from './config/settings.mjs';
 import { validateDockerOptions } from './docker.mjs';
 import { validateTimeout } from './run-deadline.mjs';
 import {
@@ -39,14 +39,10 @@ const REQUIRED_VALUES = new Set([
 ]);
 const EQUALS_OPTION_KEYS = new Set([
   ...CONFIG_VALUES,
-  ...NUMERIC_OPTION_KEYS,
-  'docker-arg',
-  'docker-image',
-  'docker-network',
-  'docker-memory',
-  'docker-cpus',
-  'input-file',
-  'web-access',
+  ...optionKeys,
+  'tool',
+  'working-directory',
+  'permission-mode',
 ]);
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
@@ -322,6 +318,10 @@ function configurationArgs(parsed) {
 // Keep parseStartAgentArgs' public defaults for existing callers. A launcher
 // merging documents needs only flags the caller actually supplied.
 function explicitStartOptions(parsed, options) {
+  // Implications are applied after the merge, so a request to plan cannot
+  // disguise an independent read-only policy or replace its provenance.
+  options.readOnly = parsed['read-only'];
+  options.json = parsed.json;
   for (const [name, value] of Object.entries(options)) {
     const key = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
     if (

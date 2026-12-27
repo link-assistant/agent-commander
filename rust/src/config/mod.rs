@@ -298,6 +298,15 @@ impl EffectiveConfig {
                     .into(),
             );
         }
+        // These tools distinguish planning from hard read-only protection.
+        // Check independent assignments before deriving implied permissions.
+        if matches!(self.tool.as_str(), "agy" | "agent") && self.get("plan-only") == true {
+            if let Some((Value::Bool(true), source)) = self.settings.get("read-only") {
+                return Err(format!(
+                    "{source}: read-only cannot be weakened by plan-only"
+                ));
+            }
+        }
         let http = self.settings.contains_key("endpoint");
         let protocol = match self.get("connector").as_str() {
             Some("app-server") => "json-rpc",

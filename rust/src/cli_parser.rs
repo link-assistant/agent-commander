@@ -86,6 +86,26 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
                 i += 1;
                 continue;
             }
+            // Keep --json, --no-json and --json=false in one ordered stream.
+            // Separate option and flag collections would otherwise reorder them.
+            let (name, value) = key.split_once('=').unwrap_or((key, "true"));
+            let positive = name.strip_prefix("no-").unwrap_or(name);
+            if crate::config::schema::BOOLS.contains(&positive)
+                && positive != "web-access"
+                && matches!(value, "true" | "false")
+                && (positive == name || !key.contains('='))
+            {
+                parsed
+                    .flags
+                    .retain(|flag| flag.strip_prefix("no-").unwrap_or(flag) != positive);
+                parsed.flags.push(if value == "false" {
+                    format!("no-{name}")
+                } else {
+                    name.into()
+                });
+                i += 1;
+                continue;
+            }
             if let Some((name, value)) = key.split_once('=').filter(|(name, _)| {
                 EQUALS_OPTION_KEYS.contains(name) || crate::config::schema::known(name)
             }) {

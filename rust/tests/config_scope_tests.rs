@@ -325,3 +325,48 @@ fn gateway_model_can_come_from_the_existing_child_configuration() {
             .contains("model"));
     }
 }
+
+#[test]
+fn legacy_attached_docker_inputs_accept_the_read_only_fixture_mount() {
+    use agent_commander::config::{configure_start, StartAction};
+    let args = [
+        "--no-config",
+        "--tool",
+        "claude",
+        "--working-directory",
+        ".",
+        "--read-only",
+        "--input-file=input.txt",
+        "--isolation",
+        "docker",
+        "--container-name",
+        "test",
+        "--docker-image",
+        "bash:5.2",
+        "--attached",
+        "--tool-executable",
+        "/usr/local/bin/fake-claude",
+        "--docker-arg=--volume",
+        "--docker-arg=/tmp/fake:/usr/local/bin/fake-claude:ro",
+    ]
+    .map(String::from);
+    let Ok(StartAction::Run { options, start, .. }) = configure_start(&args) else {
+        panic!("unconfigured Docker invocation was rejected");
+    };
+    assert!(options.read_only && start.attached);
+    assert_eq!(options.docker.args.len(), 2);
+}
+
+#[test]
+fn planning_cannot_downgrade_an_independent_read_only_policy() {
+    for tool in ["agy", "antigravity", "agent"] {
+        let explicit = json!({"plan-only":true});
+        assert!(scope("defaults json true")
+            .resolve(tool, Path::new("."), &explicit)
+            .is_ok());
+        let error = scope("defaults read-only true")
+            .resolve(tool, Path::new("."), &explicit)
+            .unwrap_err();
+        assert!(error.contains("inline:1:1: read-only"), "{error}");
+    }
+}

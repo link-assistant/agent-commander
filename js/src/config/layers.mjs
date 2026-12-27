@@ -101,7 +101,21 @@ function applyLayer(result, records, tool) {
   }
 }
 
-function withDefaults(result) {
+function checkPlanPolicy(result, tool) {
+  const restriction = result.get('read-only');
+  if (
+    ['agent', 'agy'].includes(canonicalTool(tool)) &&
+    restriction?.value &&
+    result.get('plan-only')?.value
+  ) {
+    throw new Error(
+      `${restriction.source}:${restriction.line}: read-only cannot be weakened by plan-only`
+    );
+  }
+}
+
+function withDefaults(result, tool) {
+  checkPlanPolicy(result, tool);
   const endpoint = result.has('endpoint');
   const connector = result.get('connector')?.value;
   const transport = endpoint ? 'http' : 'stdio';
@@ -175,5 +189,5 @@ export function mergeLayers(options, explicit, inspect) {
   for (const [key, record] of explicit) {
     result.set(key, record);
   }
-  return withDefaults(result);
+  return withDefaults(result, tool);
 }

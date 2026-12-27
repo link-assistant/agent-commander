@@ -112,7 +112,8 @@ pub fn configure_start(args: &[String]) -> Result<StartAction, String> {
                 "live-input",
                 "background-wait-ms",
                 "fail-fast-on-auth-error",
-                "attached",
+                "no-attached",
+                "no-fail-fast-on-auth-error",
             ])
             .any(|k| parsed.has_flag(k))
         && !parsed
