@@ -91,33 +91,22 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     needs: [detect-changes]
-    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.any-js-code-changed == 'true'
+    if: |
+      github.event_name == 'pull_request' && (
+        needs.detect-changes.outputs.any-js-code-changed == 'true' ||
+        needs.detect-changes.outputs.js-release-changed == 'true' ||
+        needs.detect-changes.outputs.compare-base == ''
+      )
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check for changesets
-        working-directory: js
+      - name: Validate release notes and version
         env:
-          HEAD_REF: ${{ github.head_ref }}
           COMPARE_BASE: ${{ needs.detect-changes.outputs.compare-base }}
-        run: |
-          if [[ "$HEAD_REF" == "changeset-release/"* ]]; then
-            echo "Skipping changeset check for automated release PR"
-            exit 0
-          fi
-
-          # Count only changesets this pull request adds: a changeset left on
-          # main must not satisfy the check, and a missing changeset fails the
-          # job like the template does (issue #72).
-          CHANGESET_COUNT=$(git diff --name-only --diff-filter=A "$COMPARE_BASE" HEAD -- .changeset | grep '\.md$' | grep -vc '/README\.md$' || true)
-          echo "Found $CHANGESET_COUNT added changeset file(s)"
-          if [ "$CHANGESET_COUNT" -eq 0 ]; then
-            echo "::error::No changeset added. Please add a changeset in js/.changeset/"
-            exit 1
-          fi
+        run: node scripts/shared/release-fragments.mjs js
 
   js-release-preflight:
     name: JS Release Preflight
@@ -140,6 +129,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Validate pending release notes
+        run: node scripts/shared/release-fragments.mjs js
 
       - name: Check npm trusted publishing for planned releases
         working-directory: js

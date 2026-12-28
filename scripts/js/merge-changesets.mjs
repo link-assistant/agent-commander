@@ -15,6 +15,7 @@
  *
  */
 
+import { parseFragment } from '../shared/release-fragments.mjs';
 import {
   readdirSync,
   readFileSync,
@@ -114,38 +115,10 @@ function generateChangesetName() {
  * @returns {{type: string, description: string, mtime: Date} | null}
  */
 function parseChangeset(filePath) {
-  try {
-    const content = readFileSync(filePath, 'utf-8');
-    const stats = statSync(filePath);
-
-    // Extract version type - support both quoted and unquoted package names
-    const versionTypeRegex = new RegExp(
-      `^['"]?${PACKAGE_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?:\\s+(major|minor|patch)`,
-      'm'
-    );
-    const versionTypeMatch = content.match(versionTypeRegex);
-
-    if (!versionTypeMatch) {
-      console.warn(
-        `Warning: Could not parse version type from ${filePath}, skipping`
-      );
-      return null;
-    }
-
-    // Extract description
-    const parts = content.split('---');
-    const description =
-      parts.length >= 3 ? parts.slice(2).join('---').trim() : '';
-
-    return {
-      type: versionTypeMatch[1],
-      description,
-      mtime: stats.mtime,
-    };
-  } catch (error) {
-    console.warn(`Warning: Failed to parse ${filePath}: ${error.message}`);
-    return null;
-  }
+  return {
+    ...parseFragment('js', readFileSync(filePath, 'utf8'), filePath),
+    mtime: statSync(filePath).mtime,
+  };
 }
 
 /**
