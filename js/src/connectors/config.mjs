@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { mergeLayers } from '../config/layers.mjs';
-import { describeSettings } from '../config/options.mjs';
 import { concurrencyKey } from '../config/settings.mjs';
 import { parseNotation } from '../notation.mjs';
 import { ConnectorError } from './diagnostics.mjs';
@@ -86,7 +85,7 @@ function load(value) {
   return config;
 }
 
-function resolve(input, source) {
+export function connectorOptions(input, source = 'api') {
   const config = load(input.connectorConfig);
   if (
     input.toolOptions &&
@@ -152,25 +151,4 @@ function checkSettings(options, settings) {
       'Expected a positive Codex concurrency limit'
     );
   }
-}
-
-export function connectorOptions(input) {
-  return resolve(input, 'api').options;
-}
-
-/** Inspect common scoped settings without starting a probe or reading credentials. */
-export function inspectConnectorConfig(input, source = 'api') {
-  const { options, settings } = resolve(input, source);
-  for (const [key, value] of [
-    ['timeout-ms', 120000],
-    ['json', false],
-  ]) {
-    if (!settings.has(key)) {
-      settings.set(key, { value, source: 'default', line: 0 });
-    }
-  }
-  if (!options.connector) {
-    throw new ConnectorError('config', 'Choose an explicit connector or auto');
-  }
-  return describeSettings(settings);
 }

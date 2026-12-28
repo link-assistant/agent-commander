@@ -8,6 +8,7 @@ export interface ConfigOptions {
   trustProjectConfig?: boolean;
   profile?: string;
   connector?: string;
+  connectorConfig?: string | Record<string, unknown>;
   protocol?: string;
   transport?: string;
   endpoint?: string;
@@ -26,6 +27,8 @@ export interface ConfigOptions {
   webAccess?: boolean;
   liveInput?: boolean;
   json?: boolean;
+  resultLino?: boolean;
+  resultJson?: boolean;
   resume?: string;
   timeoutMs?: number;
   closeTimeoutMs?: number;

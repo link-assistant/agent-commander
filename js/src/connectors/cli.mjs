@@ -7,9 +7,9 @@ import {
   stringifyNotation,
 } from '../notation.mjs';
 import { checkConfig } from '../config/layers.mjs';
-import { inspectConnectorConfig } from './config.mjs';
 import { connectAgent } from './session.mjs';
 import {
+  inspectConnectorConfig,
   listConnectors,
   probeConnector,
   registerConnector,

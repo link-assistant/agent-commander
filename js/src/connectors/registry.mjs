@@ -1,3 +1,4 @@
+import { describeSettings } from '../config/options.mjs';
 import { connectorOptions } from './config.mjs';
 import { resolve } from 'node:path';
 import { buildChildEnvironment } from '../tools/shell.mjs';
@@ -73,18 +74,8 @@ export function listConnectors(tool) {
 
 const configured = Symbol('configured');
 
-export function configure(input) {
-  if (input[configured]) {
-    return input;
-  }
-  const options = connectorOptions(input);
-  const {
-    tool,
-    endpoint,
-    tokenEnv,
-    timeoutMs = 120000,
-    required = [],
-  } = options;
+function validateOptions(options) {
+  const { tool, endpoint, timeoutMs = 120000, required = [] } = options;
   if (
     !tool ||
     !Number.isSafeInteger(timeoutMs) ||
@@ -105,6 +96,55 @@ export function configure(input) {
     validateEndpoint(endpoint);
   }
   checkLegacy(options);
+  return { ...options, required, timeoutMs };
+}
+
+/** Check static adapter constraints without loading modules, reading secrets or probing. */
+export function inspectConnectorConfig(input, source = 'api') {
+  const { options, settings } = connectorOptions(input, source);
+  const validated = validateOptions(options);
+  const { tool, connector } = validated;
+  const adapter = registry.get(key(tool, connector));
+  // Allow standalone inspection of custom tools without importing their code.
+  if (
+    connector !== 'auto' &&
+    (adapter || (!input.connectorModule && listConnectors(tool).length))
+  ) {
+    try {
+      checkRoute(adapter, { ...validated, token: Boolean(validated.tokenEnv) });
+    } catch (error) {
+      const name = routeSetting(validated, adapter);
+      const at = settings.get(name) ?? settings.get('connector');
+      throw new ConnectorError(
+        error.code,
+        `${at.source}:${at.line}: ${name}: ${error.message}`
+      );
+    }
+  }
+  for (const [name, value] of [
+    ['timeout-ms', validated.timeoutMs],
+    ['json', false],
+  ]) {
+    if (!settings.has(name)) {
+      settings.set(name, { value, source: 'default', line: 0 });
+    }
+  }
+  return describeSettings(settings);
+}
+
+function routeSetting(options, adapter) {
+  if (adapter && options.transport && options.transport !== adapter.transport) {
+    return 'transport';
+  }
+  return adapter && options.protocol ? 'protocol' : 'connector';
+}
+
+export function configure(input) {
+  if (input[configured]) {
+    return input;
+  }
+  const options = validateOptions(connectorOptions(input).options);
+  const { tokenEnv } = options;
   const env = buildChildEnvironment(options);
   if (tokenEnv && !env[tokenEnv]) {
     throw new ConnectorError(
@@ -115,8 +155,6 @@ export function configure(input) {
   return {
     ...options,
     [configured]: true,
-    required,
-    timeoutMs,
     env,
     token: tokenEnv ? env[tokenEnv] : options.token,
     workingDirectory: resolve(options.workingDirectory ?? '.'),

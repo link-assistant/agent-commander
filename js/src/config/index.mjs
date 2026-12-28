@@ -1,4 +1,4 @@
-import { inspectConnectorConfig } from '../connectors/config.mjs';
+import { inspectConnectorConfig } from '../connectors/registry.mjs';
 import { mergeLayers } from './layers.mjs';
 import {
   effectiveOptions,
@@ -36,8 +36,18 @@ export function resolveConfig(options, source = 'api', inspect = false) {
   return inspect ? describeSettings(settings) : effective;
 }
 
+export function usesConnectorHost(options) {
+  return (
+    (options?.connector !== undefined && options.connector !== 'cli') ||
+    options?.connectorConfig !== undefined
+  );
+}
+
 /** Return redacted values and their provenance without launching a process. */
 export function inspectConfig(options) {
+  if (usesConnectorHost(options)) {
+    return inspectConnectorConfig(options);
+  }
   if (!options.tool) {
     throw new Error('tool is required');
   }

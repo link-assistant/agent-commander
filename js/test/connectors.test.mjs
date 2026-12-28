@@ -12,6 +12,7 @@ import { parseNotation, stringifyNotation } from '../src/notation.mjs';
 import { serve } from '../../experiments/connectors/server.mjs';
 import {
   agent,
+  inspectConfig,
   connectAgent,
   listConnectors,
   probeConnector,
@@ -448,4 +449,37 @@ test('scoped settings can select a registered connector and supply its prompt', 
   const session = await controller.start();
   t.after(() => session.close());
   assert.equal((await session.waitForCompletion()).text, 'hello');
+});
+
+test('inspection validates connector routes without a probe or changing the selected format', async () => {
+  const args = [
+    cli,
+    '--no-config',
+    '--tool',
+    'codex',
+    '--connector',
+    'app-server',
+    '--tool-executable',
+    'never-execute-this',
+    '--show-config',
+  ];
+  for (const [extra, message] of [
+    [['--config-lino', 'tool codex transport http'], /inline:1:1: transport/],
+    [['--connector', 'missing-adapter'], /Unknown connector/],
+  ]) {
+    await assert.rejects(invoke('node', [...args, ...extra]), (error) => {
+      assert.match(parseNotation(error.stderr).message, message);
+      return true;
+    });
+  }
+  const { stdout } = await invoke('node', [...args, '--format', 'json']);
+  const { values } = JSON.parse(stdout);
+  assert.equal(values.json, false);
+  const inspected = inspectConfig({
+    tool: 'codex',
+    connectorConfig: stringifyNotation({ connector: 'app-server' }),
+    discoverConfig: false,
+    toolOptions: { executable: 'never-execute-this' },
+  });
+  assert.deepEqual(inspected.values, values);
 });

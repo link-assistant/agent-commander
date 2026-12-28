@@ -12,6 +12,7 @@
  */
 
 import {
+  usesConnectorHost,
   resolveConfig,
   inspectConfig,
   scopedOptions,
@@ -101,10 +102,7 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @returns {Object} Agent controller with start, stop, and utility methods
  */
 export function agent(options) {
-  if (
-    (options?.connector !== undefined && options.connector !== 'cli') ||
-    options?.connectorConfig !== undefined
-  ) {
+  if (usesConnectorHost(options)) {
     return connectorController(options);
   }
   const resolved = resolveConfig(options);
