@@ -24,7 +24,7 @@ path = "src/bin/stop_agent.rs"
 [dependencies]
 command-stream = { version = "3.0.0", default-features = false }
 indexmap = { version = "2.15.0", features = ["serde"] }
-link-assistant-conversation = "0.2.0"
+link-assistant-conversation = "0.2.1"
 links-notation = { version = "0.35.1", default-features = false }
 lino-arguments = { version = "0.6.0", default-features = false }
 lino-objects-codec = "1.1.4"

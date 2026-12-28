@@ -11,19 +11,13 @@ on:
     paths:
       - '.github/**'
       - '**.sh'
-      - 'scripts/shared/rerun-unacquired.mjs'
-      - 'scripts/shared/github-api.mjs'
-      - 'scripts/shared/detect-code-changes*.mjs'
-      - 'scripts/shared/check-workflow-jobs.rb'
+      - 'scripts/**'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
       - '.github/**'
       - '**.sh'
-      - 'scripts/shared/rerun-unacquired.mjs'
-      - 'scripts/shared/github-api.mjs'
-      - 'scripts/shared/detect-code-changes*.mjs'
-      - 'scripts/shared/check-workflow-jobs.rb'
+      - 'scripts/**'
   workflow_dispatch:
 
 # Least-privilege default; these jobs only need to read the checked-out tree.
@@ -55,7 +49,7 @@ jobs:
         with:
           node-version: "24.x"
 
-      - run: node --test scripts/shared/detect-code-changes.test.mjs
+      - run: node --test scripts/*/*.test.mjs
 
       - name: Check workflow job configuration
         run: ruby scripts/shared/check-workflow-jobs.rb .github/workflows

@@ -9,7 +9,8 @@
  * - lino-arguments: Unified configuration from CLI args, env vars, and .lenv files
  */
 
-import { readFileSync, writeFileSync } from 'fs';
+import { updateCargoToml } from './update-version.mjs';
+import { readFileSync } from 'fs';
 
 // Load use-m dynamically
 const { use } = eval(
@@ -84,19 +85,6 @@ function calculateNewVersion(current, bumpType) {
     default:
       throw new Error(`Invalid bump type: ${bumpType}`);
   }
-}
-
-/**
- * Update version in Cargo.toml
- * @param {string} newVersion
- */
-function updateCargoToml(newVersion) {
-  let cargoToml = readFileSync('Cargo.toml', 'utf-8');
-  cargoToml = cargoToml.replace(
-    /^(version\s*=\s*")[^"]+(")/m,
-    `$1${newVersion}$2`
-  );
-  writeFileSync('Cargo.toml', cargoToml, 'utf-8');
 }
 
 try {

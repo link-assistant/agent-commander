@@ -12,6 +12,7 @@
  * - lino-arguments: Unified configuration from CLI args, env vars, and .lenv files
  */
 
+import { updateCargoToml } from "./update-version.mjs";
 import {
   readFileSync,
   writeFileSync,
@@ -81,7 +82,7 @@ function setOutput(key, value) {
     appendFileSync(outputFile, `${key}=${value}\n`);
   }
   // Also log for visibility
-  console.log(`::set-output name=${key}::${value}`);
+  console.log(`Output: ${key}=${value}`);
 }
 
 /**
@@ -139,20 +140,6 @@ function calculateNewVersion(current, bumpType) {
     default:
       throw new Error(`Invalid bump type: ${bumpType}`);
   }
-}
-
-/**
- * Update version in Cargo.toml
- * @param {string} newVersion
- */
-function updateCargoToml(newVersion) {
-  let cargoToml = readFileSync("Cargo.toml", "utf-8");
-  cargoToml = cargoToml.replace(
-    /^(version\s*=\s*")[^"]+(")/m,
-    `$1${newVersion}$2`,
-  );
-  writeFileSync("Cargo.toml", cargoToml, "utf-8");
-  console.log(`Updated Cargo.toml to version ${newVersion}`);
 }
 
 /**
@@ -322,7 +309,10 @@ async function main() {
     collectChangelog(newVersion);
 
     // Stage Cargo.toml, collected changelog, and removed fragments
-    await checked($`git add Cargo.toml CHANGELOG.md changelog.d`, "git add");
+    await checked(
+      $`git add Cargo.toml Cargo.lock CHANGELOG.md changelog.d`,
+      "git add",
+    );
     assertReleaseMetadata("rust");
 
     // command-stream returns non-zero exit codes instead of throwing. Exit 1
