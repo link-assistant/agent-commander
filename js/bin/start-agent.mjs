@@ -77,10 +77,14 @@ function createStdioApprovalBridge(json) {
     });
 }
 
-function reportResult(result, { resultJson, resultLino }) {
-  if (resultJson || resultLino) {
+function collectingResult({ resultJson, resultLino }) {
+  return resultJson || resultLino;
+}
+
+function reportResult(result, options) {
+  if (collectingResult(options)) {
     const response = runResult(result);
-    report(response, resultJson && !resultLino);
+    report(response, options.resultJson);
     if (!response.success) {
       return result.errorType === 'timeout' ? 124 : result.exitCode || 1;
     }
@@ -160,7 +164,8 @@ async function main() {
     await agentController.start({
       dryRun: options.dryRun,
       detached: options.detached,
-      attached: (options.attached ?? !options.detached) && !options.resultJson,
+      attached:
+        (options.attached ?? !options.detached) && !collectingResult(options),
       timeoutMs: options.timeoutMs,
       closeTimeoutMs: options.closeTimeoutMs,
     });

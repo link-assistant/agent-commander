@@ -42,5 +42,17 @@
   {
     "args": ["--tool", "claude", "--config-lino", "defaults prompt \"\"\ntool claude native env EMPTY \"\"", "--json", "--json=false", "--model=cli-model"],
     "values": {"model": "cli-model", "json": false, "prompt": "[REDACTED]", "native.env.EMPTY": "[REDACTED]"}
+  },
+  {
+    "args": ["--tool", "claude", "--config-lino", "defaults result-lino true", "--result-json"],
+    "values": {"result-lino": false, "result-json": true, "json": true}
+  },
+  {
+    "args": ["--tool", "claude", "--config-lino", "defaults result-json true", "--result"],
+    "values": {"result-json": false, "result-lino": true, "json": true}
+  },
+  {
+    "args": ["--tool", "claude", "--result", "--result-json"],
+    "values": {"result-lino": false, "result-json": true, "json": true}
   }
 ]

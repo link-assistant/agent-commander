@@ -2,6 +2,7 @@ import { createConfigContext } from 'lino-arguments/pure';
 import { readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { userHomeDir } from '../utils/home-dir.mjs';
+import { otherResultFormat } from './settings.mjs';
 import { canonicalTool, parseConfigDocument } from './document.mjs';
 
 const defaults = {
@@ -89,6 +90,14 @@ function files(options) {
   return layers;
 }
 
+function assign(result, key, record) {
+  const other = otherResultFormat(key);
+  if (other && record.value === true) {
+    result.set(other, { ...record, value: false });
+  }
+  result.set(key, record);
+}
+
 function applyLayer(result, records, tool) {
   for (const scope of [undefined, canonicalTool(tool)]) {
     for (const { key, value, source, line, tool: target } of records) {
@@ -98,7 +107,7 @@ function applyLayer(result, records, tool) {
       if (value === undefined) {
         result.delete(key);
       } else {
-        result.set(key, { value, source, line });
+        assign(result, key, { value, source, line });
       }
     }
   }
@@ -191,7 +200,7 @@ export function mergeLayers(options, explicit, inspect, useDefaults = true) {
     return null;
   }
   for (const [key, record] of explicit) {
-    result.set(key, record);
+    assign(result, key, record);
   }
   return useDefaults ? withDefaults(result, tool) : result;
 }

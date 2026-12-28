@@ -3,7 +3,7 @@
  * Simple argument parser without external dependencies
  */
 
-import { booleans, optionKeys } from './config/settings.mjs';
+import { booleans, optionKeys, otherResultFormat } from './config/settings.mjs';
 import { validateDockerOptions } from './docker.mjs';
 import { validateTimeout } from './run-deadline.mjs';
 import {
@@ -129,6 +129,10 @@ function parseBooleanFlag(options, key) {
   ) {
     throw new Error(`--${name} expects true or false`);
   }
+  const other = otherResultFormat(name);
+  if (other && value !== 'false') {
+    delete options[other];
+  }
   options[name] = value !== 'false';
   return true;
 }
@@ -223,9 +227,6 @@ function parsePermissionFlags(parsed) {
  */
 export function parseStartAgentArgs(args, explicitOnly = false) {
   const parsed = parseArgs(args);
-  if (parsed['result-lino']) {
-    parsed['result-json'] = true;
-  }
   const webAccess = getOptionValues(parsed, 'web-access').at(-1);
 
   const options = {
@@ -253,7 +254,9 @@ export function parseStartAgentArgs(args, explicitOnly = false) {
       .filter((value) => value !== undefined),
     webAccess:
       webAccess === 'true' ? true : webAccess === 'false' ? false : webAccess,
-    json: [parsed.json, parsed['result-json']].includes(true),
+    json: [parsed.json, parsed['result-json'], parsed['result-lino']].includes(
+      true
+    ),
     resultLino: parsed['result-lino'],
     resultJson: parsed['result-json'] === true,
     jsonSchema: parsed['json-schema'],
@@ -560,7 +563,7 @@ Examples:
 
 function validateRunOptions(options, errors) {
   if (
-    options.resultJson &&
+    (options.resultJson || options.resultLino) &&
     (options.detached || options.isolation === 'screen' || options.approveEach)
   ) {
     errors.push(

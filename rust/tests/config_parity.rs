@@ -219,6 +219,27 @@ fn nested_settings_share_the_schema_and_provenance() {
             ["native.agents.max_concurrent_threads_per_session"],
         256
     );
+    let launch = scope
+        .resolve(
+            "claude",
+            Path::new("."),
+            &json!({
+                "json-schema": {"type": "object"}, "mcp-config": {"mcpServers": {}}
+            }),
+        )
+        .unwrap()
+        .options()
+        .unwrap()
+        .0
+        .launch;
+    assert_eq!(
+        notation::parse(&launch.json_schema.unwrap()).unwrap()["type"],
+        "object"
+    );
+    assert_eq!(
+        notation::parse(&launch.mcp_config.unwrap()).unwrap()["mcpServers"],
+        json!({})
+    );
     let reset = json!({"defaults":{"json":false,"model":null}});
     for input in [notation::stringify_line(&reset).unwrap(), reset.to_string()] {
         scope.inline = vec![input];

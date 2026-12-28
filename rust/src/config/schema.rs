@@ -5,6 +5,14 @@ use crate::tools::{
 };
 use serde_json::{json, Value};
 
+pub fn other_result_format(key: &str) -> Option<&'static str> {
+    match key {
+        "result-lino" => Some("result-json"),
+        "result-json" => Some("result-lino"),
+        _ => None,
+    }
+}
+
 pub const BOOLS: &[&str] = &[
     "strict-mcp-config",
     "json",

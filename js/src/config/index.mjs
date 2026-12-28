@@ -20,7 +20,7 @@ export function resolveConfig(options, source = 'api', inspect = false) {
     if (source === 'cli') {
       return {
         ...options,
-        json: options.json || options.resultJson || false,
+        json: options.json || options.resultJson || options.resultLino || false,
         readOnly: options.readOnly || options.planOnly || false,
       };
     }
@@ -32,9 +32,6 @@ export function resolveConfig(options, source = 'api', inspect = false) {
       : { useConnectorHost: true };
   }
   const effective = effectiveOptions(options, settings);
-  if (effective.resultLino) {
-    effective.resultJson = true;
-  }
   validateConfig(effective, settings);
   return inspect ? describeSettings(settings) : effective;
 }

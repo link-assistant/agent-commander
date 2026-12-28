@@ -230,6 +230,9 @@ impl ConfigScope {
                             .ok_or("expected list of strings")
                     })
                     .collect::<Result<Vec<_>, _>>()?,
+                Value::Object(_) if matches!(key.as_str(), "json-schema" | "mcp-config") => {
+                    vec![crate::notation::stringify_line(value)?]
+                }
                 Value::String(s) => vec![s.clone()],
                 Value::Number(_) | Value::Bool(_) => vec![value.to_string()],
                 Value::Null => vec![],
@@ -288,6 +291,12 @@ impl EffectiveConfig {
         if value.is_null() {
             self.settings.shift_remove(key);
         } else {
+            if value == true {
+                if let Some(other) = schema::other_result_format(key) {
+                    self.settings
+                        .insert(other.into(), (Value::Bool(false), at.clone()));
+                }
+            }
             self.settings.insert(key.into(), (value, at));
         }
     }

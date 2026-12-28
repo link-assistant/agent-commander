@@ -110,9 +110,11 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
                 && matches!(value, "true" | "false")
                 && (positive == name || !key.contains('='))
             {
-                parsed
-                    .flags
-                    .retain(|flag| flag.strip_prefix("no-").unwrap_or(flag) != positive);
+                let other = crate::config::schema::other_result_format(name);
+                parsed.flags.retain(|flag| {
+                    let flag = flag.strip_prefix("no-").unwrap_or(flag);
+                    flag != positive && (value == "false" || Some(flag) != other)
+                });
                 parsed.flags.push(if value == "false" {
                     format!("no-{name}")
                 } else {

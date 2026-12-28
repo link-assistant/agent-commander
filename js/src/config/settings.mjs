@@ -2,6 +2,16 @@ import { URL } from 'node:url';
 import { jsonSchemaArg } from '../tools/launch-options.mjs';
 import { validateTimeout } from '../run-deadline.mjs';
 
+// Both flags select the same response envelope, in different encodings.
+export function otherResultFormat(key) {
+  if (key === 'result-json') {
+    return 'result-lino';
+  }
+  if (key === 'result-lino') {
+    return 'result-json';
+  }
+}
+
 export const booleans = new Set([
   'json',
   'result-json',
