@@ -74,7 +74,7 @@ export function connectorArgs(o) {
   if (o.connector === 'app-server' && o.tool === 'codex') {
     const args = ['app-server', '--listen', 'stdio://', ...extra];
     if (o.mcpConfig !== undefined && o.mcpConfig !== null) {
-      args.push('-c', codexMcpServersOverride(o.mcpConfig));
+      args.push('-c', codexMcpServersOverride(o.mcpConfig, o.workingDirectory));
     }
     if (o.webAccess !== undefined) {
       args.push('-c', `web_search="${o.webAccess ? 'live' : 'disabled'}"`);

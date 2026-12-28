@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 pub enum StartAction {
     /// Print help without reading configuration.
     Help,
+    /// Use the registered connector host selected by scoped settings.
+    Connector,
     /// Print the redacted configuration or standalone check result.
     Print(Value),
     /// Launch a new agent.
@@ -18,6 +20,8 @@ pub enum StartAction {
         start: AgentStartOptions,
         /// Emit a single response instead of streaming.
         result_json: bool,
+        /// Print the response as Links Notation.
+        result_lino: bool,
     },
 }
 
@@ -66,10 +70,16 @@ impl EffectiveConfig {
 /// Resolve CLI arguments, including optional discovery. No agent is started.
 pub fn configure_start(args: &[String]) -> Result<StartAction, String> {
     let parsed = crate::parse_args(args);
+    if parsed
+        .get("format")
+        .is_some_and(|v| !matches!(v.as_str(), "lino" | "json"))
+    {
+        return Err("--format expects lino or json".into());
+    }
     if parsed.has_flag("help") || parsed.has_flag("h") {
         return Ok(StartAction::Help);
     }
-    for key in ["config", "config-lino", "profile", "check-config"] {
+    for key in ["config", "config-lino", "profile", "check-config", "format"] {
         if parsed.flags.iter().any(|name| name == key)
             || parsed.get_all(key).iter().any(String::is_empty)
         {
@@ -100,6 +110,14 @@ pub fn configure_start(args: &[String]) -> Result<StartAction, String> {
         .or_else(|| inspect.then_some("."))
         .ok_or("--working-directory is required")?;
     let mut effective = scope.layers(tool, Path::new(cwd))?;
+    if parsed
+        .get("connector")
+        .map(String::as_str)
+        .or_else(|| effective.get("connector").as_str())
+        .is_some_and(|id| !matches!(id, "cli" | "app-server" | "rpc"))
+    {
+        return Ok(StartAction::Connector);
+    }
     let legacy = crate::cli_parser::start_options(parsed.clone());
     if !legacy.generation_option_errors.is_empty() {
         return Err(legacy.generation_option_errors.join("\n"));
@@ -129,6 +147,7 @@ pub fn configure_start(args: &[String]) -> Result<StartAction, String> {
         return Ok(StartAction::Run {
             start: adapter::run_options(&legacy),
             result_json: legacy.result_json,
+            result_lino: parsed.get_bool("result-lino"),
             options: Box::new(adapter::controller_options(legacy, env)),
         });
     }
@@ -142,5 +161,6 @@ pub fn configure_start(args: &[String]) -> Result<StartAction, String> {
         options: Box::new(options),
         start,
         result_json: effective.get("result-json") == true,
+        result_lino: effective.get("result-lino") == true,
     })
 }

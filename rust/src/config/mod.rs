@@ -16,8 +16,11 @@
 //! ```
 
 mod adapter;
+mod arguments;
+pub use arguments::normalize_arguments;
 mod cli;
 mod document;
+mod object;
 pub(crate) mod schema;
 
 pub(crate) use adapter::connector_command;
@@ -158,7 +161,9 @@ impl ConfigScope {
             if self.trust_project_config {
                 docs.push(read_file(&cwd.join(".agent-commander/config.lino"), true)?);
             }
-            if let Some(path) = env_path("AGENT_COMMANDER_CONFIG") {
+            let overlay = lino_arguments::getenv("AGENT_COMMANDER_CONFIG", "");
+            if !overlay.is_empty() {
+                let path = PathBuf::from(overlay);
                 docs.push(read_file(&path, false)?);
             }
         }
@@ -328,7 +333,11 @@ impl EffectiveConfig {
                 .entry(key.into())
                 .or_insert_with(|| (value, Source::new("default", 0)));
         }
-        for (key, required) in [("plan-only", "read-only"), ("result-json", "json")] {
+        for (key, required) in [
+            ("plan-only", "read-only"),
+            ("result-json", "json"),
+            ("result-lino", "json"),
+        ] {
             if self.get(key) == true && self.get(required) != true {
                 self.settings
                     .insert(required.into(), self.settings[key].clone());

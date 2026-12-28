@@ -9,6 +9,10 @@ use agent_commander::{
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = agent_commander::config::normalize_arguments(&args).unwrap_or_else(|error| {
+        eprintln!("Error: {error}");
+        std::process::exit(1)
+    });
     let options = parse_stop_agent_args(&args);
 
     // Show help if requested

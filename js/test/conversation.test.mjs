@@ -1,3 +1,4 @@
+import { parseNotation, stringifyNotation } from '../src/notation.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -221,7 +222,7 @@ END
       assert.match(replay, /first answer.*second answer.*third answer/s);
       assert.match(replay, /provider private data/);
       assert.deepEqual(
-        JSON.parse(await conversation(['inspect', third])).sessions,
+        parseNotation(await conversation(['inspect', third])).sessions,
         ['tid', 'cid']
       );
     });
@@ -285,8 +286,8 @@ with sqlite3.connect(sys.argv[1]) as db:
         '--format',
         'xml',
       ];
-      const { snapshot } = JSON.parse(await conversation(args));
-      assert.equal(JSON.parse(await conversation(args)).snapshot, snapshot);
+      const { snapshot } = parseNotation(await conversation(args));
+      assert.equal(parseNotation(await conversation(args)).snapshot, snapshot);
       await conversation(['sync', vault, copy]);
       await conversation(['sync', vault, copy]);
       await conversation(['restore', copy, restore, '--snapshot', snapshot]);
@@ -308,7 +309,9 @@ with sqlite3.connect(sys.argv[1]) as db:
         await readFile(join(restore, '1-claude', 'a.bin')),
         Buffer.from([0, 255])
       );
-      const manifest = JSON.parse(await readFile(join(copy, snapshot), 'utf8'));
+      const manifest = parseNotation(
+        await readFile(join(copy, snapshot), 'utf8')
+      );
       await writeFile(join(copy, manifest.entries[0].original[0]), 'changed');
       await assert.rejects(conversation(['verify', copy]), /Checksum/);
     });
@@ -459,7 +462,7 @@ child: agent.value.string '"${value}"'
         '--mode',
         'converted',
       ];
-      const { snapshot } = JSON.parse(await conversation(args));
+      const { snapshot } = parseNotation(await conversation(args));
       await conversation(['restore', vault, restore, '--snapshot', snapshot]);
       const base = join(restore, '0-agent', 'agent');
       assert.match(
@@ -521,10 +524,10 @@ test(
         '--mode',
         'original',
       ];
-      const first = JSON.parse(await conversation(args));
+      const first = parseNotation(await conversation(args));
       assert.equal(first.files, 2);
       await writeFile(file, 'next revision');
-      const next = JSON.parse(await conversation(args));
+      const next = parseNotation(await conversation(args));
       assert.notEqual(first.snapshot, next.snapshot);
       await conversation([
         'restore',
@@ -537,7 +540,7 @@ test(
         await readFile(join(target, '0-codex', '.codex', 'data'), 'utf8'),
         'previous revision'
       );
-      const manifest = JSON.parse(
+      const manifest = parseNotation(
         await readFile(join(vault, next.snapshot), 'utf8')
       );
       await writeFile(join(vault, manifest.entries[1].original[0]), 'broken');
@@ -573,7 +576,7 @@ test(
           password: 'credentials',
         })
       );
-      const { snapshot, files } = JSON.parse(
+      const { snapshot, files } = parseNotation(
         await conversation([
           'backup',
           vault,
@@ -590,7 +593,7 @@ test(
       assert.equal(files, 1);
       const manifest = await readFile(join(vault, snapshot), 'utf8');
       assert.doesNotMatch(manifest, /hidden-name|auth.json/);
-      const [entry] = JSON.parse(manifest).entries;
+      const [entry] = parseNotation(manifest).entries;
       assert.equal(entry.original, undefined);
       const text = await readFile(
         join(vault, entry.converted[0].objects[0]),
@@ -613,7 +616,7 @@ test(
       await writeFile(join(root, 'session.json.0.lino'), 'generated file');
       const vault = join(dir, 'vault');
       const target = join(dir, 'restore');
-      const receipt = JSON.parse(
+      const receipt = parseNotation(
         await conversation(['backup', vault, '--source', `opencode=${root}`])
       );
       await conversation([
@@ -736,7 +739,9 @@ test('Antigravity keeps native steps and replays one complete reply under the fi
     ['export', 'agy', '-', '@.json'],
     events.map((e) => JSON.stringify(e)).join('\n')
   );
-  const info = JSON.parse(await conversation(['inspect', '@.json'], archive));
+  const info = parseNotation(
+    await conversation(['inspect', '@.json'], archive)
+  );
   assert.equal(info.root.id, 'final');
   assert.equal(info.messages, 2);
   assert.deepEqual(
@@ -843,7 +848,7 @@ test(
       ]) {
         await writeFile(join(hive, name), 'state');
       }
-      const plan = JSON.parse(
+      const plan = parseNotation(
         await conversation([
           'backup',
           join(dir, 'vault'),
@@ -883,7 +888,7 @@ test(
       await writeFile(secrets, 'private-name\n');
       const vault = join(dir, 'audit');
       const run = async (...flags) => {
-        const receipt = JSON.parse(
+        const receipt = parseNotation(
           await conversation([
             'backup',
             vault,
@@ -899,7 +904,7 @@ test(
           ])
         );
         assert.equal(receipt.files, 1);
-        const manifest = JSON.parse(
+        const manifest = parseNotation(
           await readFile(join(vault, receipt.snapshot), 'utf8')
         );
         return readFile(
@@ -1018,7 +1023,7 @@ test(
       }
       const vault = join(dir, 'vault');
       const target = join(dir, 'target');
-      const { snapshot } = JSON.parse(
+      const { snapshot } = parseNotation(
         await conversation([
           'backup',
           vault,
@@ -1047,7 +1052,7 @@ test(
         ),
         /legacy/
       );
-      const audit = JSON.parse(
+      const audit = parseNotation(
         await conversation([
           'backup',
           vault,
@@ -1082,5 +1087,55 @@ test(
     );
     assert.doesNotMatch(archive, /tool-value|row-value/);
     assert.match(archive, /REDACTED/);
+  }
+);
+
+test(
+  'LiNo native input, reports, history and manifests retain explicit JSON support',
+  unix,
+  async () => {
+    const native = { role: 'user', content: 'line one\nline two' };
+    await assert.rejects(
+      conversation(['record', '-', '--tool', 'codex', '--prompt', 'hello']),
+      /requires a new output file/
+    );
+    const archive = await conversation(
+      ['export', 'codex', '-', '-'],
+      stringifyNotation(native)
+    );
+    const inspect = await conversation(['inspect', '-'], archive);
+    assert.match(inspect, /^\(/);
+    assert.deepEqual(
+      parseNotation(inspect),
+      JSON.parse(await conversation(['inspect', '-', '--json'], archive))
+    );
+    const replay = await conversation(['replay', '-'], archive);
+    assert.match(replay, /^\(/);
+    assert.deepEqual(
+      parseNotation(replay),
+      JSON.parse(await conversation(['replay', '-', '--json'], archive))
+    );
+    await temporary(async (dir) => {
+      const root = join(dir, 'source');
+      await mkdir(root);
+      await writeFile(join(root, 'data'), 'keep this');
+      const vault = join(dir, 'vault');
+      const args = [
+        'backup',
+        vault,
+        '--source',
+        `codex=${root}`,
+        '--mode',
+        'original',
+      ];
+      const current = parseNotation(await conversation(args));
+      const legacy = JSON.parse(await conversation([...args, '--json']));
+      assert.match(current.snapshot, /\.lino$/);
+      assert.match(legacy.snapshot, /\.json$/);
+      assert.deepEqual(
+        parseNotation(await conversation(['verify', vault])).verified,
+        [current.snapshot, legacy.snapshot].sort()
+      );
+    });
   }
 );

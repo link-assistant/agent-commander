@@ -2,6 +2,9 @@
 // may bill for model usage or change files. Use a disposable working directory.
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { parseNotation, stringifyNotation } from "../../js/src/notation.mjs";
+
+const serialize = process.argv.includes("--json") ? JSON.stringify : stringifyNotation;
 import {
   connectAgent,
   listConnectors,
@@ -125,7 +128,7 @@ async function run(test) {
     await session.close();
   }
   console.log(
-    JSON.stringify({
+    serialize({
       tool,
       connector,
       version: probe.version ?? probe.server,
@@ -137,15 +140,15 @@ async function run(test) {
 
 if (process.argv[2] === "--list") {
   for (const { tool, id: connector } of listConnectors())
-    console.log(JSON.stringify({ tool, connector }));
+    console.log(serialize({ tool, connector }));
 } else if (process.env.RUN_AGENT_CONNECTORS === "1" && process.argv[2]) {
-  const tests = JSON.parse(await readFile(process.argv[2], "utf8"));
+  const tests = parseNotation(await readFile(process.argv[2], "utf8"));
   for (const test of tests) {
     try {
       await run(test);
     } catch (error) {
       console.error(
-        JSON.stringify({
+        serialize({
           tool: test.tool,
           connector: test.connector,
           pass: false,
@@ -158,6 +161,6 @@ if (process.argv[2] === "--list") {
   }
 } else {
   throw Error(
-    "List with --list. To use real agents set RUN_AGENT_CONNECTORS=1 and pass an explicit JSON array file.",
+    "List with --list. To use real agents set RUN_AGENT_CONNECTORS=1 and pass a LiNo or JSON array file.",
   );
 }

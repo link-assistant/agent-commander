@@ -98,6 +98,15 @@ impl Agent {
                 files.push(("append-system-prompt.txt", text));
             }
         }
+        // A LiNo document may contain credentials. Give native path-capable
+        // tools the converted file in the same private directory as the prompt.
+        if matches!(options.tool.as_str(), "claude" | "qwen")
+            && options.launch.mcp_config != self.options.launch.mcp_config
+        {
+            if let Some(document) = options.launch.mcp_config.take() {
+                files.push(("mcp.json", document));
+            }
+        }
         if let Some(schema) = checked_claude_schema {
             files.push(("schema.json", schema));
         } else if schema_tool && options.launch.json_schema_file.is_none() {
@@ -117,6 +126,15 @@ impl Agent {
                 "system-prompt.txt" => options.launch.system_prompt_file = Some(path),
                 "append-system-prompt.txt" => {
                     options.launch.append_system_prompt_file = Some(path);
+                }
+                "mcp.json" => {
+                    if options.isolation == "docker" {
+                        options
+                            .docker
+                            .args
+                            .extend(["-v".into(), format!("{path}:{path}:ro")]);
+                    }
+                    options.launch.mcp_config = Some(path);
                 }
                 _ => options.launch.json_schema_file = Some(path),
             }

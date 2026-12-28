@@ -9,6 +9,7 @@ pub const BOOLS: &[&str] = &[
     "strict-mcp-config",
     "json",
     "result-json",
+    "result-lino",
     "verbose",
     "replay-user-messages",
     "read-only",
@@ -243,11 +244,20 @@ pub(super) fn typed(
             return Err("invalid screen name".into())
         }
         "reasoning-effort" if !identifier(value) => return Err("invalid level name".into()),
-        "json-schema" if !serde_json::from_str::<Value>(value).is_ok_and(|v| v.is_object()) => {
+        "json-schema" if !crate::notation::parse(value).is_ok_and(|v| v.is_object()) => {
             return Err("expected a JSON Schema object".into())
         }
         "gateway-token-env" if !is_valid_env_name(value) => {
             return Err("invalid environment variable name".into())
+        }
+        "endpoint"
+            if ["/", "unix://", "ws://", "wss://"]
+                .iter()
+                .any(|prefix| value.starts_with(prefix))
+                && !value.contains(['@', '\\', '?', '#'])
+                && !value.contains(char::is_whitespace) =>
+        {
+            return Ok(value.into())
         }
         "gateway-base-url" | "gateway-router" | "endpoint" => {
             if value.contains(['@', '\\']) {
@@ -258,9 +268,9 @@ pub(super) fn typed(
             return Ok(value.into());
         }
         "isolation" => &["none", "screen", "docker"],
-        "connector" => &["cli", "app-server", "rpc"],
-        "protocol" => &["stdio", "http", "json-rpc", "rpc"],
-        "transport" => &["stdio", "http"],
+        "connector" | "protocol" | "transport" if !value.split('.').all(identifier) => {
+            return Err("invalid identifier".into())
+        }
         "permission-mode" => &["ask"],
         "approval-mode" => &["never", "on-request", "on-failure", "untrusted"],
         "sandbox" => &["read-only", "workspace-write", "danger-full-access"],

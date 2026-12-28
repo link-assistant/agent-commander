@@ -14,6 +14,7 @@ pub struct ParseError {
 /// JSON Output Stream class
 /// Processes streaming output and emits parsed JSON messages
 pub struct JsonOutputStream {
+    pub(super) lino: bool,
     buffer: String,
     scanner: JsonRecordScanner,
     messages: Vec<Value>,
@@ -45,6 +46,7 @@ impl JsonOutputStream {
     /// Create a new JSON output stream processor
     pub fn new() -> Self {
         Self {
+            lino: false,
             buffer: String::new(),
             scanner: JsonRecordScanner::new(),
             messages: Vec::new(),
@@ -118,7 +120,7 @@ impl JsonOutputStream {
         } else {
             text.split_terminator('\n').collect()
         };
-        for line in lines {
+        for &line in &lines {
             if last && line.trim().is_empty() {
                 continue;
             }
@@ -128,10 +130,25 @@ impl JsonOutputStream {
             }
         }
 
-        let mut events = self.scanner.write(text);
-        if last {
-            events.extend(self.scanner.flush());
-        }
+        let events = if self.lino {
+            lines
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .map(|line| match crate::notation::parse(line) {
+                    Ok(value) => JsonRecordEvent::Json {
+                        value,
+                        raw: line.into(),
+                    },
+                    Err(_) => JsonRecordEvent::Invalid(line.into()),
+                })
+                .collect()
+        } else {
+            let mut events = self.scanner.write(text);
+            if last {
+                events.extend(self.scanner.flush());
+            }
+            events
+        };
 
         let mut new_messages = Vec::new();
         for event in events {

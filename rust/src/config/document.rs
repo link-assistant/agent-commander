@@ -105,6 +105,15 @@ impl Document<'_> {
 }
 
 pub(super) fn parse(text: &str, source: &str) -> Result<Vec<Record>, String> {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('{')
+        || trimmed.starts_with("(o:")
+        || trimmed
+            .strip_prefix('(')
+            .is_some_and(|s| s.trim_start_matches([' ', '\t']).starts_with(['\r', '\n']))
+    {
+        return super::object::parse(text, source);
+    }
     let roots = parse_lino_to_links(text).map_err(|e| parser_error(source, &e))?;
     let concrete = parse_lino_to_cst(text).map_err(|e| parser_error(source, &e))?;
     // One token per decoded ID, in document order (including quoted IDs).

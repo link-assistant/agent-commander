@@ -5,6 +5,7 @@ import { validateTimeout } from '../run-deadline.mjs';
 export const booleans = new Set([
   'json',
   'result-json',
+  'result-lino',
   'strict-mcp-config',
   'web-access',
   'gateway-standalone-web-search',
@@ -40,9 +41,6 @@ const durations = new Set([
 const choices = {
   isolation: ['none', 'screen', 'docker'],
   'approval-mode': ['never', 'on-request', 'on-failure', 'untrusted'],
-  connector: ['cli', 'app-server', 'rpc'],
-  protocol: ['stdio', 'json-rpc', 'rpc', 'http'],
-  transport: ['stdio', 'http'],
 };
 const strings = [
   'prompt',
@@ -67,6 +65,9 @@ const strings = [
   'screen-name',
   'container-name',
   'endpoint',
+  'connector',
+  'protocol',
+  'transport',
 ];
 export const optionKeys = [
   ...booleans,
@@ -156,6 +157,19 @@ function checkUrl(value, at) {
 }
 
 function checkText(key, value, at) {
+  if (
+    ['connector', 'protocol', 'transport'].includes(key) &&
+    !/^[a-z0-9][a-z0-9_.-]*$/i.test(value)
+  ) {
+    throw new Error(`${at}: invalid identifier`);
+  }
+  if (
+    key === 'endpoint' &&
+    /^(?:unix:\/\/|\/|wss?:\/\/)/.test(value) &&
+    !/[?#@\\\s]/.test(value)
+  ) {
+    return;
+  }
   if (['gateway-base-url', 'gateway-router', 'endpoint'].includes(key)) {
     checkUrl(value, at);
   }

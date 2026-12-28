@@ -1,3 +1,4 @@
+import { parseNotation } from './notation.mjs';
 import { buildChildEnvironment, normalizeExtraArgs } from './tools/shell.mjs';
 
 const WEB_TOOLS = ['webfetch', 'websearch'];
@@ -162,11 +163,13 @@ export function claudeWebArgs(enabled, extraArgs) {
 }
 
 function permissionPolicy(value, rules) {
-  const policy = value ? JSON.parse(value) : {};
+  const policy = value?.trimStart().startsWith('(')
+    ? parseNotation(value)
+    : JSON.parse(value || '{}');
   const base = typeof policy === 'string' ? { '*': policy } : policy;
   if (!base || typeof base !== 'object' || Array.isArray(base)) {
     throw new TypeError(
-      'Web permission configuration must be a JSON object or a permission action'
+      'Web permission configuration must be a LiNo or JSON object or a permission action'
     );
   }
   // OpenCode matches the last applicable rule, including wildcard tool names.

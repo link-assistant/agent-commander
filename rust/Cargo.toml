@@ -26,10 +26,12 @@ command-stream = { version = "3.0.0", default-features = false }
 indexmap = { version = "2.15.0", features = ["serde"] }
 link-assistant-conversation = "0.2.0"
 links-notation = { version = "0.35.1", default-features = false }
+lino-arguments = { version = "0.6.0", default-features = false }
+lino-objects-codec = "1.1.4"
 lopdf = { version = "0.48.0", default-features = false }
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["full"] }
 

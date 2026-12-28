@@ -1,3 +1,4 @@
+import { parseNotation } from './notation.mjs';
 /**
  * Structured output: the final answer shaped by the `jsonSchema` launch
  * option (issue #57). Claude reports it as `structured_output` and Qwen as
@@ -6,17 +7,19 @@
  */
 
 /**
- * Parse JSON text, or return null.
- * @param {string|null|undefined} text - JSON text
+ * Parse structured text, or return null.
+ * @param {string|null|undefined} text - LiNo or JSON text
  * @returns {*} Parsed value or null
  */
-function parseJsonText(text) {
+function parseStructuredText(text) {
   const trimmed = (text ?? '').trim();
   if (!trimmed) {
     return null;
   }
   try {
-    return JSON.parse(trimmed);
+    return trimmed.startsWith('(')
+      ? parseNotation(trimmed)
+      : JSON.parse(trimmed);
   } catch {
     return null;
   }
@@ -80,5 +83,5 @@ export function extractStructuredOutput({
   }
   // `codex exec --json` streams items; without `--json` stdout is the
   // final message itself.
-  return parseJsonText(lastCodexAgentMessage(messages) ?? plainOutput);
+  return parseStructuredText(lastCodexAgentMessage(messages) ?? plainOutput);
 }

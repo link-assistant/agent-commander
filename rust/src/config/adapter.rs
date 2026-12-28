@@ -223,9 +223,11 @@ impl EffectiveConfig {
             .map_err(|e| self.error("web-access", &e))?;
         if o.tool == "codex" {
             if let Some(mcp) = &o.launch.mcp_config {
-                crate::codex_mcp_servers_override(mcp).map_err(|_| {
-                    self.error("mcp-config", "expected an object containing mcpServers")
-                })?;
+                crate::notation::mcp_arg(mcp, &o.working_directory)
+                    .and_then(|arg| crate::codex_mcp_servers_override(&arg))
+                    .map_err(|_| {
+                        self.error("mcp-config", "expected an object containing mcpServers")
+                    })?;
             }
         }
         if let Some(gateway) = &o.launch.gateway {
@@ -257,7 +259,14 @@ impl EffectiveConfig {
 
     fn connection(&self, o: &AgentOptions, detached: bool) -> Result<(), String> {
         let endpoint = self.settings.contains_key("endpoint");
-        if endpoint && (o.tool != "opencode" || o.connector.is_some()) {
+        if endpoint
+            && (o.tool != "opencode"
+                || o.connector.is_some()
+                || !self
+                    .get("endpoint")
+                    .as_str()
+                    .is_some_and(|url| url.starts_with("http://") || url.starts_with("https://")))
+        {
             return Err(self.error("endpoint", "expected an OpenCode CLI HTTP(S) URL"));
         }
         let transport = if endpoint { "http" } else { "stdio" };

@@ -9,6 +9,7 @@ import {
   buildAgentTuiLaunch,
   captureAgentTui,
   normalizeTuiTranscript,
+  parseNotation,
 } from '../src/index.mjs';
 
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -144,8 +145,15 @@ for (const [index, tool] of tools.entries()) {
           },
         ],
         artifactDirectory,
+        frameFormat: index === 1 ? 'json' : 'lino',
       });
 
+      if (index <= 1) {
+        const name = index ? 'frames.json' : 'frames.lino';
+        const text = await readFile(join(artifactDirectory, name), 'utf8');
+        assert.match(text, index ? /^\[/ : /^\(/);
+        assert.strictEqual(parseNotation(text).length, capture.frames.length);
+      }
       assert.strictEqual(capture.exitCode, 0, tool);
       assert.strictEqual(capture.interactionCount, 3, tool);
       assert.ok(
@@ -255,6 +263,7 @@ test(
     await access(join(artifactDirectory, 'recording.gif'));
     await assert.rejects(access(join(artifactDirectory, 'session.cast')));
     await assert.rejects(access(join(artifactDirectory, 'frames.json')));
+    await assert.rejects(access(join(artifactDirectory, 'frames.lino')));
     await assert.rejects(access(join(artifactDirectory, 'transcript.txt')));
   }
 );

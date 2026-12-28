@@ -415,10 +415,13 @@ def main():
     parser.add_argument('--max-cpu', type=float, default=0.1)
     parser.add_argument('--min-age', type=int, default=60, help='minimum idle cleanup age in seconds')
     parser.add_argument('--protect-pid', type=int, action='append', help='protect a subtree')
-    parser.add_argument('--json', action='store_true')
+    parser.add_argument('--host-notation', action='store_true', help=argparse.SUPPRESS)
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--json', action='store_true', help='emit JSON instead of Links Notation')
+    output.add_argument('--text', action='store_true', help='emit the original key=value rows')
     parser.add_argument('--verbose', action='store_true')
     parser.add_argument('--pid', action='append', type=int)
-    parser.add_argument('--sessions', type=Path, help='Hive Mind session JSON array')
+    parser.add_argument('--sessions', help='Hive Mind session array in LiNo or JSON, inline or file')
     parser.add_argument('--db', type=Path, default=DATA/'opencode/opencode.db')
     parser.add_argument('--details', action='store_true', help='include private title, prompt and message excerpts')
     parser.add_argument('--port', type=int, help='local OpenCode server port')
@@ -465,10 +468,22 @@ def main():
         time.sleep(args.watch)
 
 
+def notation(op, data):
+    # Only the trusted worker issues codec requests. Session files are data.
+    print('@notation ' + json.dumps(dict(op=op, data=data)), flush=True)
+    reply = json.loads(sys.stdin.readline())
+    if 'error' in reply:
+        raise ValueError(reply['error'])
+    return reply['value']
+
+
 def snapshot(args, parser, rows, history):
-    sessions = json.loads(args.sessions.read_text()) if args.sessions else []
+    sessions = []
+    if args.sessions:
+        text = args.sessions if args.sessions.lstrip().startswith(('(', '[')) else Path(args.sessions).read_text(encoding='utf-8')
+        sessions = notation('parse', text) if args.host_notation else json.loads(text)
     if not isinstance(sessions,list) or not all(isinstance(s,dict) for s in sessions):
-        parser.error('expected a JSON array of task records')
+        parser.error('expected a LiNo or JSON array of task records')
     report = []
     db = api = None
     def warn(exc):
@@ -575,6 +590,8 @@ def snapshot(args, parser, rows, history):
             os.close(lock)
     if args.json:
         print(json.dumps(report), flush=True)
+    elif args.host_notation and not args.text:
+        print(notation('stringify', report), flush=True)
     else:
         if args.watch:
             print(f'snapshot={time.time()}')

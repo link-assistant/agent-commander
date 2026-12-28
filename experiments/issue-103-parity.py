@@ -17,7 +17,7 @@ def compare(cwd, args, overlay=False, valid=True):
                AGENT_COMMANDER_CONFIG='trial.lino' if overlay else '')
     reports = []
     for cli in COMMANDS:
-        run = subprocess.run([*cli, '--show-config', '--working-directory', str(cwd), *args],
+        run = subprocess.run([*cli, '--show-config', '--format', 'json', '--working-directory', str(cwd), *args],
                              env=env, cwd=cwd, text=True, capture_output=True, check=False)
         assert (run.returncode == 0) == valid, (cli, args, run.stderr)
         assert 'synthetic-private' not in run.stdout + run.stderr

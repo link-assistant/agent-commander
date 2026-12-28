@@ -6,6 +6,9 @@ import { once } from 'node:events';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { parseNotation, stringifyNotation } from '../src/notation.mjs';
 import { serve } from '../../experiments/connectors/server.mjs';
 import {
   agent,
@@ -179,10 +182,7 @@ test('controller and CLI run the same split-frame peer', unix, async () => {
     'héllo',
   ]);
   assert.equal(stderr, '');
-  const frames = stdout
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line));
+  const frames = stdout.trim().split('\n').map(parseNotation);
   assert(
     frames.some(
       (frame) => frame.type === 'receipt' && frame.status === 'accepted'
@@ -280,11 +280,15 @@ test('CLI replies and waits on the same open input stream', unix, async (t) => {
   ]);
   t.after(() => child.kill());
   const done = once(child, 'exit');
-  const send = (frame) => child.stdin.write(`${JSON.stringify(frame)}\n`);
+  const send = (frame) =>
+    child.stdin.write(
+      `${frame.id === 2 ? JSON.stringify(frame) : stringifyNotation(frame)}\n`
+    );
   const receipts = [];
   let completed = 0;
   for await (const line of createInterface({ input: child.stdout })) {
-    const { type, event, error, id, protocolVersion } = JSON.parse(line);
+    assert.match(line, /^\(o:/);
+    const { type, event, error, id, protocolVersion } = parseNotation(line);
     assert.equal(error, undefined);
     if (type === 'ready') {
       assert.equal(protocolVersion, 1);
@@ -318,6 +322,7 @@ test('CLI replies and waits on the same open input stream', unix, async (t) => {
 test('CLI loads a trusted custom adapter only when explicitly named', async () => {
   const { stdout } = await invoke('node', [
     cli,
+    '--json',
     '--tool',
     'demo',
     '--connector',
@@ -339,4 +344,108 @@ test('CLI loads a trusted custom adapter only when explicitly named', async () =
     frames.find((frame) => frame.event?.type === 'result').event.text,
     'hello'
   );
+});
+
+test('connector files, scoped settings and object arguments share the same precedence', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'connector-lino-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const module = join(root, 'examples/connectors/echo.mjs');
+  const config = join(dir, 'client.lino');
+  const client = { tool: 'demo', connector: 'echo', required: ['successive'] };
+  for (const text of [
+    stringifyNotation(client, true),
+    JSON.stringify(client),
+  ]) {
+    await writeFile(config, text);
+    const { stdout } = await invoke('node', [
+      cli,
+      '--args-lino',
+      stringifyNotation({ connectorConfig: config, connectorModule: module }),
+      '--no-config',
+      '--config-lino',
+      'defaults prompt "héllo world"',
+    ]);
+    assert.match(stdout, /^\(o:/);
+    assert.equal(
+      parseNotation(stdout.split('\n')[0]).event.text,
+      'héllo world'
+    );
+  }
+  const { stdout } = await invoke('node', [
+    cli,
+    '--connector-config',
+    config,
+    '--no-config',
+    '--profile',
+    'review',
+    '--config-lino',
+    'profile review read-only true\ndefaults timeout-ms 5m\ndefaults prompt hidden',
+    '--no-read-only',
+    '--show-config',
+  ]);
+  assert.doesNotMatch(stdout, /hidden/);
+  const { values, sources } = parseNotation(stdout);
+  assert.equal(values['timeout-ms'], 300000);
+  assert.equal(sources['timeout-ms'].line, 2);
+  assert.equal(values['read-only'], false);
+  assert.equal(sources['read-only'].source, 'cli');
+  assert.equal(sources.connector.source, 'connectorConfig');
+});
+
+test('protocol mismatches fail before a configured connector opens', async () => {
+  const info = await probeConnector({
+    tool: 'codex',
+    connector: 'app-server',
+    executable: 'never-execute-this',
+    discoverConfig: false,
+    configLino: 'tool codex transport http',
+  });
+  assert.equal(info.code, 'unsupported');
+  assert.match(info.message, /transport/);
+});
+
+test('inventory output defaults to LiNo and round-trips the JSON compatibility view', async () => {
+  const results = [];
+  for (const flags of [[], ['--format', 'json']]) {
+    const { stdout } = await invoke('node', [
+      cli,
+      '--list-connectors',
+      ...flags,
+    ]);
+    assert.match(stdout, flags.length ? /^\[/ : /^\(/);
+    results.push(parseNotation(stdout));
+  }
+  assert.deepEqual(results[0], results[1]);
+});
+
+test('scoped settings can select a registered connector and supply its prompt', async (t) => {
+  const unregister = registerConnector({
+    id: 'example',
+    tools: ['future'],
+    capabilities: ['prompt'],
+    protocol: 'demo',
+    transport: 'memory',
+    open(options, emit) {
+      assert.equal(options.timeoutMs, 30000);
+      assert.equal(options.model, 'explicit');
+      return {
+        send(text) {
+          emit({ type: 'complete', status: 'completed', text });
+          return { status: 'delivered' };
+        },
+        close() {},
+      };
+    },
+  });
+  t.after(unregister);
+  const controller = agent({
+    tool: 'future',
+    discoverConfig: false,
+    model: 'explicit',
+    configLino:
+      'tool future connector example\ndefaults prompt hello\ndefaults model fallback\ndefaults timeout-ms 30s',
+  });
+  const session = await controller.start();
+  t.after(() => session.close());
+  assert.equal((await session.waitForCompletion()).text, 'hello');
 });

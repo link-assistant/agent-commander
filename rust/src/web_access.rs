@@ -170,9 +170,15 @@ fn policy(current: &str, rules: &[(&str, &str)]) -> Result<String, String> {
     let mut policy = if current.is_empty() {
         IndexMap::new()
     } else {
-        match serde_json::from_str(current)
-            .map_err(|error| format!("Invalid web permission JSON: {error}"))?
-        {
+        // Preserve native JSON scalar parsing and permission-rule order.
+        let decoded = if current.trim_start().starts_with('(') {
+            let value =
+                crate::notation::parse(current).map_err(|_| "Invalid web permission document")?;
+            serde_json::from_value(value)
+        } else {
+            serde_json::from_str(current)
+        };
+        match decoded.map_err(|_| "Invalid web permission document")? {
             PermissionPolicy::Rules(object) => object,
             PermissionPolicy::Action(action) => {
                 IndexMap::from_iter([("*".into(), PermissionRule::Action(action))])
@@ -271,10 +277,13 @@ mod tests {
     fn preserves_permission_order_and_appends_web_overrides() {
         let current = r#"{"read":{"src/*":"allow","*":"deny"},"webfetch":"allow","*":"ask"}"#;
         let expected = r#"{"read":{"src/*":"allow","*":"deny"},"*":"ask","webfetch":"deny","websearch":"deny"}"#;
-        assert_eq!(
-            policy(current, &[("webfetch", "deny"), ("websearch", "deny")]).unwrap(),
-            expected
-        );
+        let lino = crate::notation::stringify(&serde_json::from_str(current).unwrap()).unwrap();
+        for input in [current, &lino] {
+            assert_eq!(
+                policy(input, &[("webfetch", "deny"), ("websearch", "deny")]).unwrap(),
+                expected
+            );
+        }
     }
 
     #[test]

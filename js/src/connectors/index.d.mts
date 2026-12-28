@@ -48,6 +48,14 @@ export interface ConnectorOptions {
   tool?: string;
   connector?: string;
   connectorConfig?: string | Record<string, unknown>;
+  configLino?: string | string[];
+  configFiles?: string | string[];
+  discoverConfig?: boolean;
+  trustProjectConfig?: boolean;
+  profile?: string;
+  protocol?: string;
+  transport?: string;
+  reasoningEffort?: string;
   endpoint?: string;
   executable?: string;
   workingDirectory?: string;

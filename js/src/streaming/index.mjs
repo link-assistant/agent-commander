@@ -18,22 +18,22 @@ export {
 };
 
 /**
- * Create a JSON output stream processor
+ * Create a LiNo line output stream processor. Use format json for native JSON.
  * @param {Object} options - Options
  * @param {Function} [options.onMessage] - Callback for each parsed message
  * @param {Function} [options.onError] - Callback for parse errors
  * @returns {JsonOutputStream} JSON output stream processor
  */
 export function createOutputStream(options = {}) {
-  return new JsonOutputStream(options);
+  return new JsonOutputStream({ format: 'lino', ...options });
 }
 
 /**
- * Create a JSON input stream for sending messages
+ * Create a LiNo line input stream. Use format json for native JSON.
  * @param {Object} options - Options
  * @param {boolean} [options.compact] - Use compact JSON (no newlines within messages)
  * @returns {JsonInputStream} JSON input stream
  */
 export function createInputStream(options = {}) {
-  return new JsonInputStream(options);
+  return new JsonInputStream({ format: 'lino', ...options });
 }

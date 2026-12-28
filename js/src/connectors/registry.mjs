@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { connectorOptions } from './config.mjs';
 import { resolve } from 'node:path';
 import { buildChildEnvironment } from '../tools/shell.mjs';
 import {
@@ -71,39 +71,13 @@ export function listConnectors(tool) {
   return rows;
 }
 
-async function load(input) {
-  let config = input.connectorConfig ?? {};
-  if (typeof config === 'string') {
-    try {
-      config = JSON.parse(await readFile(config, 'utf8'));
-    } catch {
-      throw new ConnectorError(
-        'config',
-        'Cannot read connector configuration as JSON'
-      );
-    }
-  }
-  if (
-    !config ||
-    typeof config !== 'object' ||
-    Array.isArray(config) ||
-    'token' in config
-  ) {
-    throw new ConnectorError(
-      'config',
-      'Expected a connector options object. Use tokenEnv for credentials.'
-    );
-  }
-  return {
-    ...config,
-    ...Object.fromEntries(
-      Object.entries(input).filter(([, v]) => v !== undefined)
-    ),
-  };
-}
+const configured = Symbol('configured');
 
-export async function configure(input) {
-  const options = await load(input);
+export function configure(input) {
+  if (input[configured]) {
+    return input;
+  }
+  const options = connectorOptions(input);
   const {
     tool,
     endpoint,
@@ -140,6 +114,7 @@ export async function configure(input) {
   }
   return {
     ...options,
+    [configured]: true,
     required,
     timeoutMs,
     env,
@@ -181,7 +156,6 @@ function checkLegacy(options) {
     'isolation',
     'detached',
     'dryRun',
-    'reasoningEffort',
     'temperature',
     'maxOutputTokens',
     'onPermissionRequest',
@@ -248,8 +222,34 @@ function checkRoute(adapter, options) {
       `${connector} cannot use this endpoint`
     );
   }
+  checkProtocol(adapter, options);
   checkFeatures(adapter, options);
   requireFeatures(options, adapter.capabilities);
+}
+
+function checkProtocol(adapter, options) {
+  const { connector, tool } = options;
+  const protocol = { 'app-server': 'json-rpc', rpc: 'rpc' }[connector];
+  if (
+    (options.transport && options.transport !== adapter.transport) ||
+    (options.protocol &&
+      ![protocol, adapter.protocol].includes(options.protocol))
+  ) {
+    throw new ConnectorError(
+      'unsupported',
+      'Protocol or transport does not match the selected connector'
+    );
+  }
+  if (
+    (options.reasoningEffort !== undefined ||
+      options.maxConcurrentThreads !== undefined) &&
+    (tool !== 'codex' || connector !== 'app-server')
+  ) {
+    throw new ConnectorError(
+      'unsupported',
+      'Codex reasoning and concurrency settings require a private app-server'
+    );
+  }
 }
 
 function checkFeatures(adapter, options) {
@@ -418,7 +418,7 @@ function candidates(options) {
 }
 
 export async function selectConnector(input) {
-  const base = await configure(input);
+  const base = configure(input);
   const attempts = [];
   for (const connector of candidates(base)) {
     const adapter = registry.get(key(base.tool, connector));

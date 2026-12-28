@@ -38,6 +38,9 @@ async fn run(data: &Value) -> Result<Value, String> {
 }
 
 async fn dispatch(mut request: Value) -> Result<Value, String> {
+    if matches!(request["op"].as_str(), Some("parse" | "stringify")) {
+        return crate::notation::worker_request(&request);
+    }
     let data = request["data"].take();
     let argument = request["format"].as_str();
     let format = argument.unwrap_or_default();

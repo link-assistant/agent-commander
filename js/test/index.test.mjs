@@ -7,7 +7,10 @@ import assert from 'node:assert';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agent } from '../src/index.mjs';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { URL, fileURLToPath } from 'node:url';
+import { agent, parseNotation, stringifyNotation } from '../src/index.mjs';
 
 const isDeno = typeof globalThis.Deno !== 'undefined';
 
@@ -286,6 +289,37 @@ exit 0
     assert.ok(result.output.plain.includes('RELAYED'));
     assert.ok(result.output.plain.includes('"permissionID":"p1"'));
     assert.ok(result.output.plain.includes('"response":"reject"'));
+
+    // The public bridge speaks LiNo, the child continues to receive NDJSON.
+    const child = spawn('node', [
+      fileURLToPath(new URL('../bin/start-agent.mjs', import.meta.url)),
+      '--tool',
+      'agent',
+      '--working-directory',
+      binDir,
+      '--approve-each',
+      '--prompt',
+      'review',
+      '--no-config',
+      '--timeout-ms',
+      '5000',
+    ]);
+    const exit = new Promise((resolve) => child.once('close', resolve));
+    let request;
+    let response;
+    for await (const line of createInterface({ input: child.stdout })) {
+      if (line.startsWith('(')) {
+        request = parseNotation(line);
+        child.stdin.end(
+          `${stringifyNotation({ type: 'permission_response', id: request.id, decision: 'reject' })}\n`
+        );
+      } else if (line.startsWith('RELAYED ')) {
+        response = JSON.parse(line.slice(8));
+      }
+    }
+    assert.strictEqual(await exit, 0);
+    assert.strictEqual(request.id, 'p1');
+    assert.strictEqual(response.response, 'reject');
   }
 );
 

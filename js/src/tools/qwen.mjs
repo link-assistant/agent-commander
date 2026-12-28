@@ -106,7 +106,10 @@ export function buildArgs(options) {
   ]);
 
   if (mcpConfig !== undefined && mcpConfig !== null) {
-    args.push('--mcp-config', mcpConfigArg(mcpConfig));
+    args.push(
+      '--mcp-config',
+      mcpConfigArg(mcpConfig, options.workingDirectory)
+    );
   }
 
   // A JSON literal; qwen reads a value starting with `@` as a file path.
@@ -176,8 +179,6 @@ export function buildCommand(options) {
     executable = 'qwen',
     extraEnv,
     jsonSchemaFile,
-    // eslint-disable-next-line no-unused-vars
-    workingDirectory,
     ...argOptions
   } = options;
 

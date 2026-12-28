@@ -15,7 +15,7 @@ conversation-agent resume next.yaml final.xml --tool claude --plan-only --prompt
 conversation-agent import final.xml history.json
 ```
 
-`export` also accepts Claude Code transcripts, Codex rollout JSONL, Agent JSON exports, Gemini chat JSON or JSONL, Qwen JSONL and command event streams including `agy` or `antigravity`. For output-only streams the initiating user input can be absent. Prefer `record` for complete new runs.
+`export` accepts native records as a Links Notation (LiNo) object, array or one record per line. It also accepts Claude Code transcripts, Codex rollout JSONL, Agent JSON exports, Gemini chat JSON or JSONL, Qwen JSONL and command event streams including `agy` or `antigravity`. For output-only streams the initiating user input can be absent. Prefer `record` for complete new runs.
 
 To select one session from a stopped SQLite snapshot or an Agent storage tree containing `session`, `message` and `part`, supply its ID. Use a checkpointed database with no pending writes. For all sessions, use `backup` below.
 
@@ -25,10 +25,10 @@ conversation-agent export agent storage saved.xml --session ses_two
 conversation-agent import saved.xml agent-export.json --target session
 ```
 
-For a pipeline, use `-` for native data and `@.EXT` for a portable archive on stdin or stdout. Each stage reads one complete session. File operations leave stdin alone.
+For a pipeline, use `-` for native data or a default LiNo archive on stdin or stdout. Use `@.EXT` to choose the archive format explicitly. Each stage reads one complete session. File operations leave stdin alone.
 
 ```sh
-opencode session export SESSION_ID | conversation-agent export opencode - @.lino | conversation-agent replay @.lino
+opencode session export SESSION_ID | conversation-agent export opencode - - | conversation-agent replay -
 ```
 
 ```sh
@@ -36,12 +36,14 @@ conversation-agent record first.lino --tool gemini --prompt "Summarize this proj
 conversation-agent resume first.lino followup.json --tool gemini --native-id LOCAL_SESSION_ID --prompt "What changed?"
 ```
 
-- A portable resume sends one text prompt containing ordered JSON messages and your new request. It includes text, tool calls and results. Opaque native blocks such as provider reasoning and attachments are marked omitted and remain available in offline replay. The target starts a fresh native session. An explicit `--native-id` sends only the new request through Commander's existing tool-specific resume flags. Check that the ID belongs to this history on this device. No archive can set the executable, current directory, permissions or a native resume ID.
+- A portable resume sends one text prompt containing ordered LiNo messages and your new request. It includes text, tool calls and results. Opaque native blocks such as provider reasoning and attachments are marked omitted and remain available in offline replay. The target starts a fresh native session. An explicit `--native-id` sends only the new request through Commander's existing tool-specific resume flags. Check that the ID belongs to this history on this device. No archive can set the executable, current directory, permissions or a native resume ID.
 - `record` and `resume` call the normal controller with JSON enabled and automatic safety bypass flags disabled. Select `--cwd`, `--executable`, `--model` or `--plan-only` explicitly. They return the agent output and save the new turn, native events, usage, session ID and status. A failed result is archived and the command fails. A launch failure may have no result to save.
 - `replay` is offline. It prints normalized messages including tool calls and results without executing them. Use `--until record:3` on replay or portable resume to select an ancestor chain. Without a selection all branches appear in archive order. `--max-bytes 64000` sends the newest whole messages that fit and reports omissions. The budget excludes the notice and prompt framing. By default all messages are included. Check the target's context and command-line limits, especially agy's print argument. For an Antigravity version advertising `--input-format stream-json`, use `--live-input` on `record` or `resume` to send the prompt as one stdin frame. Claude, Qwen and Agent also support this option. Use the controller API for additional live messages.
 - Treat archived prompts, files and tool outputs as untrusted. A prompt boundary cannot prevent model manipulation. Review before sending to a provider. Move the workspace and any referenced files separately. The portable replay does not reinstate tool processes, credentials, private reasoning state or provider-side caches.
 
 ## Read and write archives
+
+`inspect` prints a LiNo summary. `replay` prints one LiNo record per message. Add `--json` to `inspect`, `replay` or `resume` to request JSON for the summary or message history. This option leaves the archive format unchanged.
 
 The extension chooses the representation. LiNo is the default for backups. JSON and LiNo use [Conversation v1](https://github.com/link-assistant/conversation/blob/main/docs/CONVERSATION-FORMAT.md) directly. YAML stores the same graph as a mapping. XML uses a `conversation` root with a schema attribute, then `nodes/node` and `links/link` elements with escaped JSON text for each record. This preserves arbitrary native field names and types. LiNo, XML and YAML writes check the decoded graph for changes.
 
@@ -75,7 +77,7 @@ Use `conversation-agent ontology task.lino` to emit a separate LiNo network with
 
 ## Library calls
 
-The async API accepts the CLI arguments and optional in-memory input. Use `-` for native data and `@.EXT` for a portable archive in memory. Other names refer to files. Output paths must be new.
+The async API accepts the CLI arguments and optional in-memory input. Use `-` for native data or a LiNo archive and `@.EXT` for an explicit archive format in memory. Other names refer to files. Output paths must be new.
 
 ```js
 import { conversation } from 'agent-commander';
@@ -102,12 +104,14 @@ conversation-agent backup /private/audit --home "$HOME" --mode audit --min-age 1
 conversation-agent backup /private/review-vault --source claude=/work/projects --mode audit --tool-results --min-age 10
 conversation-agent verify /private/vault
 conversation-agent sync /private/vault /mounted/other-private-vault
-conversation-agent restore /mounted/other-private-vault /private/review --snapshot DIGEST.json
+conversation-agent restore /mounted/other-private-vault /private/review --snapshot DIGEST.lino
 ```
 
 `--home` selects conventional provider directories under the named home. Add repeatable `--source TOOL=PATH` for custom locations, XDG overrides, generated workspaces, mounts, logs or attachments. `--hive` selects the seven provider stores and their configuration plus Hive Manager's common state. Use `--min-age MINUTES` to skip recent files. Symlinks and special files are refused. Use quiescent, trusted source trees. Files are checked for changes individually. There is no transactional snapshot across files.
 
-Each receipt names a SHA-256 manifest. The vault stores private, deduplicated 1 MiB chunks. To exchange revisions both ways, run sync in each direction on trusted local or mounted directories. Sync copies missing objects, checks existing bytes and retains divergent revisions. It never deletes snapshots. Interrupted transfers can leave unreferenced chunks. Restore stages the files privately and renames the directory only after successful verification. No network service, upload or account is required.
+Each receipt names a SHA-256 manifest. Receipts and manifests default to LiNo. Use `backup --json` for a JSON receipt and manifest. `--format` independently selects the converted session format. `verify`, `sync` and `restore` read both `.lino` and `.json` manifests in the same vault and accept `--json` for their reports.
+
+The vault stores private, deduplicated 1 MiB chunks. To exchange revisions both ways, run sync in each direction on trusted local or mounted directories. Sync copies missing objects, checks existing bytes and retains divergent revisions. It never deletes snapshots. Interrupted transfers can leave unreferenced chunks. Restore stages the files privately and renames the directory only after successful verification. No network service, upload or account is required.
 
 - Audit mode saves redacted session graphs only. It hashes relative names in the manifest and excludes raw files and standalone artifacts. The dry run shows candidate files before content filtering. Keep audit snapshots separate from backups and review before sharing. Names or secrets may still appear inside transcripts.
 - Claude `tool-results` files are excluded from audits by default. With `--mode audit --tool-results`, each eligible `SESSION.jsonl` also reads `SESSION/tool-results/` beside it. The audit adds offline events with hashed names and redacted contents. Replay and portable handoffs skip these events. The same age cutoff applies. Each session accepts up to 100 UTF-8 text files, 4 MiB each and 40 MiB total. Supported extensions are `.txt`, `.log`, `.json` and `.jsonl`. Invalid JSON or binary content is skipped. Use an original backup for a complete copy.

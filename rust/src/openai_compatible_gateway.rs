@@ -43,11 +43,11 @@ pub fn prepare(
     };
     let index = env.iter().position(|(name, _)| name == variable);
     let existing = index.map_or("", |index| env[index].1.trim());
-    let invalid = || format!("{variable} must contain a JSON configuration object");
+    let invalid = || format!("{variable} must contain a LiNo or JSON configuration object");
     let mut config: Value = if existing.is_empty() {
         json!({})
     } else {
-        serde_json::from_str(existing).map_err(|_| invalid())?
+        crate::notation::parse(existing).map_err(|_| invalid())?
     };
     if !config.is_object() || config.get("provider").is_some_and(|p| !p.is_object()) {
         return Err(invalid());
@@ -110,6 +110,19 @@ pub fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_settings_accept_lino_and_keep_native_json() {
+        let gateway = GatewayOptions::with_router("https://router.example", "ROUTER_TOKEN");
+        let mut env = vec![(
+            "OPENCODE_CONFIG_CONTENT".into(),
+            "(\n model demo\n enabled_providers (custom)\n)".into(),
+        )];
+        prepare("opencode", Some(&gateway), None, &mut env).unwrap();
+        let config: Value = serde_json::from_str(&env[0].1).unwrap();
+        assert_eq!(config["enabled_providers"], json!(["custom", PROVIDER]));
+        assert!(config["provider"][PROVIDER]["models"]["demo"].is_object());
+    }
 
     #[test]
     fn provider_lists_are_optional() {

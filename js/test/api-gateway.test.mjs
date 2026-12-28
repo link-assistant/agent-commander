@@ -24,6 +24,7 @@ import {
   ROUTER_SERVICE_PATHS,
 } from '../src/index.mjs';
 import { tools } from '../src/tools/index.mjs';
+import { prepareCompatibleGateway } from '../src/openai-compatible-gateway.mjs';
 import {
   parseStartAgentArgs,
   validateStartAgentOptions,
@@ -46,6 +47,20 @@ const CODEX_ROUTER_OVERRIDES = [
   // link-assistant/router serves POST <base_url>/alpha/search (issue #74).
   'model_providers.agent_commander_gateway.supports_standalone_web_search=true',
 ];
+
+test('gateway translates LiNo child settings to native JSON', () => {
+  const env = {
+    OPENCODE_CONFIG_CONTENT:
+      '(\n model "vendor/model"\n permission (\n  edit "deny"\n )\n)',
+  };
+  assert.equal(
+    prepareCompatibleGateway({ tool: 'opencode', gateway: ROUTER, env }),
+    'agent_commander_gateway/vendor/model'
+  );
+  assert.deepEqual(JSON.parse(env.OPENCODE_CONFIG_CONTENT).permission, {
+    edit: 'deny',
+  });
+});
 
 test('gateway capability is reported for Claude, Codex, Agent, OpenCode and Pi', () => {
   const supported = Object.values(tools)

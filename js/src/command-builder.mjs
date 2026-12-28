@@ -157,6 +157,7 @@ export function buildAgentCommand(options) {
       files: [
         promptFile,
         toolOptions.jsonSchemaFile,
+        toolOptions.stagedMcpFile,
         toolOptions.systemPromptFile,
         toolOptions.appendSystemPromptFile,
         toolOptions.inputDirectory,

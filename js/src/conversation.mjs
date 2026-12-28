@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { URL, fileURLToPath } from 'node:url';
+import { parseNotation, stringifyNotation } from './notation.mjs';
 import { AgentController } from './agent-controller.mjs';
 
 async function run(options) {
@@ -25,6 +26,12 @@ async function run(options) {
 }
 
 async function dispatch({ op, data, format }) {
+  if (op === 'parse') {
+    return parseNotation(data);
+  }
+  if (op === 'stringify') {
+    return stringifyNotation(data);
+  }
   if (op === 'run') {
     return run(data);
   }
@@ -63,7 +70,7 @@ async function dispatch({ op, data, format }) {
  * Run a conversation-agent operation. Use "-" for in-memory input/output.
  * @param {string[]} args Operation and arguments, e.g. ['export','codex','-','@.lino']
  * @param {string|function():Promise<string>} [input] Native transcript, portable archive or lazy input reader
- * @returns {Promise<string>} Archive, replay, agent output or JSON receipt
+ * @returns {Promise<string>} Archive, replay, agent output or LiNo receipt (--json for JSON)
  */
 export async function conversation(args, input = '') {
   const script = fileURLToPath(new URL('./conversation.py', import.meta.url));

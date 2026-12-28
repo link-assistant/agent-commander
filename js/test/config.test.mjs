@@ -244,6 +244,8 @@ test('discovery honors trust, XDG, overlay, repeated files, inline text and expl
         [
           cli,
           '--show-config',
+          '--format',
+          'json',
           '--tool',
           'claude',
           '--working-directory',

@@ -11,7 +11,7 @@ pub struct LaunchOptions {
     pub max_output_tokens: Option<u64>,
     /// Native sampling temperature (`--temperature`)
     pub temperature: Option<f64>,
-    /// MCP servers: config file path or inline `{"mcpServers": {...}}` JSON
+    /// MCP servers: LiNo or JSON document, inline or in a file
     pub mcp_config: Option<String>,
     /// Use only the servers from `mcp_config`
     pub strict_mcp_config: bool,
@@ -30,7 +30,7 @@ pub struct LaunchOptions {
     /// The controller passes web permissions in the child environment.
     #[doc(hidden)]
     pub web_environment_prepared: bool,
-    /// JSON Schema text the final answer must match (`--json-schema`):
+    /// LiNo or JSON text describing the JSON Schema for the answer (`--schema`):
     /// Claude and Qwen `--json-schema`, Codex `--output-schema`. The result
     /// is reported as `metadata.structured_output`.
     pub json_schema: Option<String>,
@@ -508,7 +508,7 @@ pub fn check_launch_options_against(
             "web_access (--[no-]web-access)",
         ),
         (
-            launch.json_schema.is_some(),
+            launch.json_schema.is_some() || launch.json_schema_file.is_some(),
             |c| c.json_schema,
             "structured output (--json-schema)",
         ),
@@ -533,6 +533,13 @@ pub fn check_launch_options_against(
             ));
         }
     }
+    if let Some(schema) = &launch.json_schema {
+        if schema.trim_start().starts_with('(')
+            && !crate::notation::parse(schema).is_ok_and(|v| v.is_object())
+        {
+            return Err("--schema requires a LiNo object".into());
+        }
+    }
     Ok(())
 }
 
@@ -552,7 +559,7 @@ pub fn normalize_reasoning_effort(reasoning_effort: &str) -> String {
     reasoning_effort.to_string()
 }
 
-/// Validate the JSON Schema the final answer must match and return it as
+/// Read a LiNo or JSON schema for the final answer and return it as
 /// compact JSON text.
 ///
 /// A top-level `$schema` dialect declaration is dropped (issue #68): Claude
@@ -562,10 +569,10 @@ pub fn normalize_reasoning_effort(reasoning_effort: &str) -> String {
 /// tool receives the schema without it; nested `$schema` keys are kept.
 ///
 /// # Panics
-/// Panics when the text is not JSON or not a JSON object.
+/// Panics when the text is not a LiNo or JSON object.
 pub fn json_schema_arg(json_schema: &str) -> String {
-    let mut schema: Value = serde_json::from_str(json_schema)
-        .unwrap_or_else(|error| panic!("jsonSchema is not valid JSON: {error}"));
+    let mut schema =
+        crate::notation::parse(json_schema).expect("jsonSchema is not valid LiNo or JSON");
     let Some(object) = schema.as_object_mut() else {
         panic!("jsonSchema must be a JSON Schema object or its JSON text");
     };
@@ -629,7 +636,7 @@ pub fn to_toml_value(value: &Value) -> Result<String, String> {
     }
 }
 
-/// Translate a Claude-style `{"mcpServers": {...}}` JSON document into one
+/// Translate a Claude-style `mcpServers` LiNo or JSON document into one
 /// Codex `-c mcp_servers={...}` override.
 ///
 /// `headers` becomes `http_headers`
@@ -637,12 +644,13 @@ pub fn to_toml_value(value: &Value) -> Result<String, String> {
 /// `url`). Codex merges the table into the servers from `config.toml`.
 ///
 /// # Errors
-/// Returns an error for a file path, invalid JSON or a missing `mcpServers`.
+/// Returns an error for an invalid document or a missing `mcpServers`.
 pub fn codex_mcp_servers_override(mcp_config: &str) -> Result<String, String> {
+    let mcp_config = crate::notation::mcp_arg(mcp_config, ".")?;
     if !mcp_config.trim_start().starts_with('{') {
-        return Err("Tool \"codex\" takes MCP servers as config overrides, not a file path. Pass mcpConfig as inline JSON.".to_string());
+        return Err("Tool \"codex\" takes MCP servers as config overrides, not a file path. Pass mcpConfig as LiNo or inline JSON.".to_string());
     }
-    let config: Value = serde_json::from_str(mcp_config)
+    let config: Value = serde_json::from_str(&mcp_config)
         .map_err(|error| format!("Invalid mcpConfig JSON: {error}"))?;
     let servers = config
         .get("mcpServers")

@@ -7,9 +7,9 @@ export interface ConfigOptions {
   discoverConfig?: boolean;
   trustProjectConfig?: boolean;
   profile?: string;
-  connector?: 'cli' | 'app-server' | 'rpc';
-  protocol?: 'stdio' | 'json-rpc' | 'rpc' | 'http';
-  transport?: 'stdio' | 'http';
+  connector?: string;
+  protocol?: string;
+  transport?: string;
   endpoint?: string;
   sandbox?: boolean | 'read-only' | 'workspace-write' | 'danger-full-access';
   approvalMode?: 'never' | 'on-request' | 'on-failure' | 'untrusted';
@@ -103,6 +103,9 @@ export interface Controller {
   getToolConfig(): object | null;
 }
 
+export function parseNotation(text: string): unknown;
+export function stringifyNotation(value: unknown, pretty?: boolean): string;
+export function normalizeArguments(argv: string[]): string[];
 export function checkConfig(path: string): { valid: true };
 export function inspectConfig(
   options: ConfigOptions & { tool: string }

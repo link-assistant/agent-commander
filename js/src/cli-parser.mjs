@@ -25,6 +25,7 @@ const CONFIG_VALUES = [
   'config-lino',
   'profile',
   'check-config',
+  'format',
   'connector',
   'protocol',
   'transport',
@@ -69,7 +70,10 @@ export function parseArgs(args) {
     const arg = args[i];
 
     if (arg.startsWith('--')) {
-      const key = arg.slice(2);
+      const key = arg
+        .slice(2)
+        .replace(/^(?:lino-)?schema(?==|$)/, 'json-schema')
+        .replace(/^result(?==|$)/, 'result-lino');
       if (key === 'web-access' || key === 'no-web-access') {
         setOptionValue(
           options,
@@ -219,6 +223,9 @@ function parsePermissionFlags(parsed) {
  */
 export function parseStartAgentArgs(args, explicitOnly = false) {
   const parsed = parseArgs(args);
+  if (parsed['result-lino']) {
+    parsed['result-json'] = true;
+  }
   const webAccess = getOptionValues(parsed, 'web-access').at(-1);
 
   const options = {
@@ -247,6 +254,7 @@ export function parseStartAgentArgs(args, explicitOnly = false) {
     webAccess:
       webAccess === 'true' ? true : webAccess === 'false' ? false : webAccess,
     json: [parsed.json, parsed['result-json']].includes(true),
+    resultLino: parsed['result-lino'],
     resultJson: parsed['result-json'] === true,
     jsonSchema: parsed['json-schema'],
     gateway: parseGatewayOption(parsed),
@@ -292,12 +300,16 @@ function configurationArgs(parsed) {
       throw new Error(`--${key} requires a value`);
     }
   }
+  if (parsed.format && !['json', 'lino'].includes(parsed.format)) {
+    throw new Error('--format expects lino or json');
+  }
   const sandbox = ['true', 'false'].includes(parsed.sandbox)
     ? parsed.sandbox === 'true'
     : parsed.sandbox;
   return {
     configFiles: getOptionValues(parsed, 'config'),
     configLino: getOptionValues(parsed, 'config-lino'),
+    format: parsed.format ?? (parsed.json ? 'json' : undefined),
     checkConfig: parsed['check-config'],
     showConfig: parsed['show-config'],
     profile: parsed.profile,
@@ -393,11 +405,11 @@ export function showStartAgentHelp() {
 Usage: start-agent [options]
 
 Explicit connections (optional, use --connector ID --help for details)
-  --list-connectors                List routes and capabilities as JSON
+  --list-connectors                List routes and capabilities as LiNo
   --connector <id>                 Select a route, or auto for opt-in selection
-  --connector-config <file>        Read connector defaults from JSON
+  --connector-config <file>        Read LiNo or JSON connector defaults
   --probe-connector                Probe the selected route without a prompt
-  --connector-stdio                Exchange JSONL commands and events
+  --connector-stdio                Exchange LiNo records (--format json for JSONL)
 
 Options:
   --tool <name>                    CLI tool to use (e.g., 'claude') [required]
@@ -409,7 +421,8 @@ Options:
   --trust-project-config           Read .agent-commander/config.lino in the working directory
   --check-config <path>            Validate one file without launching
   --show-config                    Inspect redacted effective settings and sources
-  --connector <name>               cli, app-server (Codex) or rpc (Pi)
+  --args-lino <document>           Leading LiNo argument object or list
+  --format <lino|json>             Commander output format (default lino)
   --protocol <name>                stdio, json-rpc, rpc or http
   --transport <name>               stdio or http
   --endpoint <url>                 Attach OpenCode to an HTTP(S) server
@@ -425,7 +438,7 @@ Options:
                                    model_reasoning_effort, opencode --variant)
   --max-output-tokens <count>      Native output token budget (claude, opencode)
   --temperature <number>           Native sampling temperature (agent)
-  --mcp-config <path|json>         MCP servers config (claude, codex, qwen)
+  --mcp-config <path|lino|json>    MCP servers config (claude, codex, qwen)
   --strict-mcp-config              Use only the --mcp-config servers (claude)
   --add-dir <dir>                  Extra directory the agent may access (repeatable;
                                    claude, codex, gemini, qwen)
@@ -433,8 +446,8 @@ Options:
                                    codex --image, opencode --file)
   --input-file <file>              Stage an input file for this run (repeatable)
   --[no-]web-access                Enable or disable native web tools
-  --json-schema <json>             JSON Schema for the final answer (claude, qwen
-                                   --json-schema; codex --output-schema)
+  --schema <lino|json>             Final answer schema for Claude, Qwen or Codex
+  --lino-schema, --json-schema     Aliases for --schema
   --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
                                    agent, opencode, pi); needs --gateway-token-env
   --gateway-router <origin>        link-assistant/router origin; the tool's service
@@ -466,6 +479,7 @@ Options:
   --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
   --docker-arg <arg>               Extra docker run argument (repeatable)
   --docker-keep-container          Keep the container after it exits
+  --result, --result-lino           Print one LiNo response with final text and tool activity
   --result-json                     Print one JSON response with final text, tool calls and results
   --json                            Request native JSON events for result monitoring
   --timeout-ms <ms>                 Overall deadline for an attached run
@@ -486,7 +500,7 @@ Examples:
   # Reasoning effort, MCP servers and an extra workspace directory
   start-agent --tool claude --working-directory "/tmp/dir" \\
     --prompt "Hello" --reasoning-effort high \\
-    --mcp-config ./mcp.json --strict-mcp-config --add-dir ../shared
+    --mcp-config ./mcp.lino --strict-mcp-config --add-dir ../shared
 
   # Through link-assistant/router; the token stays in ROUTER_TOKEN
   start-agent --tool codex --working-directory "/tmp/dir" \\

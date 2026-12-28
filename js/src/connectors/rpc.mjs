@@ -129,7 +129,17 @@ function rpcAdapter(metadata, argsFor, initialize) {
 function appServer(id, transport) {
   const argsFor = (options) => {
     threadOptions(options);
-    return transport === 'stdio' ? requireCommand(options, 'app-server') : null;
+    if (transport !== 'stdio') {
+      return null;
+    }
+    const args = requireCommand(options, 'app-server');
+    if (options.maxConcurrentThreads !== undefined) {
+      args.push(
+        '-c',
+        `agents.max_concurrent_threads_per_session=${options.maxConcurrentThreads}`
+      );
+    }
+    return args;
   };
   return rpcAdapter(
     {

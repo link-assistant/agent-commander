@@ -7,13 +7,15 @@ Usage: start-agent [options]
 Use --list-connectors or --connector ID --help for opt-in connections.
 
 Configuration:
+  --args-lino <text>               Leading LiNo object or list of argument strings
   --config <path>                  Add a Links Notation file (repeatable)
   --config-lino <text>             In-memory override (repeatable)
   --profile <name>                 Apply a named profile
   --trust-project-config           Load .agent-commander/config.lino in the working directory
   --no-config                      Skip global, project and environment discovery
   --check-config <path>            Check a standalone document and exit
-  --show-config                    Print redacted effective settings and sources and exit
+  --show-config                    Print redacted settings and sources as LiNo and exit
+  --format <lino|json>             Select the format of --check-config or --show-config
   --connector <name>               cli, app-server (Codex) or rpc (Pi)
   --protocol <name>                Connector protocol
   --transport <name>               Connector transport
@@ -34,7 +36,7 @@ Options:
                                    model_reasoning_effort, opencode --variant)
   --max-output-tokens <count>      Native output token budget (claude, opencode)
   --temperature <number>           Native sampling temperature (agent)
-  --mcp-config <path|json>         MCP servers config (claude, codex, qwen)
+  --mcp-config <path|lino|json>    MCP servers config (claude, codex, qwen)
   --strict-mcp-config              Use only the --mcp-config servers (claude)
   --add-dir <dir>                  Extra directory the agent may access (repeatable;
                                    claude, codex, gemini, qwen)
@@ -42,8 +44,8 @@ Options:
                                    codex --image, opencode --file)
   --input-file <file>              Stage an input file for this run (repeatable)
   --[no-]web-access                Enable or disable native web tools
-  --json-schema <json>             JSON Schema for the final answer (claude, qwen
-                                   --json-schema; codex --output-schema)
+  --schema <lino|json>             Final answer schema for Claude, Qwen or Codex
+  --lino-schema, --json-schema     Aliases for --schema
   --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
                                    agent, opencode, pi); needs --gateway-token-env
   --gateway-router <origin>        link-assistant/router origin; the tool's service
@@ -75,7 +77,8 @@ Options:
   --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
   --docker-arg <arg>               Extra docker run argument (repeatable)
   --docker-keep-container          Keep the container after it exits
-  --result-json                     Print one JSON response with final text, tool calls and results
+  --result, --result-lino           Print one LiNo response with final text, tool calls and results
+  --result-json                     Print the same response as JSON
   --json                            Request native JSON events for result monitoring
   --timeout-ms <ms>                 Overall deadline for an attached run
   --close-timeout-ms <ms>           Result or input wait (default 60000, 0 immediate), also kill grace
@@ -97,7 +100,7 @@ Examples:
   # Reasoning effort, MCP servers and an extra workspace directory
   start-agent --tool claude --working-directory "/tmp/dir" \
     --prompt "Hello" --reasoning-effort high \
-    --mcp-config ./mcp.json --strict-mcp-config --add-dir ../shared
+    --mcp-config ./mcp.lino --strict-mcp-config --add-dir ../shared
 
   # Through link-assistant/router; the token stays in ROUTER_TOKEN
   start-agent --tool codex --working-directory "/tmp/dir" \
@@ -133,6 +136,7 @@ pub fn show_stop_agent_help() {
 Usage: stop-agent [options]
 
 Options:
+  --args-lino <text>               Leading LiNo object or list of argument strings
   --isolation <mode>               Isolation mode: screen, docker [required]
   --screen-name <name>             Screen session name (required for screen isolation)
   --container-name <name>          Container name (required for docker isolation)

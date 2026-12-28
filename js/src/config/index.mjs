@@ -1,3 +1,4 @@
+import { inspectConnectorConfig } from '../connectors/config.mjs';
 import { mergeLayers } from './layers.mjs';
 import {
   effectiveOptions,
@@ -25,7 +26,15 @@ export function resolveConfig(options, source = 'api', inspect = false) {
     }
     return options;
   }
+  if (!['cli', 'app-server', 'rpc'].includes(settings.get('connector').value)) {
+    return inspect
+      ? inspectConnectorConfig(options, source)
+      : { useConnectorHost: true };
+  }
   const effective = effectiveOptions(options, settings);
+  if (effective.resultLino) {
+    effective.resultJson = true;
+  }
   validateConfig(effective, settings);
   return inspect ? describeSettings(settings) : effective;
 }

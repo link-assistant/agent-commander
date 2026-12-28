@@ -13,7 +13,11 @@ import { validateChoice, concurrencyKey } from './settings.mjs';
 function checkConnection(options, fail) {
   const { connector, tool, transport, protocol, endpoint } = options;
   if (endpoint !== undefined) {
-    if (tool !== 'opencode' || connector !== 'cli') {
+    if (
+      tool !== 'opencode' ||
+      connector !== 'cli' ||
+      !/^https?:\/\//i.test(endpoint)
+    ) {
       fail(
         'endpoint',
         'expected an OpenCode CLI HTTP(S) URL without credentials, query or fragment'
@@ -228,7 +232,7 @@ function checkProvider(options, fail) {
   }
   if (tool === 'codex' && options.mcpConfig) {
     try {
-      codexMcpServersOverride(options.mcpConfig);
+      codexMcpServersOverride(options.mcpConfig, options.workingDirectory);
     } catch {
       fail('mcp-config', 'expected an object containing mcpServers');
     }

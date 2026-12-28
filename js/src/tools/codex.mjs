@@ -159,7 +159,13 @@ export function buildArgs(options) {
  * @param {Object} options - buildArgs options
  * @returns {string[]} Override values, in flag order
  */
-function configOverrides({ reasoningEffort, mcpConfig, gateway, webAccess }) {
+function configOverrides({
+  reasoningEffort,
+  mcpConfig,
+  gateway,
+  webAccess,
+  workingDirectory,
+}) {
   const overrides = [];
   if (reasoningEffort) {
     overrides.push(
@@ -168,7 +174,7 @@ function configOverrides({ reasoningEffort, mcpConfig, gateway, webAccess }) {
   }
 
   if (mcpConfig !== undefined && mcpConfig !== null) {
-    overrides.push(codexMcpServersOverride(mcpConfig));
+    overrides.push(codexMcpServersOverride(mcpConfig, workingDirectory));
   }
 
   if (gateway) {

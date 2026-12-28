@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { stringifyNotation } from './notation.mjs';
 import { getTool, isToolSupported } from './tools/index.mjs';
 import {
   buildChildEnvironment,
@@ -151,33 +152,35 @@ const DEFAULT_CAPTURE_GEOMETRY = Object.fromEntries(
   ])
 );
 
-const ARTIFACT_FILES = {
-  svg: ['snapshot.svg', 'recording.svg'],
-  gif: ['recording.gif'],
-  cast: ['session.cast'],
-  frames: ['frames.json'],
-  transcript: ['transcript.txt'],
+// command-stream owns the standard formats. Keep LiNo frames in memory
+// until the capture completes and skip rendering unrequested artifacts.
+const ARTIFACTS = {
+  svg: ['snapshot', 'recording'],
+  gif: ['gif'],
+  cast: ['cast'],
+  frames: ['frames'],
+  transcript: ['transcript'],
 };
 
-const selectArtifacts = async (directory, requested) => {
-  if (!directory || requested === undefined) {
-    return;
+function selectArtifacts(
+  requested = Object.keys(ARTIFACTS),
+  frameFormat = 'lino'
+) {
+  if (!['lino', 'json'].includes(frameFormat)) {
+    throw new TypeError('frameFormat must be lino or json');
   }
   const selected = new Set(requested);
-  const unknown = [...selected].filter((name) => !ARTIFACT_FILES[name]);
+  const unknown = [...selected].filter(
+    (name) => !Object.hasOwn(ARTIFACTS, name)
+  );
   if (unknown.length > 0) {
     throw new TypeError(
       `Unknown terminal artifact type: ${unknown.join(', ')}`
     );
   }
-  await Promise.all(
-    Object.entries(ARTIFACT_FILES)
-      .filter(([name]) => !selected.has(name))
-      .flatMap(([, files]) =>
-        files.map((file) => rm(join(directory, file), { force: true }))
-      )
-  );
-};
+  const lino = frameFormat === 'lino' && selected.delete('frames');
+  return { lino, native: [...selected].flatMap((name) => ARTIFACTS[name]) };
+}
 
 const launchEnvironment = ({ extraEnv, env, inheritEnv, tool, readOnly }) => {
   const entries = [
@@ -332,6 +335,7 @@ const runTuiCapture = async (options) => {
   const promptInteraction = combinedPrompt
     ? [{ after: promptAfter, text: combinedPrompt, key: promptKey }]
     : [];
+  const selected = selectArtifacts(artifacts, options.frameFormat);
   const capture = await captureTerminal({
     ...launch,
     cols,
@@ -350,12 +354,25 @@ const runTuiCapture = async (options) => {
     timeoutMilliseconds,
     artifactDirectory,
     artifactOptions,
+    artifacts: selected.native,
     onTrace,
   });
-  await selectArtifacts(artifactDirectory, artifacts);
+  if (selected.lino) {
+    await writeLinoFrames(artifactDirectory, capture.frames);
+  }
   return {
     ...capture,
     tool,
     events: normalizeTuiTranscript(capture.transcript),
   };
 };
+
+async function writeLinoFrames(artifactDirectory, frames) {
+  if (artifactDirectory) {
+    await writeFile(
+      join(artifactDirectory, 'frames.lino'),
+      `${stringifyNotation(frames, true)}\n`,
+      { mode: 0o600 }
+    );
+  }
+}

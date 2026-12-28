@@ -2,7 +2,9 @@
 
 **Contract version 1 · 2026-12-27** · [Verification by release](../dev/log/issues/101/pulls/102/README.md) · [Examples](../examples/connectors/)
 
-For one Codex task use `print` or `pipe`. For a second message on the same connection, use `app-server` and wait for the first turn to complete. To change an active turn, steer with its ID. To schedule distinct work, request `queue`. JSON output alone tells you none of this.
+For one Codex task use `print` or `pipe`. For a second message on the same connection, use `app-server` and wait for the first turn to complete. To change an active turn, steer with its ID. To schedule distinct work, request `queue`. These operations depend on the connector and negotiated capabilities.
+
+Commander uses Links Notation for connector options, inventory, diagnostics, receipts, and live control records. Use `--json` or `--format json` for JSON Lines output. The matrix describes **agent-side** encodings. The host translates between commander records and the native APIs, including mandatory JSON-RPC, SSE and JSONL messages.
 
 ## Versioned matrix
 
@@ -61,11 +63,20 @@ start-agent --tool codex --connector app-server-ws --endpoint ws://127.0.0.1:450
 
 In a source checkout use `node js/bin/start-agent.mjs`. A Rust `start-agent` installation delegates these same explicit flags to the host. `--list-connectors` is static and side-effect free. `--probe-connector` checks help and version output, package resolution or an explicit endpoint without sending a prompt. It can verify a server handshake or health response, never provider billing eligibility. Some optional bridges start a session even for help, so their probe only checks executable availability. The connected `info` includes negotiated capabilities and available server/version information.
 
-CLI flags and defined library options override top-level keys in `connectorConfig` (object or trusted JSON path, `--connector-config FILE`). Keys are camelCase. For example, save this as `client.json` and run `start-agent --connector-config client.json --prompt 'Read the README'`.
+Use the [shared configuration layers](configuration.md) for common settings such as a model, timeout, endpoint or policy. `--no-config` disables discovery, and `--trust-project-config` enables trusted project settings. For an explicit connector, use `--connector-config FILE` for camelCase connector fields. The library's `connectorConfig` accepts a path, a LiNo object string or an object. JSON remains valid input. Connector-specific settings take precedence over the shared layers. Explicit flags and defined API options win over both.
 
-```json
-{"tool":"codex","connector":"app-server","required":["successive","interrupt"],"readOnly":true,"timeoutMs":90000}
+For example, save this as `client.lino` and run `start-agent --connector-config client.lino --prompt 'Read the README'`.
+
+```lino
+(
+  tool "codex"
+  connector "app-server"
+  readOnly true
+  timeoutMs 90000
+)
 ```
+
+Use `--show-config` to inspect redacted shared settings without executing the connector, and `--check-config FILE` to validate an independent commander document. Protocol and transport values must match the selected adapter. Private Codex app-server sessions support the scoped reasoning effort and concurrency settings. Shared connections reject these private overrides. The same scope options (`configFiles`, `configLino`, `profile`, `discoverConfig`, `trustProjectConfig`) work with `connectAgent`, `probeConnector` and the Rust bridge. Adapter-specific inputs such as `required` belong in the connector object or explicit flags. For example, a leading `--args-lino '(o: (tool "codex") (connector "app-server") (probeConnector true))'` supplies CLI arguments without consuming stdin.
 
 Require capabilities explicitly with repeated `--require` flags. Forced adapters reject missing capabilities before sending. `auto` is opt-in. Without an endpoint it checks `print`, `stream-json`, `app-server`, `rpc`, then `acp`. HTTP(S) tries `http`, `http-v2`, then `a2a`. WS(S) and Unix endpoints select their matching App Server adapters. `attempts` records skipped choices. Only missing software, absent dependencies and unsupported features allow another probe. There is one open and no automatic submission retry. Select an SDK, PTY or special operation explicitly.
 
@@ -108,15 +119,15 @@ try {
 
 ## CLI protocol v1
 
-With `--prompt`, the CLI prints JSONL events and one receipt and exits after completion. Use `--connector-stdio` when replies or multiple submissions are possible. Start `start-agent --tool codex --connector app-server --read-only --connector-stdio`. After the `ready` frame with `protocolVersion: 1`, enter these lines interactively. Wait for the first `complete` event before line two and the second before line three. Closing stdin immediately closes the connection.
+With `--prompt`, the CLI prints one LiNo object per line for events and the receipt and exits after completion. The line codec escapes embedded newlines so each frame is unambiguous. Legacy JSON controls remain accepted on the same input stream. Use `--connector-stdio` when replies or multiple submissions are possible. Start `start-agent --tool codex --connector app-server --read-only --connector-stdio`. After the `ready` frame with `protocolVersion: 1`, enter these lines interactively. Wait for the first `complete` event before line two and the second before line three. Closing stdin immediately closes the connection.
 
-```jsonl
-{"id":1,"op":"prompt","content":"Remember iris."}
-{"id":2,"op":"prompt","content":"What was the word?"}
-{"id":3,"op":"close"}
+```lino
+(o: (id 1) (op "prompt") (content "Remember iris."))
+(o: (id 2) (op "prompt") (content "What was the word?"))
+(o: (id 3) (op "close"))
 ```
 
-Each command gets a `response` with its `id` and a `result` or `error`. Events can arrive before the response and carry `{"type":"event","event":{...}}`. A `failure` is fatal. Distinguish the command ID, the native `requestId` and the `turnId`. The other operations are `queue` and `steer` (same fields as `prompt`, plus `turnId` for steering), `reply` with `requestId` and `response`, `interrupt`, `endInput`, `wait`, `stop`, `cancel` and `detach`. You can reply while another command is pending. For example, send `{"id":4,"op":"reply","requestId":7,"response":"reject"}` for request 7. Do not rely on the order of responses. The Rust host `agent-connector --bridge` accepts an additional first line containing the connection options as JSON.
+Each command gets a `response` with its `id` and a `result` or `error`. Events can arrive before the response and carry a `type` of `event` and the payload in `event`. A `failure` is fatal. Distinguish the command ID, the native `requestId` and the `turnId`. The other operations are `queue` and `steer` (same fields as `prompt`, plus `turnId` for steering), `reply` with `requestId` and `response`, `interrupt`, `endInput`, `wait`, `stop`, `cancel` and `detach`. You can reply while another command is pending. For example, send `(o: (id 4) (op "reply") (requestId 7) (response "reject"))` for request 7. Do not rely on the order of responses. The Rust host `agent-connector --bridge` accepts an additional first line containing a LiNo or JSON connection object. An initial JSON frame selects JSON replies for existing clients. Set `json: true` in the options when calling a legacy JSON Lines bridge from Rust.
 
 ## Servers, terminals and optional packages
 
@@ -142,7 +153,7 @@ node --experimental-strip-types examples/connectors/client.ts app-server
 CODEX_URL=ws://127.0.0.1:4500 cargo run --manifest-path rust/Cargo.toml --example connectors -- app-server-ws
 ```
 
-In Rust use `agent_commander::connectors::ConnectorRegistry::default()`. Its async `list()`, `probe(options)` and `connect(options)` accept or return JSON values. Use camelCase keys with `serde_json::json!`. Call `send_message(text, "prompt")`, drain `next_event()` through completion and answer requests with `reply`. For steering or attachments, `request(json!({"op":"steer","turnId":id,"content":"Focus on tests"}))` assigns the command ID. Finish with `close().await`. Dropping a connection closes its input.
+In Rust use `agent_commander::connectors::ConnectorRegistry::default()`. Its async `list()`, `probe(options)` and `connect(options)` use in-memory `serde_json::Value` objects. Use `agent_commander::notation::parse` to read a LiNo document or build values with `serde_json::json!`. The bridge uses one LiNo record per line by default. Call `send_message(text, "prompt")`, drain `next_event()` through completion and answer requests with `reply`. For steering or attachments, `request(json!({"op":"steer","turnId":id,"content":"Focus on tests"}))` assigns the command ID. Finish with `close().await`. Dropping a connection closes its input.
 
 - Explicit Rust connections and CLI flags require the npm `agent-commander` host on PATH, or set `AGENT_COMMANDER_CONNECTOR` to a trusted `agent-connector` executable. Debug builds in a checkout use Node and the adjacent JS package. Use an executable wrapper on platforms where npm only provides shell scripts. Existing Rust launch and live input paths have no JS dependency.
 - Node 22.13+ is the reference host. Bun and Deno can also run the JS client. PTY depends on Bun Terminal or the optional native helper in command-stream. Deno needs permissions for the selected file, process, environment and network operations. SDK compatibility depends on the provider package. Unix sockets and inherited file descriptors require OS support. Windows needs a spawnable binary for each native tool. POSIX-only test peers skip there.
@@ -161,6 +172,6 @@ The explicit module must default-export the adapter. The host does not search th
 
 ## Verification
 
-Run `node --test js/test/connectors*.test.mjs` for the protocol fixtures. For installed agents, `node experiments/connectors/integration.mjs --list` lists all registered pairs. Put the desired connection objects in a JSON array file, then use `RUN_AGENT_CONNECTORS=1 node experiments/connectors/integration.mjs /path/to/cases.json`. These tests **can incur charges and modify files**. Use an isolated test account, disposable workspace and trusted endpoints. See [example cases](../dev/log/issues/101/pulls/102/http-sdk.md#optional-sdk-selection).
+Run `node --test js/test/connectors*.test.mjs` for the protocol fixtures. For installed agents, `node experiments/connectors/integration.mjs --list` lists all registered pairs. Put the desired connection objects in a LiNo array file, then use `RUN_AGENT_CONNECTORS=1 node experiments/connectors/integration.mjs /path/to/cases.lino`. Legacy JSON arrays are accepted. Append `--json` for JSON Lines results. These tests **can incur charges and modify files**. Use an isolated test account, disposable workspace and trusted endpoints. See [example cases](../dev/log/issues/101/pulls/102/http-sdk.md#optional-sdk-selection).
 
 Use `during` set to `queue` or `steer` for supported in-flight controls. Configure `promptFile` for file cases. PTY cases need `promptAfter`, `prompt`, `expect`, `second` and `secondExpect` markers that distinguish replies from terminal echo. The runner checks successive turns and stable IDs where available, then probes shared endpoints after detach. The [case study](../dev/log/issues/101/pulls/102/README.md) lists isolated real-client checks and the routes that still require external setup.

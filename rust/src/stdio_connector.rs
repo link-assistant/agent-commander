@@ -60,7 +60,8 @@ pub fn connector_args(o: &AgentOptions) -> Result<Vec<String>, String> {
             args.extend(["app-server".into(), "--listen".into(), "stdio://".into()]);
             args.extend_from_slice(&o.extra_args);
             if let Some(mcp) = &launch.mcp_config {
-                args.extend(["-c".into(), codex_mcp_servers_override(mcp)?]);
+                let document = crate::notation::mcp_arg(mcp, &o.working_directory)?;
+                args.extend(["-c".into(), codex_mcp_servers_override(&document)?]);
             }
             if let Some(web) = launch.web_access {
                 let setting = if web { "live" } else { "disabled" };
@@ -189,7 +190,9 @@ impl Codex {
             o.launch.json_schema.clone()
         };
         if let Some(text) = schema {
-            let mut schema: Value = serde_json::from_str(&text)?;
+            let mut schema = crate::notation::parse(&text).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "Invalid schema document")
+            })?;
             schema
                 .as_object_mut()
                 .ok_or_else(|| {

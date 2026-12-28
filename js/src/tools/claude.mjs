@@ -198,6 +198,7 @@ function pushLaunchOptionArgs(
   {
     additionalDirectories,
     mcpConfig,
+    workingDirectory,
     strictMcpConfig,
     reasoningEffort,
     jsonSchema,
@@ -212,7 +213,7 @@ function pushLaunchOptionArgs(
   );
 
   if (mcpConfig !== undefined && mcpConfig !== null) {
-    args.push('--mcp-config', mcpConfigArg(mcpConfig));
+    args.push('--mcp-config', mcpConfigArg(mcpConfig, workingDirectory));
   }
 
   if (strictMcpConfig) {

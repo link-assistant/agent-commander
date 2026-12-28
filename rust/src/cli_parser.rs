@@ -18,6 +18,7 @@ const EQUALS_OPTION_KEYS: &[&str] = &[
     "config-lino",
     "profile",
     "check-config",
+    "format",
 ];
 /// Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS: &[&str] = &[
@@ -76,7 +77,21 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
         let arg = &args[i];
 
         if arg.starts_with("--") {
-            let key = arg.trim_start_matches("--");
+            let raw = arg.trim_start_matches("--");
+            let (base, suffix) = raw.split_at(raw.find('=').unwrap_or(raw.len()));
+            let alias;
+            let key = match base {
+                "result" | "schema" | "lino-schema" => {
+                    let name = if base == "result" {
+                        "result-lino"
+                    } else {
+                        "json-schema"
+                    };
+                    alias = format!("{name}{suffix}");
+                    alias.as_str()
+                }
+                _ => raw,
+            };
             if matches!(key, "web-access" | "no-web-access") {
                 parsed
                     .options
@@ -301,8 +316,10 @@ pub(crate) fn start_options(parsed: ParsedArgs) -> StartAgentOptions {
         web_access,
         json_schema: parsed.get("json-schema").cloned(),
         gateway: parse_gateway_option(&parsed),
-        json: parsed.get_bool("json") || parsed.get_bool("result-json"),
-        result_json: parsed.get_bool("result-json"),
+        json: parsed.get_bool("json")
+            || parsed.get_bool("result-json")
+            || parsed.get_bool("result-lino"),
+        result_json: parsed.get_bool("result-json") || parsed.get_bool("result-lino"),
         verbose: parsed.get_bool("verbose"),
         replay_user_messages: parsed.get_bool("replay-user-messages"),
         read_only: parsed.get_bool("read-only") || parsed.get_bool("plan-only"),

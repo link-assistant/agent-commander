@@ -33,7 +33,10 @@ import { buildChildEnvironment, escapeArg } from './tools/shell.mjs';
 import {
   assertLaunchOptionsSupported,
   definedLaunchOptions,
+  isLinoSetting,
   jsonSchemaArg,
+  mcpConfigArg,
+  readLinoSetting,
   normalizeGateway,
 } from './tools/launch-options.mjs';
 import { createOutputStream } from './streaming/index.mjs';
@@ -257,6 +260,10 @@ function stopCommandResult({ tool, toolConfig, exitCode, stdout }) {
   };
 }
 
+function privateOptions({ mcpConfig, jsonSchema }) {
+  return isLinoSetting(mcpConfig) || isLinoSetting(jsonSchema);
+}
+
 /**
  * Log the dry-run command.
  * @param {string} command - Command that would be executed
@@ -381,6 +388,27 @@ export class AgentController {
     }
   }
 
+  // Keep converted permissions and credentials private to the child. Native
+  // CLIs that require JSON can read the temporary copy until cleanup.
+  async stageLinoFiles(commandOptions) {
+    const { tool, workingDirectory, mcpConfig, jsonSchemaFile } =
+      commandOptions;
+    if (['claude', 'qwen'].includes(tool) && isLinoSetting(mcpConfig)) {
+      commandOptions.stagedMcpFile = await this.writePrivateFile(
+        'mcp.json',
+        mcpConfigArg(mcpConfig, workingDirectory)
+      );
+      commandOptions.mcpConfig = commandOptions.stagedMcpFile;
+    }
+    if (SCHEMA_FILE_TOOLS.has(tool) && isLinoSetting(jsonSchemaFile)) {
+      commandOptions.jsonSchema = readLinoSetting(
+        jsonSchemaFile,
+        workingDirectory
+      );
+      delete commandOptions.jsonSchemaFile;
+    }
+  }
+
   /**
    * Move private or large values off the `bash -c` command line into 0600
    * files in the run's temporary directory (issue #60): the Claude system
@@ -394,6 +422,7 @@ export class AgentController {
     if (this.protocolRun || toolOverrides?.buildCommand) {
       return;
     }
+    await this.stageLinoFiles(commandOptions);
     if (tool === 'claude') {
       if (commandOptions.jsonSchemaFile !== undefined) {
         const compacted = compactClaudeSchemaFile(
@@ -578,6 +607,7 @@ export class AgentController {
       return;
     }
     this.outputStream = createOutputStream({
+      format: 'json',
       onMessage: (data) => {
         if (onMessage) {
           onMessage(data.message);
@@ -761,7 +791,10 @@ export class AgentController {
       }
       this.command = buildAgentCommand(commandOptions);
       if (run.dryRun) {
-        logDryRun(this.command, this.config.redactCommand);
+        logDryRun(
+          this.command,
+          this.config.redactCommand || privateOptions(commandOptions)
+        );
         return;
       }
 

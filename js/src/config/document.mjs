@@ -1,3 +1,4 @@
+import { objectRecords } from './object.mjs';
 import { Parser, resolveReferences } from 'links-notation';
 import { parseSetting } from './settings.mjs';
 
@@ -110,6 +111,9 @@ function collectDefinitions(roots, lines, source) {
 export function parseConfigDocument(text, source) {
   if (typeof text !== 'string') {
     throw new Error(`${source}: expected LiNo text`);
+  }
+  if (/^\s*(?:\{|\(o:|\([ \t]*[\r\n])/.test(text)) {
+    return objectRecords(text, source, canonicalTool);
   }
   const { roots, lines } = parse(text, source);
   const definitions = collectDefinitions(roots, lines, source);

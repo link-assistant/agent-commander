@@ -1,6 +1,13 @@
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
+import {
+  normalizeArguments,
+  parseNotation,
+  stringifyNotation,
+} from '../notation.mjs';
+import { checkConfig } from '../config/layers.mjs';
+import { inspectConnectorConfig } from './config.mjs';
 import { connectAgent } from './session.mjs';
 import {
   listConnectors,
@@ -17,6 +24,12 @@ const flags = {
     'connector',
     'connector-config',
     'connector-module',
+    'protocol',
+    'transport',
+    'profile',
+    'format',
+    'check-config',
+    'reasoning-effort',
     'endpoint',
     'token-env',
     'username',
@@ -47,6 +60,11 @@ const flags = {
     'list-connectors',
     'probe-connector',
     'connector-stdio',
+    'show-config',
+    'trust-project-config',
+    'disable-discovery',
+    'json',
+    'lino',
     'read-only',
     'standalone',
     'plan-only',
@@ -66,10 +84,20 @@ function parse(args) {
     }
   }
   schema.attach = schema.require = { type: 'string', multiple: true };
-  const { values } = parseArgs({ args, options: schema });
+  schema.config = schema['config-lino'] = { type: 'string', multiple: true };
+  // node:util's allowNegative interprets --no-config as a negative file value.
+  const argv = normalizeArguments(args).map((arg) =>
+    arg === '--no-config' ? '--disable-discovery' : arg
+  );
+  const { values } = parseArgs({
+    args: argv,
+    options: schema,
+    allowNegative: true,
+  });
   const options = {};
   const names = {
     'tool-executable': 'executable',
+    config: 'configFiles',
     attach: 'attachments',
     require: 'required',
   };
@@ -81,13 +109,22 @@ function parse(args) {
       ? Number(value)
       : value;
   }
+  if (options.disableDiscovery) {
+    options.discoverConfig = false;
+  }
+  if (options.format && !['lino', 'json'].includes(options.format)) {
+    throw new ConnectorError('config', 'Expected --format lino or json');
+  }
+  if (!options.showConfig && (options.lino || options.format)) {
+    options.json = options.format === 'json';
+  }
   if (options.sandboxMode === 'true') {
     options.sandboxMode = true;
   }
   return options;
 }
 
-function output(options) {
+function output(options, stream = process.stdout) {
   // Avoid logging request headers or tokens echoed by an upstream error.
   return (record) => {
     const line = JSON.stringify(record, function sanitize(key, value) {
@@ -103,13 +140,15 @@ function output(options) {
       }
       return typeof value === 'string' ? redact(value, options) : value;
     });
-    if (process.stdout.writableLength > 16 * 1024 * 1024) {
+    if (stream.writableLength > 16 * 1024 * 1024) {
       throw new ConnectorError(
         'backpressure',
         'Connector output consumer stalled'
       );
     }
-    process.stdout.write(`${line}\n`);
+    stream.write(
+      `${options.json ? line : stringifyNotation(JSON.parse(line))}\n`
+    );
   };
 }
 
@@ -144,10 +183,14 @@ async function dispatch(session, frame) {
   }
 }
 
-function parseControl(line) {
+function parseControl(line, handshake = false) {
   try {
-    const frame = JSON.parse(line);
-    if (typeof frame === 'object' && frame) {
+    const frame = parseNotation(line);
+    if (typeof frame === 'object' && frame && !Array.isArray(frame)) {
+      // Pre-LiNo bridge clients send a JSON handshake and expect JSON replies.
+      if (handshake && line.trimStart().startsWith('{')) {
+        frame.json ??= true;
+      }
       return frame;
     }
   } catch {
@@ -155,7 +198,7 @@ function parseControl(line) {
   }
   throw new ConnectorError(
     'protocol',
-    'Expected a JSON object per control line'
+    'Expected a LiNo or JSON object per control line'
   );
 }
 
@@ -211,7 +254,6 @@ async function run(options, input, write) {
   try {
     connection = await connectAgent({
       ...options,
-      connectorConfig: undefined,
       onEvent: (event) => write({ type: 'event', event }),
       onDisconnect(error) {
         process.exitCode = error.code === 'timeout' ? 124 : 1;
@@ -264,33 +306,48 @@ async function run(options, input, write) {
 async function command(inputOptions, input) {
   if (inputOptions.help) {
     console.log(
-      'start-agent --tool TOOL --connector ID [--endpoint URL] [--token-env NAME] [--prompt TEXT | --connector-stdio]\n--list-connectors | --probe-connector | --connector-config FILE | --require CAPABILITY'
+      'start-agent --tool TOOL --connector ID [--endpoint URL] [--token-env NAME] [--prompt TEXT | --connector-stdio]\n--list-connectors | --probe-connector | --connector-config FILE | --require CAPABILITY\n--config FILE | --config-lino TEXT | --profile NAME | --show-config | --check-config FILE\nOutput is LiNo by default. Use --json for JSON Lines.'
     );
     return;
   }
+  if (inputOptions.checkConfig) {
+    output(inputOptions)(checkConfig(inputOptions.checkConfig));
+    return;
+  }
+  if (inputOptions.showConfig) {
+    const config = inspectConnectorConfig(inputOptions, 'cli');
+    output({
+      ...inputOptions,
+      json: inputOptions.format
+        ? inputOptions.format === 'json'
+        : inputOptions.json,
+    })(config);
+    return;
+  }
   if (inputOptions.listConnectors) {
-    output({})(listConnectors(inputOptions.tool));
+    output(inputOptions)(listConnectors(inputOptions.tool));
     return;
   }
   if (inputOptions.probeConnector) {
     const info = await probeConnector(inputOptions);
-    output({})(info);
+    output(inputOptions)(info);
     if (!info.available) {
       process.exitCode = 1;
     }
     return;
   }
-  const options = await configure(inputOptions);
+  const options = configure(inputOptions);
   await run(options, input, output(options));
 }
 
-/** JSONL control mode also serves the Rust client. Its first frame contains
+/** Line-delimited control mode also serves the Rust client. Its first frame contains
  * options so that prompts and connection details need never enter argv. */
 export async function connectorMain(args) {
   let input;
+  let options = { json: args.includes('--json') };
   try {
     const bridge = args.length === 1 && args[0] === '--bridge';
-    let options = bridge ? {} : parse(args);
+    options = bridge ? {} : parse(args);
     if (bridge || options.connectorStdio) {
       const lines = createInterface({
         input: process.stdin,
@@ -303,16 +360,17 @@ export async function connectorMain(args) {
         [Symbol.asyncIterator]: () => iterator,
       };
       if (bridge) {
-        options = parseControl((await iterator.next()).value);
+        options = parseControl((await iterator.next()).value, true);
       }
     }
     // Only an explicit host flag or bridge field can load executable code.
     // Never discover adapters in an agent-controlled working directory.
-    const unregister = options.connectorModule
-      ? registerConnector(
-          (await import(pathToFileURL(options.connectorModule).href)).default
-        )
-      : undefined;
+    const unregister =
+      options.connectorModule && !options.showConfig && !options.checkConfig
+        ? registerConnector(
+            (await import(pathToFileURL(options.connectorModule).href)).default
+          )
+        : undefined;
     try {
       await command(options, input);
     } finally {
@@ -321,11 +379,7 @@ export async function connectorMain(args) {
   } catch (error) {
     const { code, message } = diagnostic(error);
     const record = { type: 'failure', code, message };
-    if (input) {
-      output({})(record);
-    } else {
-      console.error(JSON.stringify(record));
-    }
+    output(options, input ? process.stdout : process.stderr)(record);
     process.exitCode = code === 'timeout' ? 124 : 1;
   } finally {
     input?.close();

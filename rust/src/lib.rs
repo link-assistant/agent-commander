@@ -24,6 +24,7 @@ pub mod config;
 pub mod connectors;
 pub mod context_usage;
 mod conversation;
+pub mod notation;
 mod stdio_connector;
 pub use conversation::{conversation, conversation_with_reader};
 pub mod docker;
@@ -470,9 +471,21 @@ impl Agent {
             self.options.launch.web_access,
             self.options.resume.as_deref(),
         )?;
+        let launch =
+            notation::native_launch(&self.options.launch, &self.options.working_directory)?;
+        let private_settings = launch.mcp_config != self.options.launch.mcp_config
+            || launch.json_schema_file != self.options.launch.json_schema_file
+            || launch
+                .json_schema
+                .as_deref()
+                .is_some_and(|s| s.trim_start().starts_with('('));
+        if self.options.tool == "codex" {
+            if let Some(document) = &launch.mcp_config {
+                codex_mcp_servers_override(document)?;
+            }
+        }
         let mut checked_claude_schema = None;
         if self.options.tool == "claude" && self.options.tool_overrides.build_command.is_none() {
-            let launch = &self.options.launch;
             if let Some(file) = &launch.json_schema_file {
                 let path = Path::new(&self.options.working_directory).join(file);
                 if start_options.dry_run {
@@ -534,7 +547,7 @@ impl Agent {
 
         // Create output stream for JSON parsing if in JSON mode
         if self.options.json || live {
-            self.output_stream = Some(create_output_stream());
+            self.output_stream = Some(JsonOutputStream::new());
         }
 
         // Build the command
@@ -581,7 +594,7 @@ impl Agent {
                 .flatten()
                 .map(|(name, _)| name.clone())
                 .collect(),
-            launch: self.options.launch.clone(),
+            launch,
             overrides: self.options.tool_overrides.clone(),
             ..Default::default()
         };
@@ -633,7 +646,7 @@ impl Agent {
             println!("Dry run - command that would be executed:");
             println!(
                 "{}",
-                if self.options.redact_command {
+                if self.options.redact_command || private_settings {
                     "[REDACTED]"
                 } else {
                     &command
@@ -820,7 +833,8 @@ impl Agent {
                 usage: usage.clone(),
                 signal: handle.signal().map(String::from),
                 terminated_after_result,
-                structured_output_requested: self.options.launch.json_schema.is_some(),
+                structured_output_requested: self.options.launch.json_schema.is_some()
+                    || self.options.launch.json_schema_file.is_some(),
                 auth_refusal: outcome.auth_refusal,
             });
             if self.options.tool == "codex" && !self.options.pricing.is_empty() {

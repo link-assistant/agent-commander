@@ -1,3 +1,9 @@
+import {
+  parseNotation,
+  stringifyNotation,
+  normalizeArguments,
+} from '../src/notation.mjs';
+import { inspectConfig } from '../src/config/index.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -123,7 +129,9 @@ test(
       if (tool === 'claude') {
         args.push('--profile', 'review');
       }
-      const { values, sources } = JSON.parse(run([...args, '--show-config']));
+      const { values, sources } = parseNotation(
+        run([...args, '--show-config'])
+      );
       assert.equal(values.model, spec.model, tool);
       assert.equal(values.json, true);
       assert.equal(values['timeout-ms'], tool === 'claude' ? 300000 : 900000);
@@ -185,7 +193,7 @@ test(
         XDG_CONFIG_HOME: cwd,
         AGENT_COMMANDER_CONFIG: overlay ? 'trial.lino' : '',
       };
-      const result = JSON.parse(
+      const result = parseNotation(
         execFileSync(
           'node',
           [
@@ -207,3 +215,78 @@ test(
     assert.equal(read(join(cwd, 'trial.lino')), document('trial'));
   }
 );
+
+test('nested codec settings use the same schema, scope, source lines and resets', () => {
+  const options = {
+    tool: 'claude',
+    configFiles: config('object.lino'),
+    discoverConfig: false,
+    profile: 'review',
+  };
+  const { values, sources } = inspectConfig(options);
+  assert.equal(values['timeout-ms'], 300000);
+  assert.equal(sources['timeout-ms'].line, 26);
+  assert.equal(values['close-timeout-ms'], 0);
+  assert.equal(values.model, 'sonnet');
+  assert.deepEqual(values['add-dir'], ['docs and examples', 'src']);
+  const override = { defaults: { json: false, model: null } };
+  for (const configLino of [
+    stringifyNotation(override),
+    JSON.stringify(override),
+  ]) {
+    const reset = inspectConfig({ ...options, configLino });
+    assert.equal(reset.values.json, false);
+    assert.equal(reset.values.model, undefined);
+  }
+  assert.equal(
+    inspectConfig({ ...options, tool: 'codex' }).values[
+      'native.agents.max_concurrent_threads_per_session'
+    ],
+    256
+  );
+  assert.throws(
+    () =>
+      inspectConfig({
+        ...options,
+        configLino: '(\n defaults (\n  timeout-ms bad\n )\n)',
+      }),
+    /inline:1:3: timeout-ms/
+  );
+  assert.throws(
+    () =>
+      inspectConfig({
+        ...options,
+        configLino: '(\n json false\n json true\n)',
+      }),
+    /duplicate/
+  );
+});
+
+test('argument objects preserve prompt boundaries and default to LiNo with explicit JSON compatibility', () => {
+  const args = stringifyNotation(
+    {
+      tool: 'claude',
+      noConfig: true,
+      showConfig: true,
+      prompt: '--connector',
+      configLino: { defaults: { timeoutMs: '2m' } },
+    },
+    true
+  );
+  const run = (...flags) =>
+    execFileSync(
+      'node',
+      [path('../bin/start-agent.mjs'), '--args-lino', args, ...flags],
+      { encoding: 'utf8' }
+    );
+  const output = run();
+  assert.ok(output.startsWith('('));
+  const result = parseNotation(output);
+  assert.equal(result.values['timeout-ms'], 120000);
+  assert.equal(result.values.prompt, '[REDACTED]');
+  assert.deepEqual(JSON.parse(run('--format', 'json')), result);
+  assert.deepEqual(normalizeArguments(['--prompt', '(a b)']), [
+    '--prompt',
+    '(a b)',
+  ]);
+});

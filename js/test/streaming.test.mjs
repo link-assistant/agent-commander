@@ -215,3 +215,17 @@ test('JsonInputStream - toBuffer returns Buffer or Uint8Array', () => {
       : new TextDecoder().decode(buffer);
   assert.strictEqual(str, '{"test":true}\n');
 });
+
+test('default streams preserve typed LiNo messages and accept legacy JSON lines', async () => {
+  const { createInputStream, createOutputStream } =
+    await import('../src/index.mjs');
+  const message = { type: 'test', content: 'part\nnext', data: [0, false] };
+  const text = createInputStream().add({ message }).toString();
+  assert.match(text, /^\(.*\)\n$/);
+  const output = createOutputStream();
+  assert.deepStrictEqual(output.process({ chunk: text.slice(0, 4) }), []);
+  assert.deepStrictEqual(output.process({ chunk: text.slice(4) }), [message]);
+  assert.deepStrictEqual(output.process({ chunk: '{"type":"legacy"}\n' }), [
+    { type: 'legacy' },
+  ]);
+});

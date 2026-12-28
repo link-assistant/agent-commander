@@ -92,7 +92,8 @@ fn inspect_and_launch_every_adapter() {
             );
             output.stdout
         };
-        let config: Value = serde_json::from_slice(&run(true)).unwrap();
+        let config: Value =
+            agent_commander::notation::parse(std::str::from_utf8(&run(true)).unwrap()).unwrap();
         assert_eq!(config["values"]["model"], spec["model"]);
         assert_eq!(config["values"]["json"], true);
         let (timeout, line) = if tool == "claude" {
@@ -172,7 +173,8 @@ fn global_trusted_project_temporary_and_single_invocation_examples() {
             "{row}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let result: Value =
+            agent_commander::notation::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
         for (key, value) in row["values"].as_object().unwrap() {
             assert_eq!(&result["values"][key], value, "{key}: {row}");
             assert!(result["sources"][key]["source"].is_string());
@@ -185,5 +187,77 @@ fn global_trusted_project_temporary_and_single_invocation_examples() {
     assert_eq!(
         fs::read(cwd.join("trial.lino")).unwrap(),
         fs::read(fixture("trial.lino")).unwrap()
+    );
+}
+
+#[test]
+fn nested_settings_share_the_schema_and_provenance() {
+    use agent_commander::{config::ConfigScope, notation};
+    use serde_json::json;
+    let mut scope = ConfigScope {
+        no_config: true,
+        files: vec![fixture("object.lino")],
+        profile: Some("review".into()),
+        ..Default::default()
+    };
+    let inspect = |scope: &ConfigScope, tool| {
+        scope
+            .resolve(tool, Path::new("."), &json!({}))
+            .map(|c| c.inspect())
+    };
+    let result = inspect(&scope, "claude").unwrap();
+    assert_eq!(result["values"]["timeout-ms"], 300_000);
+    assert_eq!(result["sources"]["timeout-ms"]["line"], 26);
+    assert_eq!(result["values"]["close-timeout-ms"], 0);
+    assert_eq!(result["values"]["model"], "sonnet");
+    assert_eq!(
+        result["values"]["add-dir"],
+        json!(["docs and examples", "src"])
+    );
+    assert_eq!(
+        inspect(&scope, "codex").unwrap()["values"]
+            ["native.agents.max_concurrent_threads_per_session"],
+        256
+    );
+    let reset = json!({"defaults":{"json":false,"model":null}});
+    for input in [notation::stringify_line(&reset).unwrap(), reset.to_string()] {
+        scope.inline = vec![input];
+        let result = inspect(&scope, "claude").unwrap();
+        assert_eq!(result["values"]["json"], false);
+        assert!(result["values"]["model"].is_null());
+    }
+    for (input, error) in [
+        (
+            "(\n defaults (\n  timeout-ms bad\n )\n)",
+            "inline:1:3: timeout-ms",
+        ),
+        ("(\n json false\n json true\n)", "duplicate"),
+    ] {
+        scope.inline = vec![input.into()];
+        assert!(inspect(&scope, "claude").unwrap_err().contains(error));
+    }
+}
+
+#[test]
+fn argument_objects_keep_values_out_of_the_option_stream() {
+    use agent_commander::notation;
+    let args=notation::stringify(&serde_json::json!({"tool":"claude","noConfig":true,"showConfig":true,"prompt":"--connector","configLino":{"defaults":{"timeoutMs":"2m"}}})).unwrap();
+    let run = |flags: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_start-agent"))
+            .args(["--args-lino", &args])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let output = run(&[]);
+    assert!(output.starts_with('('));
+    let result = notation::parse(&output).unwrap();
+    assert_eq!(result["values"]["timeout-ms"], 120_000);
+    assert_eq!(result["values"]["prompt"], "[REDACTED]");
+    assert_eq!(
+        serde_json::from_str::<Value>(&run(&["--format", "json"])).unwrap(),
+        result
     );
 }

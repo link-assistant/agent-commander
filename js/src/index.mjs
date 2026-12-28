@@ -17,6 +17,11 @@ import {
   scopedOptions,
 } from './config/index.mjs';
 import { connectorController } from './connectors/controller.mjs';
+export {
+  parseNotation,
+  stringifyNotation,
+  normalizeArguments,
+} from './notation.mjs';
 export * from './connectors/index.mjs';
 import { AgentController } from './agent-controller.mjs';
 import { createOutputStream, createInputStream } from './streaming/index.mjs';
@@ -97,12 +102,16 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  */
 export function agent(options) {
   if (
-    options?.connector !== undefined ||
+    (options?.connector !== undefined && options.connector !== 'cli') ||
     options?.connectorConfig !== undefined
   ) {
     return connectorController(options);
   }
-  const controller = new AgentController(resolveConfig(options));
+  const resolved = resolveConfig(options);
+  if (resolved.useConnectorHost) {
+    return connectorController(options);
+  }
+  const controller = new AgentController(resolved);
   return {
     /**
      * Start the agent (non-blocking)
@@ -180,7 +189,7 @@ export function agent(options) {
  * @returns {JsonInputStream} Input stream
  */
 export function createJsonInputStream(options = {}) {
-  return createInputStream(options);
+  return createInputStream({ ...options, format: 'json' });
 }
 
 /**
@@ -191,10 +200,10 @@ export function createJsonInputStream(options = {}) {
  * @returns {JsonOutputStream} Output stream
  */
 export function createJsonOutputStream(options = {}) {
-  return createOutputStream(options);
+  return createOutputStream({ ...options, format: 'json' });
 }
 
-export { inspectConfig };
+export { inspectConfig, createInputStream, createOutputStream };
 export { checkConfig } from './config/index.mjs';
 
 /** Create a reusable configuration scope without modifying process state. */

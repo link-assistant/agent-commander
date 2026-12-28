@@ -1,3 +1,4 @@
+import { createConfigContext } from 'lino-arguments/pure';
 import { readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { userHomeDir } from '../utils/home-dir.mjs';
@@ -75,7 +76,9 @@ function files(options) {
         )
       );
     }
-    const overlay = process.env.AGENT_COMMANDER_CONFIG;
+    const overlay = createConfigContext({ env: process.env }).getenv(
+      'AGENT_COMMANDER_CONFIG'
+    );
     if (overlay) {
       layers.push(readDocument(overlay));
     }
@@ -133,6 +136,7 @@ function withDefaults(result, tool) {
   for (const [key, required] of [
     ['plan-only', 'read-only'],
     ['result-json', 'json'],
+    ['result-lino', 'json'],
   ]) {
     if (result.get(key)?.value && !result.get(required)?.value) {
       result.set(required, result.get(key));
@@ -142,7 +146,7 @@ function withDefaults(result, tool) {
 }
 
 /** Tool scope wins within a layer, file/argument order wins between layers. */
-export function mergeLayers(options, explicit, inspect) {
+export function mergeLayers(options, explicit, inspect, useDefaults = true) {
   const { tool, profile } = options;
   const documents = files(options);
   const inline = [options.configLino ?? []]
@@ -189,5 +193,5 @@ export function mergeLayers(options, explicit, inspect) {
   for (const [key, record] of explicit) {
     result.set(key, record);
   }
-  return withDefaults(result, tool);
+  return useDefaults ? withDefaults(result, tool) : result;
 }
