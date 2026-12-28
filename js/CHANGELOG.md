@@ -1,5 +1,17 @@
 # agent-commander
 
+## 0.24.0
+
+### Minor Changes
+
+- Configure agents with layered Links Notation files, profiles and inline overrides. Inspect redacted settings and their sources, use the typed configuration API and select Codex App Server or Pi RPC over stdio. Accept nested LiNo objects and argument documents. Default structured reports, connector records and frame captures to LiNo with explicit JSON compatibility.
+
+  Select and probe agent interfaces, connect to running sessions and exchange prompts, events and live controls from JavaScript or the CLI.
+
+  Retry confirmed macOS runner allocation failures on the Intel pool and include shared configuration and connector fixtures in CI.
+
+  Run Node, Deno and Bun on one macOS runner and use distinct hosted images for automatic recovery.
+
 ## 0.23.0
 
 ### Minor Changes
