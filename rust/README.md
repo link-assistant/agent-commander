@@ -17,6 +17,10 @@ start-agent --tool claude --no-config --show-config --config-lino 'defaults time
 
 The [configuration guide](https://github.com/link-assistant/agent-commander/blob/main/docs/configuration.md) covers precedence, trust, native settings, supported connectors and examples for every tool.
 
+## Agent connectors
+
+Use `agent_commander::connectors::ConnectorRegistry` with the npm `agent-connector` host on PATH. The default Rust launch APIs work without this host. Run `start-agent --list-connectors` to compare one-shot, persistent and remote interfaces. The [versioned matrix and examples](https://github.com/link-assistant/agent-commander/blob/main/docs/connectors.md) cover configuration, queueing, steering, replies, runtime requirements and migration.
+
 ## Portable conversations
 
 Use `conversation-agent` or the async `conversation` library function to export, replay and continue sessions across tools, or back up and synchronize private archives. See the [conversation and backup guide](https://github.com/link-assistant/agent-commander/blob/main/docs/conversations.md) for LiNo, JSON, YAML and XML examples. Requires Python 3.9+ with SQLite.

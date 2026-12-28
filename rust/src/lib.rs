@@ -21,6 +21,7 @@ pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
 mod completion;
 pub mod config;
+pub mod connectors;
 pub mod context_usage;
 mod conversation;
 mod stdio_connector;

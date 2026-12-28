@@ -99,6 +99,8 @@ bun add agent-commander
 
 ## Supported Tools
 
+The table below describes the default CLI launches. JSON output can still mean a single prompt through EOF, as with Codex exec. To send a second prompt, steer a turn or connect to a running server, see the [versioned connector matrix and examples](docs/connectors.md). Try `start-agent --list-connectors --tool codex` and `start-agent --tool codex --connector app-server --probe-connector`. Omitting the connector keeps the current behavior.
+
 | Tool       | Description               | JSON Output      | JSON Input       | Read-only Mode                       | Model Aliases                                                   |
 | ---------- | ------------------------- | ---------------- | ---------------- | ------------------------------------ | --------------------------------------------------------------- |
 | `claude`   | Anthropic Claude Code CLI | ✅ (stream-json) | ✅ (stream-json) | ✅ `--permission-mode plan`          | `sonnet`, `opus`, `haiku`                                       |

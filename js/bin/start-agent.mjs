@@ -85,6 +85,18 @@ function reportResult(result, resultJson) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (
+    args.some(
+      (arg, index) =>
+        !['--tool-arg', '--docker-arg'].includes(args[index - 1]) &&
+        /^--(connector|connector-config|connector-stdio|list-connectors|probe-connector)(=|$)/.test(
+          arg
+        )
+    )
+  ) {
+    const { connectorMain } = await import('../src/connectors/cli.mjs');
+    return connectorMain(args);
+  }
   const parsed = parseStartAgentArgs(args, true);
 
   // Show help if requested

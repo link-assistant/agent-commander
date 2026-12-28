@@ -1,0 +1,54 @@
+import { connectAgent } from './session.mjs';
+import { ConnectorError } from './diagnostics.mjs';
+
+/** Compatibility surface for callers opting into connector events via agent(). */
+export function connectorController(options) {
+  const events = [];
+  let connection;
+  const current = () => {
+    if (!connection) {
+      throw new ConnectorError('idle', 'Call start() first');
+    }
+    return connection;
+  };
+  return {
+    async start({ onMessage, timeoutMs, detached, dryRun } = {}) {
+      if (connection || detached || dryRun) {
+        throw new ConnectorError(
+          'unsupported',
+          'Connect once in attached mode. Use probeConnector for diagnostics.'
+        );
+      }
+      connection = await connectAgent({
+        ...options,
+        timeoutMs: timeoutMs ?? options.timeoutMs,
+        onEvent(event) {
+          events.push(event);
+          onMessage?.(event);
+          return options.onEvent?.(event);
+        },
+      });
+      try {
+        if (options.prompt !== undefined || options.promptFile) {
+          await connection.sendMessage(options.prompt ?? '', {
+            attachments: options.attachments,
+          });
+        }
+        return connection;
+      } catch (error) {
+        await connection.close();
+        throw error;
+      }
+    },
+    sendMessage: (...args) => current().sendMessage(...args),
+    interrupt: () => current().interrupt(),
+    reply: (...args) => current().reply(...args),
+    endInput: () => current().endInput(),
+    stop: () => current().stop(),
+    cancel: () => current().cancel(),
+    detach: () => current().detach(),
+    getSessionId: () => connection?.sessionId,
+    getMessages: () => events.slice(),
+    getToolConfig: () => connection?.info,
+  };
+}

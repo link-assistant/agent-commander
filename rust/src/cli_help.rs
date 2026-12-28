@@ -4,6 +4,7 @@ pub fn show_start_agent_help() {
     println!(
         r#"
 Usage: start-agent [options]
+Use --list-connectors or --connector ID --help for opt-in connections.
 
 Configuration:
   --config <path>                  Add a Links Notation file (repeatable)

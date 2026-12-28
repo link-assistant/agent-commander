@@ -18,6 +18,9 @@ fn fail(message: String) -> ! {
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = agent_commander::connectors::run_connector_cli(&args) {
+        std::process::exit(code);
+    }
     let (options, start_options, result_json) = match configure_start(&args) {
         Ok(StartAction::Help) => return show_start_agent_help(),
         Ok(StartAction::Print(value)) => {

@@ -318,6 +318,16 @@ jobs:
         working-directory: rust
         run: cargo test --all-features --lib
 
+      - name: Setup Node.js for shared connector fixtures
+        if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.x"
+
+      - name: Install shared connector host for integration tests
+        if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
+        run: npm ci --prefix js --ignore-scripts --no-audit --no-fund
+
       - name: Run tests
         if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: rust

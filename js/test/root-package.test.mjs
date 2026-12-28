@@ -28,13 +28,21 @@ test('root package manifest exposes the JavaScript package for GitHub installs',
   assert.deepStrictEqual(rootPackage.exports, {
     '.': './js/src/index.mjs',
     './config': './js/src/config/public.mjs',
+    './connectors': './js/src/connectors/index.mjs',
   });
   assert.deepStrictEqual(rootPackage.bin, {
     'start-agent': './js/bin/start-agent.mjs',
+    'agent-connector': './js/bin/agent-connector.mjs',
     'stop-agent': './js/bin/stop-agent.mjs',
     'conversation-agent': './js/bin/conversation-agent.mjs',
     'monitor-agent': './js/bin/monitor-agent.mjs',
   });
+
+  for (const field of ['exports', 'bin']) {
+    for (const [key, path] of Object.entries(rootPackage[field])) {
+      assert.strictEqual(jsPackage[field][key], path.replace('./js/', './'));
+    }
+  }
 
   assert.ok(rootPackage.files.includes('js/src'));
   assert.ok(rootPackage.files.includes('js/bin'));

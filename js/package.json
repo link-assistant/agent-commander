@@ -6,13 +6,15 @@
   "main": "./src/index.mjs",
   "exports": {
     ".": "./src/index.mjs",
-    "./config": "./src/config/public.mjs"
+    "./config": "./src/config/public.mjs",
+    "./connectors": "./src/connectors/index.mjs"
   },
   "bin": {
     "start-agent": "./bin/start-agent.mjs",
     "monitor-agent": "./bin/monitor-agent.mjs",
     "conversation-agent": "./bin/conversation-agent.mjs",
-    "stop-agent": "./bin/stop-agent.mjs"
+    "stop-agent": "./bin/stop-agent.mjs",
+    "agent-connector": "./bin/agent-connector.mjs"
   },
   "files": [
     "src",
@@ -58,7 +60,8 @@
     "command-stream": "^4.0.1",
     "gifenc": "^1.0.3",
     "links-notation": "^0.35.1",
-    "unpdf": "^3.1.0"
+    "unpdf": "^3.1.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
