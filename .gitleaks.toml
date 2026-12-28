@@ -27,3 +27,16 @@ keywords = ["sourcegraph"]
 regex = '''(?i)sourcegraph[\w. -]{0,40}[\s\\"'\x60:=]{1,12}([0-9a-f]{40})\b'''
 secretGroup = 1
 entropy = 3
+
+# actions/cache prints both the complete lockfile key and its restore prefix.
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "Architecture-specific Cargo cache output in CI and session logs"
+  condition = "AND"
+  paths = [
+    '(^|/)dev/log/issues/[0-9]+/pulls/[0-9]+/ci-logs/((pr-head|[0-9a-f]{7,40})/)?[0-9]+\.log$',
+    '(^|/)dev/log/issues/[0-9]+/pulls/[0-9]+/sessions/[0-9a-f-]{36}/(codex-[0-9a-f-]{36}\.jsonl|solve\.log)$',
+  ]
+  regexes = ['^(macOS|Linux|Windows)-(ARM64|X64)-cargo-(build-)?([0-9a-f]{64})?$']

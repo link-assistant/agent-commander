@@ -19,6 +19,15 @@ cp "$session/solve.log" "$session/other.jsonl"
 printf 'example = "sgp_%s"\nSOURCEGRAPH_TOKEN="%s"\n' "$sha" "$sha" >> "$session/solve.log"
 printf '{"revision":"%s","sourcegraph_access_token":"%s"}\n' "$sha" "$sha" >> "$session/codex-$id.jsonl"
 printf 'ghp_%s\n' "${sha:0:36}" >> "$session/codex-$id.jsonl"
+# Exercise Cargo cache output as raw workflow logs and as recorded session text.
+cache="macOS-ARM64-cargo-"
+digest=$(printf 'Cargo.lock fixture' | sha256sum | cut -d' ' -f1)
+logs=dev/log/issues/105/pulls/106/ci-logs
+mkdir -p "$logs"
+printf 'key: %s%s\nrestore-keys: %s\n' "$cache" "$digest" "$cache" > "$logs/123.log"
+jq -Rsc '{log: .}' "$logs/123.log" >> "$session/codex-$id.jsonl"
+printf 'key: %s%s\n' "$cache" "$sha" >> "$session/solve.log"
+printf 'key: %s%s\n' "$cache" "$digest" >> "$session/other.jsonl"
 git add -f dev
 git -c user.name=Test -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm fixtures
 
@@ -34,14 +43,18 @@ if [[ $status -ne 1 ]]; then
   echo "Expected Gitleaks to detect synthetic credentials, got status $status" >&2
   exit 1
 fi
-jq -c '.[] | {File, StartLine, RuleID}' report.json
-jq -e --arg path "$session" --arg id "$id" '
+if ! jq -e --arg path "$session" --arg id "$id" '
   (map([.File, .StartLine, .RuleID]) | sort) == [
     [$path + "/codex-" + $id + ".jsonl", 3, "sourcegraph-legacy-session-token"],
     [$path + "/codex-" + $id + ".jsonl", 4, "github-pat"],
     [$path + "/other.jsonl", 2, "sourcegraph-access-token"],
+    [$path + "/other.jsonl", 3, "generic-api-key"],
     [$path + "/solve.log", 3, "sourcegraph-access-token"],
-    [$path + "/solve.log", 4, "sourcegraph-legacy-session-token"]
+    [$path + "/solve.log", 4, "sourcegraph-legacy-session-token"],
+    [$path + "/solve.log", 5, "generic-api-key"]
   ]
-' report.json >/dev/null
-echo "Verified session hashes, prefixed and legacy tokens, unrelated rules and files."
+' report.json >/dev/null; then
+  jq -c '.[] | {File, StartLine, RuleID}' report.json >&2
+  exit 1
+fi
+echo "Verified session hashes, cache keys, prefixed and legacy tokens, unrelated rules and files."

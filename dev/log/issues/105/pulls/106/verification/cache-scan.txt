@@ -1,0 +1,19 @@
+Gitleaks 8.30.1 directory scan with downloaded CI logs, rules at 3b720bb
+4:45PM INF scanned ~40129889 bytes (40.13 MB) in 1.84s
+4:45PM WRN leaks found: 3
+{"File":"dev/log/issues/105/pulls/106/ci-logs/pr-head/52329991127.log","StartLine":3583,"RuleID":"generic-api-key"}
+{"File":"dev/log/issues/105/pulls/106/ci-logs/pr-head/52329991127.log","StartLine":3584,"RuleID":"generic-api-key"}
+{"File":"dev/log/issues/105/pulls/106/ci-logs/pr-head/52329991127.log","StartLine":5123,"RuleID":"generic-api-key"}
+Updated cache rules, same files
+4:45PM INF scanned ~40129889 bytes (40.13 MB) in 1.76s
+4:45PM INF no leaks found
+Synthetic commit, before and after the cache rules
+Before: 11 detections (expected 7)
+{"File":"dev/log/issues/105/pulls/106/sessions/12345678-1234-1234-1234-123456789abc/codex-12345678-1234-1234-1234-123456789abc.jsonl","StartLine":3,"RuleID":"sourcegraph-legacy-session-token"}
+{"File":"dev/log/issues/105/pulls/106/sessions/12345678-1234-1234-1234-123456789abc/codex-12345678-1234-1234-1234-123456789abc.jsonl","StartLine":4,"RuleID":"github-pat"}
+{"File":"dev/log/issues/105/pulls/106/sessions/12345678-1234-1234-1234-123456789abc/other.jsonl","StartLine":2,"RuleID":"sourcegraph-access-token"}
+{"File":"dev/log/issues/105/pulls/106/sessions/12345678-1234-1234-1234-123456789abc/other.jsonl","StartLine":3,"RuleID":"generic-api-key"}
+{"File":"dev/log/issues/105/pulls/106/sessions/12345678-1234-1234-1234-123456789abc/solve.log","StartLine":4,"RuleID":"sourcegraph-legacy-session-token"}
+{"File":"dev/log/issues/105/pulls/106/sessions/12345678-1234-1234-1234-123456789abc/solve.log","StartLine":3,"RuleID":"sourcegraph-access-token"}
+{"File":"dev/log/issues/105/pulls/106/sessions/12345678-1234-1234-1234-123456789abc/solve.log","StartLine":5,"RuleID":"generic-api-key"}
+Verified session hashes, cache keys, prefixed and legacy tokens, unrelated rules and files.
