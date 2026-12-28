@@ -1,0 +1,7 @@
+{"number":15,"state":"CLOSED","title":"Double check for JSON Output and JSON Input for all our tools","url":"https://github.com/link-assistant/agent-commander/issues/15"}
+{"number":43,"state":"CLOSED","title":"TUI capture for every supported agent: run on command-stream, PTY mode, unrolled transcripts, and recording artifacts","url":"https://github.com/link-assistant/agent-commander/issues/43"}
+{"number":77,"state":"CLOSED","title":"Gateway support for agent and opencode via a generated OpenAI-compatible provider config","url":"https://github.com/link-assistant/agent-commander/issues/77"}
+{"number":91,"state":"CLOSED","title":"Add monitoring, diagnostics and maintenance tools to agent-commander CLI and sync with https://github.com/link-assistant/hive-mind","url":"https://github.com/link-assistant/agent-commander/issues/91"}
+{"number":95,"state":"CLOSED","title":"Provide a way to get to export and replay/resume conversations","url":"https://github.com/link-assistant/agent-commander/issues/95"}
+{"number":97,"state":"CLOSED","title":"start-agent should expose the agent's tool calls and tool output, not just the final text","url":"https://github.com/link-assistant/agent-commander/issues/97"}
+{"number":99,"state":"CLOSED","title":"Support Pi coding agent in the JavaScript and Rust tool registries","url":"https://github.com/link-assistant/agent-commander/issues/99"}

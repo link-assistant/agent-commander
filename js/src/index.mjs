@@ -11,6 +11,8 @@
  * - gemini: Gemini CLI
  */
 
+import { connectorController } from './connectors/controller.mjs';
+export * from './connectors/index.mjs';
 import { AgentController } from './agent-controller.mjs';
 import { createOutputStream, createInputStream } from './streaming/index.mjs';
 
@@ -78,6 +80,12 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @returns {Object} Agent controller with start, stop, and utility methods
  */
 export function agent(options) {
+  if (
+    options?.connector !== undefined ||
+    options?.connectorConfig !== undefined
+  ) {
+    return connectorController(options);
+  }
   const controller = new AgentController(options);
   return {
     /**

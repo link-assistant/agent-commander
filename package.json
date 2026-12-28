@@ -5,13 +5,15 @@
   "type": "module",
   "main": "./js/src/index.mjs",
   "exports": {
-    ".": "./js/src/index.mjs"
+    ".": "./js/src/index.mjs",
+    "./connectors": "./js/src/connectors/index.mjs"
   },
   "bin": {
     "start-agent": "./js/bin/start-agent.mjs",
     "stop-agent": "./js/bin/stop-agent.mjs",
     "conversation-agent": "./js/bin/conversation-agent.mjs",
-    "monitor-agent": "./js/bin/monitor-agent.mjs"
+    "monitor-agent": "./js/bin/monitor-agent.mjs",
+    "agent-connector": "./js/bin/agent-connector.mjs"
   },
   "files": [
     "js/src",
@@ -38,7 +40,8 @@
     "@xterm/headless": "^6.0.0",
     "command-stream": "^4.0.1",
     "gifenc": "^1.0.3",
-    "unpdf": "^3.1.0"
+    "unpdf": "^3.1.0",
+    "ws": "^8.23.4"
   },
   "repository": {
     "type": "git",
