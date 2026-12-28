@@ -69,7 +69,7 @@ async function pushBase(event, head, env) {
 
 // The two packages build independently. Shared fixtures, CI configuration
 // and unknown project files can affect both, so schedule both in those cases.
-export function classify(paths) {
+export function classify(paths, { release = false } = {}) {
   const plan = {
     "any-js-code-changed": false,
     "any-rust-code-changed": false,
@@ -84,6 +84,19 @@ export function classify(paths) {
 
   for (const path of paths) {
     if (path === ".gitkeep" || path.endsWith("/.gitkeep")) continue;
+
+    // Keep ownership for release notes, but also run the consumer's tests.
+    // Rust launches the JS connector host. JS consumes the Rust fixtures
+    // and tests the registry and staging helpers directly.
+    if (
+      path.startsWith("rust/tests/fixtures/") ||
+      /^scripts\/rust\/(release-registry|staged-changes)\.mjs$/.test(path) ||
+      path === "js/bin/agent-connector.mjs" ||
+      path.startsWith("js/src/") ||
+      (!release && /^js\/package(-lock)?\.json$/.test(path))
+    ) {
+      plan["shared-changed"] = true;
+    }
 
     if (path === "rust/Cargo.lock") plan["rust-lockfile-changed"] = true;
     if (

@@ -11,6 +11,7 @@ on:
     paths:
       - '.github/**'
       - '**.sh'
+      - '**.py'
       - 'scripts/**'
       - 'README.md'
       - 'CONTRIBUTING.md'
@@ -22,6 +23,7 @@ on:
     paths:
       - '.github/**'
       - '**.sh'
+      - '**.py'
       - 'scripts/**'
       - 'README.md'
       - 'CONTRIBUTING.md'
@@ -61,6 +63,9 @@ jobs:
 
       - name: Validate script syntax
         run: git ls-files -z 'scripts/*.mjs' | xargs -0 -n1 node --check
+
+      - name: Check Python helpers and test fixtures
+        run: git ls-files -z '*.py' | xargs -0 -r python3 -m py_compile
 
       - run: node --test scripts/*/*.test.mjs
 

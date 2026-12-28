@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -151,4 +151,38 @@ test("placeholder commits never select a full suite on synchronize", (t) => {
     plan("synchronize", "0".repeat(40)).get("shared-changed"),
     "true",
   );
+});
+
+test("both suites run for cross-package inputs without changing release ownership", () => {
+  for (const path of [
+    "rust/tests/fixtures/stdio-peer.py",
+    "rust/tests/fixtures/input-document.pdf",
+    "js/bin/agent-connector.mjs",
+    "js/src/connectors/session.mjs",
+    "js/src/config/options.mjs",
+    "js/package.json",
+    "js/package-lock.json",
+    "scripts/rust/release-registry.mjs",
+    "scripts/rust/staged-changes.mjs",
+  ]) {
+    const plan = classify([path]);
+    assert.equal(plan["shared-changed"], true, path);
+    assert.equal(plan["any-js-code-changed"], path.startsWith("js/"), path);
+    assert.equal(plan["any-rust-code-changed"], !path.startsWith("js/"), path);
+  }
+});
+
+test("changelog-only Rust releases also require a successful lockfile audit", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/rust.yml", import.meta.url),
+    "utf8",
+  );
+  const audit = workflow.split("  rust-audit:")[1].split("    steps:")[0];
+  assert.ok(
+    audit.includes(
+      "github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true'",
+    ),
+  );
+  assert.ok(workflow.includes("needs.rust-audit.result == 'success'"));
+  assert.ok(!workflow.includes("needs.rust-audit.result == 'skipped'"));
 });

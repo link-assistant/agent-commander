@@ -235,10 +235,32 @@ describe('rerun of runs that never got a runner', () => {
     );
   });
 
-  it('stops at the attempt limit without calling the API', async () => {
-    const { result, calls } = await decide({}, { ...RUN, run_attempt: 3 });
+  it('reports the final missed allocation without requesting a fourth attempt', async () => {
+    const routes = runRoutes({
+      jobs: [notAcquired],
+      current: { status: 'completed', run_attempt: 3 },
+    });
+    routes[
+      'GET /repos/owner/repo/actions/runs/100/attempts/3/jobs?per_page=100&page=1'
+    ] = { total_count: 1, jobs: [notAcquired] };
+    const { result, calls, lines } = await decide(routes, {
+      ...RUN,
+      run_attempt: 3,
+    });
     assert.equal(result.action, 'skip');
     assert.match(result.reason, /attempt 3 reached the limit of 3/);
+    assert.ok(
+      lines.some((line) =>
+        line.includes('gh run rerun 100 --failed --repo owner/repo')
+      )
+    );
+    assert.ok(!calls.includes(RERUN));
+  });
+
+  it('ignores manual attempts past the limit without calling the API', async () => {
+    const { result, calls } = await decide({}, { ...RUN, run_attempt: 4 });
+    assert.equal(result.action, 'skip');
+    assert.match(result.reason, /attempt 4/);
     assert.deepEqual(calls, []);
   });
 
@@ -268,6 +290,16 @@ describe('rerun of runs that never got a runner', () => {
     );
     assert.match(result.reason, /newer run 101 of main supersedes it/);
     assert.ok(!calls.includes(RERUN));
+  });
+
+  it('requires evidence that this is the newest run before replay', async () => {
+    for (const latest of [[], [{}], [{ id: 99 }]]) {
+      const { result, calls } = await decide(
+        runRoutes({ jobs: [notAcquired], latest })
+      );
+      assert.equal(result.action, 'skip');
+      assert.ok(!calls.includes(RERUN));
+    }
   });
 
   it('reruns a later attempt that again found no runner', async () => {
@@ -316,25 +348,55 @@ describe('rerun-unacquired workflow', () => {
     assert.ok(workflow.includes('    types: [completed]\n'));
   });
 
-  it('uses a second macOS pool only on automated retries for both packages', () => {
+  it('selects distinct pinned images for the two automated macOS retries', () => {
     for (const file of ['rust.yml', 'js.yml']) {
       const source = readFileSync(
         new URL(`../../.github/workflows/${file}`, import.meta.url),
         'utf8'
       );
+      const runner = source.match(/runs-on: .*matrix\.os.*/u)?.[0];
       assert.ok(
-        source.includes(
-          "matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os"
+        runner?.includes(
+          "matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-15-intel' || github.run_attempt == 3 && 'macos-26-intel') || matrix.os"
         ),
         file
       );
     }
   });
 
-  it('runs only for failed runs below the attempt limit', () => {
+  it('requires one macOS allocation for all three runtime suites', () => {
+    const source = readFileSync(
+      new URL('../../.github/workflows/js.yml', import.meta.url),
+      'utf8'
+    );
+    const matrices = Array.from(source.matchAll(/'(\{"os":.*?\})'/gu), (m) =>
+      JSON.parse(m[1])
+    );
+    assert.deepEqual(matrices, [
+      {
+        os: ['ubuntu-24.04', 'windows-2025'],
+        runtime: ['node', 'bun', 'deno'],
+        include: [{ os: 'macos-15', runtime: 'node+deno+bun' }],
+      },
+      { os: ['ubuntu-24.04'], runtime: ['node'] },
+    ]);
+    for (const runtime of ['node', 'deno', 'bun']) {
+      const step = source
+        .split('- name: Run tests (')
+        .slice(1)
+        .find((part) => part.toLowerCase().startsWith(runtime));
+      assert.ok(
+        step?.split('\n')[1].includes(`contains(matrix.runtime, '${runtime}')`),
+        runtime
+      );
+    }
+    assert.ok(!source.includes('continue-on-error: true'));
+  });
+
+  it('inspects failed runs through the final automatic attempt', () => {
     assert.ok(
       workflow.includes(
-        "      github.event.workflow_run.conclusion == 'failure' &&\n      github.event.workflow_run.run_attempt < 3\n"
+        "      github.event.workflow_run.conclusion == 'failure' &&\n      github.event.workflow_run.run_attempt <= 3\n"
       )
     );
     assert.ok(workflow.includes('    timeout-minutes: 5\n'));
