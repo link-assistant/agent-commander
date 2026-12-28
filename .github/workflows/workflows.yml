@@ -11,19 +11,23 @@ on:
     paths:
       - '.github/**'
       - '**.sh'
-      - 'scripts/shared/rerun-unacquired.mjs'
-      - 'scripts/shared/github-api.mjs'
-      - 'scripts/shared/detect-code-changes*.mjs'
-      - 'scripts/shared/check-workflow-jobs.rb'
+      - 'scripts/**'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - '*/README.md'
+      - 'docs/*.md'
+      - '.pre-commit-config.yaml'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
       - '.github/**'
       - '**.sh'
-      - 'scripts/shared/rerun-unacquired.mjs'
-      - 'scripts/shared/github-api.mjs'
-      - 'scripts/shared/detect-code-changes*.mjs'
-      - 'scripts/shared/check-workflow-jobs.rb'
+      - 'scripts/**'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - '*/README.md'
+      - 'docs/*.md'
+      - '.pre-commit-config.yaml'
   workflow_dispatch:
 
 # Least-privilege default; these jobs only need to read the checked-out tree.
@@ -43,7 +47,7 @@ concurrency:
 
 jobs:
   check-change-detection:
-    name: Test CI Change Detection
+    name: Check CI scripts and documentation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -55,7 +59,10 @@ jobs:
         with:
           node-version: "24.x"
 
-      - run: node --test scripts/shared/detect-code-changes.test.mjs
+      - name: Validate script syntax
+        run: git ls-files -z 'scripts/*.mjs' | xargs -0 -n1 node --check
+
+      - run: node --test scripts/*/*.test.mjs
 
       - name: Check workflow job configuration
         run: ruby scripts/shared/check-workflow-jobs.rb .github/workflows

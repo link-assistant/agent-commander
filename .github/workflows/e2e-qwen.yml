@@ -62,13 +62,13 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: npm install
+        run: npm ci
 
       - name: Install Qwen Code CLI
         run: |  # zizmor: ignore[adhoc-packages] -- E2E runs deliberately test the latest official CLI release
           npm install -g @qwen-code/qwen-code@latest
           echo "Qwen Code CLI version:"
-          qwen --version || echo "Version command not available"
+          qwen --version
 
       - name: Create test working directory
         run: |
@@ -78,7 +78,6 @@ jobs:
 
       - name: Test Qwen Code CLI directly
         id: direct_test
-        continue-on-error: true
         run: |
           echo "Testing Qwen Code CLI directly..."
           cd "$WORK_DIR"
@@ -89,11 +88,11 @@ jobs:
 
           # Test help command
           echo "=== Testing help command ==="
-          qwen --help || echo "Help command failed"
+          qwen --help
 
           # Test version
           echo "=== Testing version ==="
-          qwen --version || echo "Version command not available"
+          qwen --version
 
           echo "direct_test_completed=true" >> "$GITHUB_OUTPUT"
 

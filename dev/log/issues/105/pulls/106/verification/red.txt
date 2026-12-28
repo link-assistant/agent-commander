@@ -1,0 +1,231 @@
+▶ unacquired job detection
+  ✖ matches a job with no runner and no steps that GitHub gave up on (0.918666ms)
+  ✔ never matches a job that ran, or one that did not fail (0.098208ms)
+  ✔ separates unacquired jobs, real failures and status gates (0.422625ms)
+  ✔ follows pagination of the jobs API (0.176708ms)
+  ✔ reports the unacquired jobs of an injected jobs response (0.1485ms)
+✖ unacquired job detection (2.378209ms)
+▶ rerun of runs that never got a runner
+  ✖ reruns failed jobs when unacquired jobs explain the failure (0.526083ms)
+  ✖ requires a hosted acquisition error, including on later pages (0.161667ms)
+  ✖ blocks mixed failures and truncated job pages (0.137875ms)
+  ✖ never reruns when a job failed after running steps (0.144375ms)
+  ✖ leaves a run alone when every failed job ran (0.138416ms)
+  ✔ stops at the attempt limit without calling the API (0.062916ms)
+  ✔ ignores runs that did not fail (0.036541ms)
+  ✔ does not rerun a run someone already reran (0.035875ms)
+  ✔ does not rerun a run a newer run of the branch supersedes (0.049ms)
+  ✔ reruns a later attempt that again found no runner (0.584791ms)
+  ✔ fails when GitHub refuses the rerun (0.157209ms)
+✖ rerun of runs that never got a runner (2.32125ms)
+▶ rerun-unacquired workflow
+  ✖ watches every workflow that runs on push or pull request (0.295542ms)
+  ✖ uses a second macOS pool only on automated retries for both packages (0.111458ms)
+  ✔ runs only for failed runs below the attempt limit (0.041917ms)
+  ✖ escalates to actions: write only in the rerun job (4.519917ms)
+  ✔ runs the tested script (0.048541ms)
+✖ rerun-unacquired workflow (5.148333ms)
+✖ package selection includes lockfiles, scripts, fixtures and unknown paths (1.172083ms)
+✔ placeholders and research notes select no package, while fragments select release validation (0.141917ms)
+✔ a push widens past red, queued or unrelated revisions to its last green ancestor (0.087083ms)
+✔ placeholder commits never select a full suite on synchronize (183.643834ms)
+ℹ tests 25
+ℹ suites 3
+ℹ pass 15
+ℹ fail 10
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 223.482125
+
+✖ failing tests:
+
+test at js/test/rerun-unacquired.test.mjs:100:3
+✖ matches a job with no runner and no steps that GitHub gave up on (0.918666ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  true !== false
+
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:103:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at node:internal/test_runner/test:1949:81
+      at node:internal/per_context/primordials:567:39
+      at new Promise (<anonymous>)
+      at node:internal/per_context/primordials:558:3
+      at Suite.run (node:internal/test_runner/test:1949:23)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:173:3
+✖ reruns failed jobs when unacquired jobs explain the failure (0.526083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + '::warning title=Hosted runner not acquired::Checks and release run 100 attempt 1: test (macos-15, node). GitHub could not provide a runner; no code ran.'
+  - '::notice title=Hosted runner not acquired::Checks and release run 100 attempt 1: test (macos-15, node). GitHub could not provide a runner; no code ran.'
+
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:180:12)
+      at async Test.run (node:internal/test_runner/test:1453:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '::warning title=Hosted runner not acquired::Checks and release run 100 attempt 1: test (macos-15, node). GitHub could not provide a runner; no code ran.',
+    expected: '::notice title=Hosted runner not acquired::Checks and release run 100 attempt 1: test (macos-15, node). GitHub could not provide a runner; no code ran.',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:186:3
+✖ requires a hosted acquisition error, including on later pages (0.161667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'rerun' !== 'skip'
+
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:189:12)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'rerun',
+    expected: 'skip',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:195:3
+✖ blocks mixed failures and truncated job pages (0.137875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'rerun' !== 'skip'
+
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:199:12)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'rerun',
+    expected: 'skip',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:214:3
+✖ never reruns when a job failed after running steps (0.144375ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /lint failed or was cancelled/. Input:
+
+  'lint failed after running steps; fix them and push'
+
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:219:12)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'lint failed after running steps; fix them and push',
+    expected: /lint failed or was cancelled/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:223:3
+✖ leaves a run alone when every failed job ran (0.138416ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'every failed job ran on a runner'
+  - 'no confirmed hosted runner acquisition failure'
+
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:227:12)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'every failed job ran on a runner',
+    expected: 'no confirmed hosted runner acquisition failure',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:308:3
+✖ watches every workflow that runs on push or pull request (0.295542ms)
+  AssertionError [ERR_ASSERTION]: Secret Scan
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:314:14)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at node:internal/test_runner/test:1949:81
+      at node:internal/per_context/primordials:567:39
+      at new Promise (<anonymous>)
+      at node:internal/per_context/primordials:558:3
+      at Suite.run (node:internal/test_runner/test:1949:23)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:319:3
+✖ uses a second macOS pool only on automated retries for both packages (0.111458ms)
+  AssertionError [ERR_ASSERTION]: rust.yml
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:325:14)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:343:3
+✖ escalates to actions: write only in the rerun job (4.519917ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(
+
+      at TestContext.<anonymous> (file://<temp>/before/js/test/rerun-unacquired.test.mjs:345:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/shared/detect-code-changes.test.mjs:10:1
+✖ package selection includes lockfiles, scripts, fixtures and unknown paths (1.172083ms)
+  AssertionError [ERR_ASSERTION]: examples/config/scenarios.json
+
+  false !== true
+
+      at TestContext.<anonymous> (file://<temp>/before/scripts/shared/detect-code-changes.test.mjs:36:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:363:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

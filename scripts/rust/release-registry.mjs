@@ -21,7 +21,7 @@ export function parseSemver(version) {
   const match = String(version || "")
     .trim()
     .replace(/^(rust_|v)/, "")
-    .match(/^(\d+)\.(\d+)\.(\d+)(?:-.+)?$/);
+    .match(/^(\d+)\.(\d+)\.(\d+)$/);
 
   if (!match) {
     return null;

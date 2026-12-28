@@ -6,3 +6,37 @@ description = "Recorded macOS Cargo.lock cache hashes in the issue 33 CI logs"
 condition = "AND"
 paths = ['(^|/)docs/case-studies/issue-33/ci-logs/rust-ci-main-(25147293453|25202675571|25209070460)\.log$']
 regexes = ['^macOS-cargo-[0-9a-f]{64}$']
+
+# gitleaks/gitleaks#1898. An embedded keyword activates the bare SHA match
+# across a whole fragment. Keep prefixed tokens under the default rule and
+# require credential context for lowercase hashes in generated transcripts.
+[[rules]]
+id = "sourcegraph-access-token"
+
+  [[rules.allowlists]]
+  description = "Git and metadata hashes in generated session records"
+  condition = "AND"
+  paths = ['(^|/)dev/log/issues/[0-9]+/pulls/[0-9]+/sessions/[0-9a-f-]{36}/(codex-[0-9a-f-]{36}\.jsonl|solve\.log)$']
+  regexes = ['^[0-9a-f]{40}$']
+
+[[rules]]
+id = "sourcegraph-legacy-session-token"
+description = "Sourcegraph legacy credential in a generated session record"
+path = '(^|/)dev/log/issues/[0-9]+/pulls/[0-9]+/sessions/[0-9a-f-]{36}/(codex-[0-9a-f-]{36}\.jsonl|solve\.log)$'
+keywords = ["sourcegraph"]
+regex = '''(?i)sourcegraph[\w. -]{0,40}[\s\\"'\x60:=]{1,12}([0-9a-f]{40})\b'''
+secretGroup = 1
+entropy = 3
+
+# actions/cache prints both the complete lockfile key and its restore prefix.
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "Architecture-specific Cargo cache output in CI and session logs"
+  condition = "AND"
+  paths = [
+    '(^|/)dev/log/issues/[0-9]+/pulls/[0-9]+/ci-logs/((pr-head|[0-9a-f]{7,40})/)?[0-9]+\.log$',
+    '(^|/)dev/log/issues/[0-9]+/pulls/[0-9]+/sessions/[0-9a-f-]{36}/(codex-[0-9a-f-]{36}\.jsonl|solve\.log)$',
+  ]
+  regexes = ['^(macOS|Linux|Windows)-(ARM64|X64)-cargo-(build-)?([0-9a-f]{64})?$']

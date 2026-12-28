@@ -93,30 +93,22 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     needs: [detect-changes]
-    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.any-rust-code-changed == 'true'
+    if: |
+      github.event_name == 'pull_request' && (
+        needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
+        needs.detect-changes.outputs.rust-release-changed == 'true' ||
+        needs.detect-changes.outputs.compare-base == ''
+      )
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check for changelog fragments
-        working-directory: rust
+      - name: Validate release notes and version
         env:
           COMPARE_BASE: ${{ needs.detect-changes.outputs.compare-base }}
-        run: |
-          # Count only fragments this pull request adds: a fragment left on
-          # main by an earlier pull request must not satisfy the check, and a
-          # missing fragment fails the job like the template does (issue #72).
-          CHANGED_FILES=$(git diff --name-only "$COMPARE_BASE" HEAD)
-          ADDED_FRAGMENTS=$(git diff --name-only --diff-filter=A "$COMPARE_BASE" HEAD -- changelog.d | grep -c '\.md$' || true)
-          SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -cE "^rust/(src/|tests/|Cargo\.toml)" || true)
-          echo "Rust source files changed: $SOURCE_CHANGED; changelog fragments added: $ADDED_FRAGMENTS"
-
-          if [ "$SOURCE_CHANGED" -gt 0 ] && [ "$ADDED_FRAGMENTS" -eq 0 ]; then
-            echo "::error::No changelog fragment added. Please add a changelog entry in rust/changelog.d/"
-            exit 1
-          fi
+        run: node scripts/shared/release-fragments.mjs rust
 
   rust-package-docs:
     name: Rust Package Documentation
@@ -150,6 +142,7 @@ jobs:
         github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.rust-lockfile-changed == 'true' ||
+        needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
         needs.detect-changes.outputs.shared-changed == 'true'
       )
     steps:
@@ -165,10 +158,12 @@ jobs:
 
       - name: Audit dependencies
         working-directory: rust
-        run: cargo audit
+        run: cargo audit --deny warnings
 
   rust-release-preflight:
     name: Rust Release Preflight
+    outputs:
+      use-oidc: ${{ steps.plan.outputs.use-oidc }}
     timeout-minutes: 5
     runs-on: ubuntu-24.04
     needs: [detect-changes]
@@ -189,12 +184,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate pending release notes
+        run: node scripts/shared/release-fragments.mjs rust
+
       - name: Check for a planned crate release
         id: plan
         working-directory: rust
         env:
           RELEASE_MODE: ${{ inputs.release_mode }}
+          USE_OIDC: ${{ vars.CRATES_IO_TRUSTED_PUBLISHING == 'true' || (secrets.CARGO_REGISTRY_TOKEN == '' && secrets.CARGO_TOKEN == '') }}
         run: |
+          echo "use-oidc=$USE_OIDC" >> "$GITHUB_OUTPUT"
           if [[ "$RELEASE_MODE" == instant ]]; then
             echo 'should_release=true' >> "$GITHUB_OUTPUT"
           else
@@ -207,21 +207,15 @@ jobs:
 
       - name: Check crates.io trusted publishing
         id: crates_auth
-        if: steps.plan.outputs.should_release == 'true'
+        if: steps.plan.outputs.should_release == 'true' && steps.plan.outputs.use-oidc == 'true'
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-        continue-on-error: true
 
-      - name: Report crates.io credential status
-        if: steps.plan.outputs.should_release == 'true' && steps.crates_auth.outcome != 'success'
+      - name: Verify selected publish credential without uploading a crate
+        if: steps.plan.outputs.should_release == 'true'
+        working-directory: rust
         env:
-          CARGO_TOKEN_CONFIGURED: ${{ (secrets.CARGO_REGISTRY_TOKEN != '' || secrets.CARGO_TOKEN != '') && 'true' || 'false' }}
-        run: |
-          if [[ "$CARGO_TOKEN_CONFIGURED" == true ]]; then
-            echo '::warning::crates.io trusted publishing could not be verified. A fallback token is configured for the release.'
-          else
-            echo '::error::crates.io trusted publishing could not be verified and no fallback token is configured. Check the trusted publisher settings for rust.yml.'
-            exit 1
-          fi
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
+        run: node ../scripts/rust/check-publish-credentials.mjs
 
   rust-lint:
     name: Rust Lint
@@ -259,9 +253,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
 
       - name: Check formatting
         working-directory: rust
@@ -269,12 +263,14 @@ jobs:
 
       - name: Run Clippy
         working-directory: rust
-        run: cargo clippy --all-targets --all-features
+        run: cargo clippy --locked --all-targets --all-features
 
   rust-test:
     name: Rust Test (${{ matrix.os }})
     timeout-minutes: 30
-    runs-on: ${{ matrix.os }}
+    # The recovery workflow retries only confirmed acquisition failures.
+    # Keep the same macOS release and tests, but try the Intel pool on bot retries.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os }}
     needs: [detect-changes, rust-changelog-check, rust-package-docs, rust-lint, rust-release-preflight]
     if: |
       !cancelled() &&
@@ -309,14 +305,14 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
 
       - name: Run library unit tests
         if: needs.detect-changes.outputs.full-suite != 'true' && github.event_name != 'workflow_dispatch'
         working-directory: rust
-        run: cargo test --all-features --lib
+        run: cargo test --locked --all-features --lib
 
       - name: Setup Node.js for shared connector fixtures
         if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
@@ -331,12 +327,12 @@ jobs:
       - name: Run tests
         if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: rust
-        run: cargo test --all-features --verbose
+        run: cargo test --locked --all-features --verbose
 
       - name: Run doc tests
         if: needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch'
         working-directory: rust
-        run: cargo test --doc --verbose
+        run: cargo test --locked --doc --verbose
 
       - name: Verify Docker isolation (Rust)
         if: runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
@@ -372,17 +368,17 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-build-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-build-
 
       - name: Build release
         working-directory: rust
-        run: cargo build --release --verbose
+        run: cargo build --locked --release --verbose
 
       - name: Check package
         working-directory: rust
-        run: cargo package --list --allow-dirty
+        run: node ../scripts/shared/package-check.mjs measure rust
 
   rust-release:
     name: Rust Release
@@ -456,51 +452,26 @@ jobs:
       - name: Build release
         if: steps.check.outputs.should_release == 'true'
         working-directory: rust
-        run: cargo build --release
+        run: cargo build --locked --release
+
+      - name: Check release archive size
+        if: (steps.check.outputs.should_release == 'true')
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs measure rust
 
       - name: Authenticate with crates.io (trusted publishing)
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: prm_auth
-        # Trusted publishing first; the publish step falls back to the token secret.
-        continue-on-error: true
-        if: steps.check.outputs.should_release == 'true'
+        if: needs.rust-release-preflight.outputs.use-oidc == 'true' && (steps.check.outputs.should_release == 'true')
+
       - name: Publish to Crates.io
         if: steps.check.outputs.should_release == 'true'
         id: publish-crate
         working-directory: rust
-        run: |
-          PACKAGE_NAME=$(grep '^name = ' Cargo.toml | head -1 | sed 's/name = "\(.*\)"/\1/')
-          PACKAGE_VERSION=$(grep '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-          TOKEN="${CARGO_REGISTRY_TOKEN:-$CARGO_TOKEN}"
-          echo "Package: $PACKAGE_NAME@$PACKAGE_VERSION"
-
-          set -o pipefail
-          set +e
-          if [ -n "$TOKEN" ]; then
-            cargo publish --token "$TOKEN" --allow-dirty 2>&1 | tee publish_output.txt
-          else
-            echo "::warning::Neither CARGO_REGISTRY_TOKEN nor CARGO_TOKEN is set"
-            cargo publish --allow-dirty 2>&1 | tee publish_output.txt
-          fi
-          PUBLISH_EXIT_CODE=$?
-          set -e
-
-          if [ $PUBLISH_EXIT_CODE -eq 0 ]; then
-            echo "Successfully published $PACKAGE_NAME@$PACKAGE_VERSION to crates.io"
-            echo "publish_result=success" >> "$GITHUB_OUTPUT"
-          elif grep -q "already uploaded" publish_output.txt || grep -q "already exists" publish_output.txt; then
-            curl --fail --silent --show-error --output /dev/null --user-agent agent-commander-release-check "https://crates.io/api/v1/crates/$PACKAGE_NAME/$PACKAGE_VERSION"
-            echo "Version $PACKAGE_VERSION already exists on crates.io"
-            echo "publish_result=already_exists" >> "$GITHUB_OUTPUT"
-          else
-            echo "Failed to publish for unknown reason"
-            cat publish_output.txt
-            echo "publish_result=failed" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
+        run: bash ../scripts/rust/publish.sh
+
       - name: Create GitHub Release
         if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
         env:
@@ -518,6 +489,11 @@ jobs:
             --release-version "$RELEASE_VERSION" \
             --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
+
+      - name: Verify anonymous package download
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs verify rust
 
   manual-release:
     name: Rust Instant Release
@@ -571,51 +547,26 @@ jobs:
       - name: Build release
         if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
         working-directory: rust
-        run: cargo build --release
+        run: cargo build --locked --release
+
+      - name: Check release archive size
+        if: (steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true')
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs measure rust
 
       - name: Authenticate with crates.io (trusted publishing)
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: prm_auth
-        # Trusted publishing first; the publish step falls back to the token secret.
-        continue-on-error: true
-        if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
+        if: needs.rust-release-preflight.outputs.use-oidc == 'true' && (steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true')
+
       - name: Publish to Crates.io
         if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
         id: publish-crate
         working-directory: rust
-        run: |
-          PACKAGE_NAME=$(grep '^name = ' Cargo.toml | head -1 | sed 's/name = "\(.*\)"/\1/')
-          PACKAGE_VERSION=$(grep '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-          TOKEN="${CARGO_REGISTRY_TOKEN:-$CARGO_TOKEN}"
-          echo "Package: $PACKAGE_NAME@$PACKAGE_VERSION"
-
-          set -o pipefail
-          set +e
-          if [ -n "$TOKEN" ]; then
-            cargo publish --token "$TOKEN" --allow-dirty 2>&1 | tee publish_output.txt
-          else
-            echo "::warning::Neither CARGO_REGISTRY_TOKEN nor CARGO_TOKEN is set"
-            cargo publish --allow-dirty 2>&1 | tee publish_output.txt
-          fi
-          PUBLISH_EXIT_CODE=$?
-          set -e
-
-          if [ $PUBLISH_EXIT_CODE -eq 0 ]; then
-            echo "Successfully published $PACKAGE_NAME@$PACKAGE_VERSION to crates.io"
-            echo "publish_result=success" >> "$GITHUB_OUTPUT"
-          elif grep -q "already uploaded" publish_output.txt || grep -q "already exists" publish_output.txt; then
-            curl --fail --silent --show-error --output /dev/null --user-agent agent-commander-release-check "https://crates.io/api/v1/crates/$PACKAGE_NAME/$PACKAGE_VERSION"
-            echo "Version $PACKAGE_VERSION already exists on crates.io"
-            echo "publish_result=already_exists" >> "$GITHUB_OUTPUT"
-          else
-            echo "Failed to publish for unknown reason"
-            cat publish_output.txt
-            echo "publish_result=failed" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
+        run: bash ../scripts/rust/publish.sh
+
       - name: Create GitHub Release
         if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
         env:
@@ -628,6 +579,11 @@ jobs:
             --release-version "$NEW_VERSION" \
             --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
+
+      - name: Verify anonymous package download
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs verify rust
 
   changelog-pr:
     name: Create Rust Changelog PR

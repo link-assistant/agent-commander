@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Adapted from link-foundation/rust-ai-driven-development-pipeline-template
+// scripts/crates-publish-preflight.mjs (fd2360a).
+// A valid, length-prefixed publish metadata request with NO archive length or
+// archive bytes. crates.io authenticates/scopes it before reading that length;
+// reaching exactly that error proves token scope without publishing a version.
+import { readFileSync } from "node:fs";
+import { parseCargoPackageInfo } from "./release-registry.mjs";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import path from "node:path";
+
+export function publishProbeBody(packageName) {
+  const metadata = Buffer.from(
+    JSON.stringify({ name: packageName, vers: "0.0.0-preflight" }),
+  );
+  const body = Buffer.alloc(4 + metadata.length);
+  body.writeUInt32LE(metadata.length);
+  metadata.copy(body, 4);
+  return body;
+}
+
+export async function checkCratePublisher({
+  packageName,
+  token,
+  api = "https://crates.io",
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 15_000,
+}) {
+  if (!packageName || !token) {
+    return {
+      verdict: "denied",
+      message: "missing crate name or publish credential",
+    };
+  }
+  try {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const probe = () =>
+      fetchImpl(`${api}/api/v1/crates/new`, {
+        method: "PUT",
+        redirect: "error",
+        headers: {
+          authorization: token,
+          "content-type": "application/octet-stream",
+          "user-agent": "agent-commander-release-check",
+        },
+        body: publishProbeBody(packageName),
+        signal,
+      });
+    let response = await probe();
+    if (response.status === 429) {
+      // Share one deadline across both attempts. Never retry before Retry-After.
+      const retry = response.headers?.get("retry-after") ?? "2";
+      const waitMs = /^\d+$/.test(retry)
+        ? Number(retry) * 1000
+        : Date.parse(retry) - Date.now();
+      if (waitMs >= 0 && waitMs < timeoutMs) {
+        await response.body?.cancel();
+        await delay(waitMs, undefined, { signal });
+        response = await probe();
+      }
+    }
+    if (response.status === 400) {
+      const result = await response.json();
+      if (
+        result.errors?.length === 1 &&
+        result.errors[0].detail === "invalid tarball length"
+      ) {
+        return {
+          verdict: "verified",
+          message:
+            "publish token and crate scope accepted; archive omitted (ownership is checked by the real publish)",
+        };
+      }
+    }
+    if (response.status === 401 || response.status === 403) {
+      return {
+        verdict: "denied",
+        message: `publish token or crate scope rejected (${response.status})`,
+      };
+    }
+    return {
+      verdict: "unknown",
+      message: `publish probe returned HTTP ${response.status} without the exact missing-archive confirmation`,
+    };
+  } catch {
+    // Remote bodies/errors may echo secrets. Log only our own fixed messages.
+    return {
+      verdict: "unknown",
+      message: "publish probe unreachable or returned an invalid response",
+    };
+  }
+}
+
+if (
+  process.argv[1] &&
+  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
+) {
+  const { name } = parseCargoPackageInfo(readFileSync("Cargo.toml", "utf8"));
+  const result = await checkCratePublisher({
+    packageName: name,
+    token: process.env.CARGO_REGISTRY_TOKEN,
+  });
+  if (result.verdict !== "verified") {
+    console.error(
+      `::error::${result.message}. Check the crates.io publish scope for ${name}, the repository token or the trusted publisher for rust.yml.`,
+    );
+    process.exitCode = 1;
+  } else {
+    console.log(result.message);
+  }
+}

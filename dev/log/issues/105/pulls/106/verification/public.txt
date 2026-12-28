@@ -1,0 +1,9 @@
+Archive contains 220579 bytes (limit 164626432)
+Archive contains 148518 bytes (limit 164626432)
+Anonymous download verified for https://registry.npmjs.org/agent-commander/-/agent-commander-0.23.0.tgz
+   Packaging agent-commander v0.15.0 (./rust)
+    Updating crates.io index
+    Packaged 132 files, 1.2MiB (283.3KiB compressed)
+Archive contains 290147 bytes (limit 10485760)
+Archive contains 290215 bytes (limit 10485760)
+Anonymous download verified for https://static.crates.io/crates/agent-commander/agent-commander-0.15.0.crate

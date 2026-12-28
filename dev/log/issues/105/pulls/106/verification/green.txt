@@ -1,0 +1,111 @@
+Gemini usage { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
+✔ Gemini live check requires a successful process and complete stream (1.045958ms)
+✔ Gemini live check uses the adapter with safe arguments (0.529417ms)
+✔ npm release preflight exchanges a GitHub OIDC token for the package (36.768125ms)
+✔ npm release preflight detects unavailable permissions and distinguishes rejection from an outage (1.932167ms)
+✔ buildReleaseMetadata - JavaScript release uses package prefix and badge (0.711834ms)
+✔ buildReleaseMetadata - Rust release uses package prefix and badge (0.823875ms)
+✔ normalizeReleaseVersion strips existing language prefixes (0.088458ms)
+▶ unacquired job detection
+  ✔ matches a job with no runner and no steps that GitHub gave up on (0.761667ms)
+  ✔ never matches a job that ran, or one that did not fail (0.111167ms)
+  ✔ separates unacquired jobs, real failures and status gates (0.5805ms)
+  ✔ follows pagination of the jobs API (1.451959ms)
+  ✔ reports the unacquired jobs of an injected jobs response (0.300292ms)
+✔ unacquired job detection (4.088416ms)
+▶ rerun of runs that never got a runner
+  ✔ reruns failed jobs when unacquired jobs explain the failure (0.568334ms)
+  ✔ requires a hosted acquisition error, including on later pages (3.806666ms)
+  ✔ blocks mixed failures and truncated job pages (1.151542ms)
+  ✔ never reruns when a job failed after running steps (0.518042ms)
+  ✔ leaves a run alone when every failed job ran (0.280041ms)
+  ✔ stops at the attempt limit without calling the API (0.0915ms)
+  ✔ ignores runs that did not fail (0.044459ms)
+  ✔ does not rerun a run someone already reran (0.151ms)
+  ✔ does not rerun a run a newer run of the branch supersedes (0.072875ms)
+  ✔ reruns a later attempt that again found no runner (0.9885ms)
+  ✔ fails when GitHub refuses the rerun (0.193958ms)
+✔ rerun of runs that never got a runner (8.39975ms)
+▶ rerun-unacquired workflow
+  ✔ watches every workflow that runs on push or pull request (0.369791ms)
+  ✔ uses a second macOS pool only on automated retries for both packages (0.185167ms)
+  ✔ runs only for failed runs below the attempt limit (0.037583ms)
+  ✔ escalates to actions: write only in the rerun job (0.02975ms)
+  ✔ runs the tested script (0.07225ms)
+✔ rerun-unacquired workflow (0.797083ms)
+✔ selectRustReleaseVersion skips stale GitHub release tags (3.807417ms)
+✔ selectRustReleaseVersion stays ahead of crates.io (0.303209ms)
+✔ extractCratesVersions ignores yanked crate versions (0.965334ms)
+✔ isVersionPublished treats crates.io as release truth (0.737125ms)
+✔ parseCargoPackageInfo reads package name and version (0.261417ms)
+Aligned rust release with main at 5b61911ae057999f111baad20559f63304eeb22b.
+Remote main advanced during rust release push 1 of 3.
+Aligned rust release with main at 5a3416ff42141438c50d1c8b0cb116fe351146c4.
+Remote main advanced during rust release push 1 of 3.
+Remote main advanced during js release push 1 of 3.
+Aligned js release with main at c70d5459ac16384139d3e00bce30d69bdf5e5584.
+Resuming previously pushed js release at cf0bae717e573c7370747c304a2f40bf216523db.
+Resuming previously pushed rust release at e505f571bdf19cbce87180c48281400bb61c1cb4.
+✔ Rust release recognizes git diff exit 1 as staged changes (1.043ms)
+✔ Rust release recognizes git diff exit 0 as a clean index (0.115334ms)
+✔ Rust release preserves unexpected git failures (0.380667ms)
+✔ Rust releases recover when the JavaScript writer advances main (252.312ms)
+✔ Rust releases stop when the upstream Rust tree needs validation (102.09875ms)
+✔ JavaScript releases recover when the Rust writer advances main (141.419875ms)
+✔ JavaScript releases refuse an unvalidated starting tree (87.123709ms)
+✔ js retries resume the exact release commit from the same run (110.619625ms)
+✔ rust retries resume the exact release commit from the same run (121.181292ms)
+✔ release commits reject staged source changes (61.0165ms)
+✔ publish body has valid metadata and no archive length or archive bytes (1.557959ms)
+✔ only the exact missing tarball response proves scoped API credentials (2.980292ms)
+✔ HTTP 200 cannot pass credential preflight (33.570833ms)
+✔ HTTP 401 cannot pass credential preflight (0.187ms)
+✔ HTTP 403 cannot pass credential preflight (0.166583ms)
+✔ HTTP 404 cannot pass credential preflight (0.096542ms)
+✔ HTTP 429 cannot pass credential preflight (3.599041ms)
+✔ HTTP 500 cannot pass credential preflight (0.188417ms)
+✔ HTTP 503 cannot pass credential preflight (0.153584ms)
+✔ an unrelated HTTP 400 is unverified: [{"detail":"invalid metadata length"}] (1.074834ms)
+✔ an unrelated HTTP 400 is unverified: [{"detail":"invalid tarball length for remaining payload"}] (0.158333ms)
+✔ an unrelated HTTP 400 is unverified: [] (0.055ms)
+✔ an unrelated HTTP 400 is unverified: [{"detail":"invalid tarball length"},{"detail":"denied"}] (0.041916ms)
+✔ network and malformed JSON errors stay unknown without leaking secrets (0.193834ms)
+✔ a transient rate limit requires fresh confirmation and retries only once (5.31125ms)
+✔ a retry outside the preflight budget stays unverified (0.279833ms)
+✔ publish uses the environment, preserves errors and verifies duplicates (65.593042ms)
+✔ Cargo resolves the new release version before the lockfile is staged (130.804125ms)
+✔ a prerelease cannot satisfy a stable publication check (0.47975ms)
+✔ package selection includes lockfiles, scripts, fixtures and unknown paths (2.327916ms)
+✔ placeholders and research notes select no package, while fragments select release validation (0.339375ms)
+✔ a push widens past red, queued or unrelated revisions to its last green ancestor (1.140625ms)
+✔ placeholder commits never select a full suite on synchronize (191.499166ms)
+✔ README.md has a title and valid local links (4.573167ms)
+✔ CONTRIBUTING.md has a title and valid local links (0.314708ms)
+✔ js/README.md has a title and valid local links (0.39675ms)
+✔ rust/README.md has a title and valid local links (0.2365ms)
+✔ docs/common-concepts.md has a title and valid local links (1.819625ms)
+✔ docs/configuration.md has a title and valid local links (0.61325ms)
+✔ docs/connectors.md has a title and valid local links (0.447042ms)
+✔ docs/conversations.md has a title and valid local links (0.133375ms)
+Archive contains 164626432 bytes (limit 164626432)
+✔ js archive budget checks the compressed size (1.070958ms)
+Archive contains 27 bytes (limit 164626432)
+Anonymous download verified for https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz
+Archive contains 10485760 bytes (limit 10485760)
+✔ js requires anonymous access to the exact published archive (37.5885ms)
+✔ rust archive budget checks the compressed size (0.27375ms)
+Archive contains 27 bytes (limit 10485760)
+Anonymous download verified for https://static.crates.io/crates/pkg/pkg-1.0.0.crate
+✔ rust requires anonymous access to the exact published archive (3.916167ms)
+✔ js requires complete release notes (1.432666ms)
+✔ js checks the merge diff, pending notes and manual version changes (215.308042ms)
+✔ rust requires complete release notes (0.161875ms)
+✔ rust checks the merge diff, pending notes and manual version changes (149.505458ms)
+ℹ tests 82
+ℹ suites 3
+ℹ pass 82
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 941.059625

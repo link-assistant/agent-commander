@@ -22,6 +22,7 @@
  */
 
 import { readFileSync, readdirSync, existsSync, appendFileSync } from 'fs';
+import { parseFragment } from '../shared/release-fragments.mjs';
 import { join } from 'path';
 
 // Load use-m dynamically
@@ -56,33 +57,6 @@ const BUMP_PRIORITY = {
 };
 
 /**
- * Parse frontmatter from a markdown file
- * @param {string} content - File content
- * @returns {{bump?: string, content: string}}
- */
-function parseFrontmatter(content) {
-  const frontmatterMatch = content.match(/^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/);
-
-  if (!frontmatterMatch) {
-    return { content };
-  }
-
-  const frontmatter = frontmatterMatch[1];
-  const body = frontmatterMatch[2];
-
-  // Parse YAML-like frontmatter (simple key: value format)
-  const data = {};
-  for (const line of frontmatter.split('\n')) {
-    const match = line.match(/^\s*(\w+)\s*:\s*(.+?)\s*$/);
-    if (match) {
-      data[match[1]] = match[2];
-    }
-  }
-
-  return { ...data, content: body };
-}
-
-/**
  * Get all changelog fragments and determine bump type
  * @returns {{bumpType: string, fragmentCount: number}}
  */
@@ -106,18 +80,12 @@ function determineBumpType() {
 
   for (const file of files) {
     const content = readFileSync(join(CHANGELOG_DIR, file), 'utf-8');
-    const { bump } = parseFrontmatter(content);
-
-    if (bump && BUMP_PRIORITY[bump]) {
-      const priority = BUMP_PRIORITY[bump];
-      if (priority > highestPriority) {
-        highestPriority = priority;
-        highestBumpType = bump;
-      }
-      console.log(`Fragment ${file}: bump=${bump}`);
-    } else {
-      console.log(`Fragment ${file}: no bump specified, using default`);
+    const { type: bump } = parseFragment('rust', content, file);
+    if (BUMP_PRIORITY[bump] > highestPriority) {
+      highestPriority = BUMP_PRIORITY[bump];
+      highestBumpType = bump;
     }
+    console.log("Fragment " + file + " bump=" + bump);
   }
 
   return { bumpType: highestBumpType, fragmentCount: files.length };

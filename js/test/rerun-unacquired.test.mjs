@@ -23,14 +23,28 @@ const RUN = {
   event: 'push',
 };
 
+let nextId = 1;
 const job = (name, conclusion, ran = true) => ({
+  id: nextId++,
   name,
   conclusion,
   runner_name: ran ? 'GitHub Actions 12' : '',
   steps: ran ? [{ name: 'Set up job', conclusion }] : [],
 });
 
-const notAcquired = job('test (macos-15, node)', 'cancelled', false);
+const annotations = [
+  {
+    message:
+      'The job was not acquired by Runner of type hosted even after multiple attempts',
+  },
+];
+const notAcquired = {
+  ...job('test (macos-15, node)', 'cancelled', false),
+  check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/123',
+  annotations,
+};
+const annotationRoute =
+  'GET /repos/owner/repo/check-runs/123/annotations?per_page=100&page=1';
 const gate = job('Pipeline Status', 'failure');
 const passed = job('lint', 'success');
 
@@ -58,6 +72,7 @@ function runRoutes({
   latest = [{ id: 100 }],
 }) {
   return {
+    [annotationRoute]: annotations,
     'GET /repos/owner/repo/actions/runs/100': current,
     'GET /repos/owner/repo/actions/workflows/7/runs?branch=main&event=push&per_page=1':
       { workflow_runs: latest },
@@ -87,7 +102,7 @@ describe('unacquired job detection', () => {
     assert.equal(isUnacquired({ ...notAcquired, conclusion: 'failure' }), true);
     assert.equal(
       isUnacquired({ name: 'x', conclusion: 'cancelled', runner_name: null }),
-      true
+      false
     );
   });
 
@@ -164,7 +179,35 @@ describe('rerun of runs that never got a runner', () => {
     assert.ok(calls.includes(RERUN));
     assert.equal(
       lines[0],
-      '::warning title=Hosted runner not acquired::Checks and release run 100 attempt 1: test (macos-15, node). GitHub could not provide a runner; no code ran.'
+      '::notice title=Hosted runner not acquired::Checks and release run 100 attempt 1: test (macos-15, node). GitHub could not provide a runner; no code ran.'
+    );
+  });
+
+  it('requires a hosted acquisition error, including on later pages', async () => {
+    const routes = runRoutes({ jobs: [{ ...notAcquired }] });
+    routes[annotationRoute] = [{ message: 'Cancelled by user' }];
+    assert.equal((await decide(routes)).result.action, 'skip');
+    routes[annotationRoute] = Array(100).fill({ message: 'notice' });
+    routes[annotationRoute.replace('&page=1', '&page=2')] = annotations;
+    assert.equal((await decide(routes)).result.action, 'rerun');
+  });
+
+  it('blocks mixed failures and truncated job pages', async () => {
+    const routes = runRoutes({
+      jobs: [notAcquired, job('build', 'startup_failure', false)],
+    });
+    assert.equal((await decide(routes)).result.action, 'skip');
+    await assert.rejects(
+      listJobs(async () => ({ jobs: [notAcquired], total_count: 2 }), {
+        repository: REPO,
+        runId: 100,
+        attempt: 1,
+      }),
+      /Incomplete attempt job list/
+    );
+    await assert.rejects(
+      decide(runRoutes({ jobs: [notAcquired, notAcquired] })),
+      /duplicate job ID/
     );
   });
 
@@ -173,7 +216,7 @@ describe('rerun of runs that never got a runner', () => {
       runRoutes({ jobs: [notAcquired, job('lint', 'failure')] })
     );
     assert.equal(result.action, 'skip');
-    assert.match(result.reason, /lint failed after running steps/);
+    assert.match(result.reason, /lint failed or was cancelled/);
     assert.ok(!calls.includes(RERUN));
   });
 
@@ -181,7 +224,10 @@ describe('rerun of runs that never got a runner', () => {
     const { result, calls, lines } = await decide(
       runRoutes({ jobs: [job('lint', 'failure')] })
     );
-    assert.equal(result.reason, 'every failed job ran on a runner');
+    assert.equal(
+      result.reason,
+      'no confirmed hosted runner acquisition failure'
+    );
     assert.ok(!calls.includes(RERUN));
     assert.equal(
       lines.some((line) => line.startsWith('::warning')),
@@ -260,7 +306,7 @@ describe('rerun-unacquired workflow', () => {
   ).replaceAll('\r\n', '\n');
 
   it('watches every workflow that runs on push or pull request', () => {
-    for (const file of ['rust.yml', 'js.yml', 'workflows.yml']) {
+    for (const file of ['rust.yml', 'js.yml', 'workflows.yml', 'secrets.yml']) {
       const name = readFileSync(
         new URL(`../../.github/workflows/${file}`, import.meta.url),
         'utf8'
@@ -268,6 +314,21 @@ describe('rerun-unacquired workflow', () => {
       assert.ok(workflow.includes(`      - ${name}\n`), name);
     }
     assert.ok(workflow.includes('    types: [completed]\n'));
+  });
+
+  it('uses a second macOS pool only on automated retries for both packages', () => {
+    for (const file of ['rust.yml', 'js.yml']) {
+      const source = readFileSync(
+        new URL(`../../.github/workflows/${file}`, import.meta.url),
+        'utf8'
+      );
+      assert.ok(
+        source.includes(
+          "matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os"
+        ),
+        file
+      );
+    }
   });
 
   it('runs only for failed runs below the attempt limit', () => {
@@ -283,7 +344,7 @@ describe('rerun-unacquired workflow', () => {
     assert.ok(workflow.includes('\npermissions:\n  contents: read\n'));
     assert.ok(
       workflow.includes(
-        '    permissions:\n      actions: write\n      contents: read\n'
+        '    permissions:\n      actions: write\n      checks: read\n      contents: read\n'
       )
     );
     assert.ok(workflow.includes('persist-credentials: false'));

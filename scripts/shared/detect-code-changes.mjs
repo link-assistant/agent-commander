@@ -94,6 +94,10 @@ export function classify(paths) {
         path.startsWith("js/") ? "js-release-changed" : "rust-release-changed"
       ] = true;
     }
+    if (/^(examples\/(config|connectors)|experiments\/connectors)\//.test(path)) {
+      plan["shared-changed"] = true;
+      continue;
+    }
     if (path.endsWith(".md")) {
       if (path === "js/README.md") plan["js-docs-changed"] = true;
       if (path === "rust/README.md") plan["rust-readme-changed"] = true;
