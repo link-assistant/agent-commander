@@ -36,15 +36,47 @@ import { describe, githubApi } from "./github-api.mjs";
 // This repository has no aggregate status job; the list stays configurable.
 export const GATE_JOBS = [];
 export const MAX_ATTEMPTS = 3;
-const FAILED = new Set(["failure", "cancelled", "timed_out"]);
+const PASSED = new Set(["success", "skipped"]);
 
-/** A job GitHub gave up on before any runner picked it up. */
+// Manual cancellations can also have no runner and no steps. Require the
+// server's check annotation before replaying any job, especially a release.
+function neverStarted(job) {
+  return (
+    ["cancelled", "failure"].includes(job?.conclusion) &&
+    (job.runner_name === "" || job.runner_name === null) &&
+    Array.isArray(job.steps) &&
+    job.steps.length === 0
+  );
+}
+
 export function isUnacquired(job) {
   return (
-    (job?.conclusion === "cancelled" || job?.conclusion === "failure") &&
-    !job.runner_name &&
-    (job.steps ?? []).length === 0
+    neverStarted(job) &&
+    Array.isArray(job.annotations) &&
+    job.annotations.some(({ message }) =>
+      /^The job was not acquired by Runner of type hosted even after multiple attempts\.?$/i.test(
+        message?.trim(),
+      ),
+    )
   );
+}
+
+async function confirmJobs(request, repository, jobs) {
+  for (const job of jobs.filter(neverStarted)) {
+    const id = job.check_run_url?.match(/\/check-runs\/(\d+)$/)?.[1];
+    job.annotations = [];
+    if (!id) continue;
+    for (let page = 1; ; page++) {
+      job.annotations = await request(
+        "GET",
+        `/repos/${repository}/check-runs/${id}/annotations?per_page=100&page=${page}`,
+      );
+      if (!Array.isArray(job.annotations))
+        throw new Error("Invalid annotations page");
+      if (job.annotations.length < 100 || isUnacquired(job)) break;
+    }
+  }
+  return jobs;
 }
 
 /**
@@ -58,7 +90,7 @@ export function classifyJobs(jobs, { gateJobs = GATE_JOBS } = {}) {
   for (const job of jobs) {
     if (isUnacquired(job)) {
       unacquired.push(job.name);
-    } else if (FAILED.has(job.conclusion) && !gateJobs.includes(job.name)) {
+    } else if (!PASSED.has(job.conclusion) && !gateJobs.includes(job.name)) {
       failed.push(job.name);
     }
   }
@@ -68,16 +100,34 @@ export function classifyJobs(jobs, { gateJobs = GATE_JOBS } = {}) {
 /** Every job of one run attempt, following pagination. */
 export async function listJobs(request, { repository, runId, attempt }) {
   const jobs = [];
+  const seen = new Set();
+  let expected;
   for (let page = 1; ; page++) {
     const body = await request(
       "GET",
       `/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
     );
-    const batch = body?.jobs ?? [];
-    jobs.push(...batch);
-    if (batch.length < 100 || jobs.length >= (body.total_count ?? 0)) {
-      return jobs;
+    expected ??= body?.total_count;
+    const batch = body?.jobs;
+    if (
+      !Number.isSafeInteger(expected) ||
+      expected < 1 ||
+      expected !== body?.total_count ||
+      !Array.isArray(batch) ||
+      batch.length === 0 ||
+      jobs.length + batch.length > expected
+    ) {
+      throw new Error("Invalid attempt job list");
     }
+    for (const job of batch) {
+      if (!Number.isSafeInteger(job?.id) || seen.has(job.id)) {
+        throw new Error("Invalid or duplicate job ID");
+      }
+      seen.add(job.id);
+      jobs.push(job);
+    }
+    if (jobs.length === expected) return jobs;
+    if (batch.length < 100) throw new Error("Incomplete attempt job list");
   }
 }
 
@@ -93,7 +143,10 @@ async function reasonToSkip(request, repository, run, maxAttempts) {
     "GET",
     `/repos/${repository}/actions/runs/${run.id}`,
   );
-  if (current.status !== "completed" || current.run_attempt > run.run_attempt) {
+  if (
+    current.status !== "completed" ||
+    current.run_attempt !== run.run_attempt
+  ) {
     return `the run was already rerun (attempt ${current.run_attempt}, ${current.status})`;
   }
   if (!run.head_branch || !run.workflow_id) {
@@ -136,16 +189,17 @@ export async function rerunUnacquired({
       runId: run.id,
       attempt: run.run_attempt,
     });
+    await confirmJobs(request, repository, jobs);
     ({ unacquired, failed } = classifyJobs(jobs, { gateJobs }));
     if (unacquired.length === 0) {
-      reason = "every failed job ran on a runner";
+      reason = "no confirmed hosted runner acquisition failure";
     } else if (failed.length > 0) {
-      reason = `${failed.join(", ")} failed after running steps; fix them and push`;
+      reason = `${failed.join(", ")} failed or was cancelled for another reason`;
     }
   }
   if (unacquired.length > 0) {
     log(
-      `::warning title=Hosted runner not acquired::${label}: ${unacquired.join(", ")}. GitHub could not provide a runner; no code ran.`,
+      `::notice title=Hosted runner not acquired::${label}: ${unacquired.join(", ")}. GitHub could not provide a runner; no code ran.`,
     );
   }
   if (reason) {
@@ -173,6 +227,8 @@ export async function reportUnacquired(env, request) {
           attempt: env.GITHUB_RUN_ATTEMPT || "1",
         }),
       };
+  if (!env.JOBS_JSON)
+    await confirmJobs(request, env.GITHUB_REPOSITORY, body.jobs);
   return body.jobs.filter(isUnacquired).map((job) => job.name);
 }
 

@@ -29,6 +29,9 @@ test("package selection includes lockfiles, scripts, fixtures and unknown paths"
     "experiments/issue-79-docker.sh",
     "experiments/issue-85-docker-inputs.mjs",
     "Dockerfile",
+    "examples/config/scenarios.json",
+    "examples/connectors/echo.mjs",
+    "experiments/connectors/server.mjs",
   ]) {
     assert.equal(classify([path])["shared-changed"], true, path);
   }

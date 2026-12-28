@@ -234,7 +234,9 @@ jobs:
   js-test:
     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
     timeout-minutes: 20
-    runs-on: ${{ matrix.os }}
+    # The recovery workflow retries only confirmed acquisition failures.
+    # Keep the same macOS release and tests, but try the Intel pool on bot retries.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os }}
     needs: [detect-changes, js-changeset-check, js-package-docs, js-lint, js-release-preflight]
     if: |
       !cancelled() &&

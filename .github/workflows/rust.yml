@@ -259,9 +259,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
 
       - name: Check formatting
         working-directory: rust
@@ -274,7 +274,9 @@ jobs:
   rust-test:
     name: Rust Test (${{ matrix.os }})
     timeout-minutes: 30
-    runs-on: ${{ matrix.os }}
+    # The recovery workflow retries only confirmed acquisition failures.
+    # Keep the same macOS release and tests, but try the Intel pool on bot retries.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os }}
     needs: [detect-changes, rust-changelog-check, rust-package-docs, rust-lint, rust-release-preflight]
     if: |
       !cancelled() &&
@@ -309,9 +311,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
 
       - name: Run library unit tests
         if: needs.detect-changes.outputs.full-suite != 'true' && github.event_name != 'workflow_dispatch'
@@ -372,9 +374,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-build-
+            ${{ runner.os }}-${{ runner.arch }}-cargo-build-
 
       - name: Build release
         working-directory: rust
