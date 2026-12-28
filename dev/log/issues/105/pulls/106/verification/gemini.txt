@@ -1,0 +1,35 @@
+Gemini usage { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
+✔ Gemini live check requires a successful process and complete stream (0.907834ms)
+✔ Gemini live check uses the adapter with safe arguments (0.432209ms)
+✔ geminiTool - mapModelToId with alias (0.699709ms)
+✔ geminiTool - mapModelToId with full ID (0.053916ms)
+✔ geminiTool - buildArgs with prompt (0.160125ms)
+✔ geminiTool - buildArgs with model (0.037167ms)
+✔ geminiTool - buildArgs with yolo mode (0.047333ms)
+✔ geminiTool - buildArgs with sandbox mode (0.034792ms)
+✔ geminiTool - buildArgs with json output (0.029041ms)
+✔ geminiTool - buildArgs with debug mode (0.027958ms)
+✔ geminiTool - buildArgs with checkpointing (0.062333ms)
+✔ geminiTool - buildArgs with interactive mode (0.074542ms)
+✔ geminiTool - buildArgs appends extra raw args (0.047875ms)
+✔ geminiTool - parseOutput with NDJSON (0.276875ms)
+✔ geminiTool - extractSessionId (0.057625ms)
+✔ geminiTool - extractSessionId with conversation_id (0.041833ms)
+✔ geminiTool - extractUsage with standard format (0.212ms)
+✔ geminiTool - extractUsage with Gemini format (0.062208ms)
+✔ geminiTool - detectErrors with error (0.043459ms)
+✔ geminiTool - detectErrors returns false for normal output (0.044542ms)
+✔ geminiTool - supportsYolo is true (0.026292ms)
+✔ geminiTool - supportsSandbox is true (0.015416ms)
+✔ geminiTool - supportsCheckpointing is true (0.028958ms)
+✔ geminiTool - supportsDebug is true (0.02125ms)
+✔ geminiTool - default model is flash (0.011708ms)
+✔ geminiTool - buildCommand reads prompt file with passthrough options (0.231084ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 204.717708

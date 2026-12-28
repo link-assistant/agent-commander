@@ -1,0 +1,61 @@
+Testing Qwen tool configuration...
+=== Qwen Tool Configuration Test ===
+
+Available tools: [
+  'claude',   'codex',
+  'opencode', 'agent',
+  'gemini',   'qwen',
+  'agy',      'antigravity',
+  'pi'
+]
+PASS: qwen is in tool list
+
+PASS: qwen is supported
+
+Qwen tool config: {
+  name: 'qwen',
+  displayName: 'Qwen Code CLI',
+  executable: 'qwen',
+  defaultModel: 'qwen3-coder-plus',
+  supportsJsonOutput: true,
+  supportsYolo: true
+}
+
+Model mapping tests:
+  qwen3-coder -> qwen3-coder
+  coder -> qwen3-coder-480a35
+  gpt-4o -> gpt-4o
+  custom-model -> custom-model
+
+buildArgs test:
+  Args: [
+  '-p',
+  'Test prompt',
+  '--model',
+  'qwen3-coder',
+  '--output-format',
+  'stream-json',
+  '--yolo'
+]
+PASS: buildArgs produces correct arguments
+
+buildCommand test:
+  Command: qwen -p "Review code" --model qwen3-coder-480a35 --output-format stream-json --yolo
+PASS: buildCommand produces correct command
+
+parseOutput test:
+  Parsed messages: [ { type: 'message', content: 'Hello' }, { type: 'done' } ]
+PASS: parseOutput handles NDJSON correctly
+
+extractSessionId test:
+  Session ID: test-123
+PASS: extractSessionId works correctly
+
+detectErrors test:
+  Error result: { hasError: true, errorType: 'error', message: 'Test error' }
+PASS: detectErrors works correctly
+
+=== All Qwen Tool Configuration Tests Passed ===
+Testing agent-commander with Qwen tool (dry-run mode)...
+Dry run - command that would be executed:
+bash -c "cd <temp> && qwen -p hello --model qwen3-coder --output-format stream-json --yolo"
