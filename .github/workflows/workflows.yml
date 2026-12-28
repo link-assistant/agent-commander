@@ -12,12 +12,22 @@ on:
       - '.github/**'
       - '**.sh'
       - 'scripts/**'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - '*/README.md'
+      - 'docs/*.md'
+      - '.pre-commit-config.yaml'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
       - '.github/**'
       - '**.sh'
       - 'scripts/**'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - '*/README.md'
+      - 'docs/*.md'
+      - '.pre-commit-config.yaml'
   workflow_dispatch:
 
 # Least-privilege default; these jobs only need to read the checked-out tree.
@@ -37,7 +47,7 @@ concurrency:
 
 jobs:
   check-change-detection:
-    name: Test CI Change Detection
+    name: Check CI scripts and documentation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -48,6 +58,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24.x"
+
+      - name: Validate script syntax
+        run: git ls-files -z 'scripts/*.mjs' | xargs -0 -n1 node --check
 
       - run: node --test scripts/*/*.test.mjs
 

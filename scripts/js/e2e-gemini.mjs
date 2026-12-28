@@ -32,6 +32,6 @@ export function runGemini(env, run = spawnSync) {
   console.log('Gemini usage', geminiTool.extractUsage(output));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   runGemini(process.env);
 }

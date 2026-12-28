@@ -70,9 +70,10 @@ export function validate(lang, base, head = "HEAD", requireOne = false) {
         : paths.some((path) =>
             /^rust\/(src\/|tests\/|Cargo\.toml$)/.test(path),
           );
-    if (paths.includes(manifest)) {
-      const before = version(lang, git("show", base + ":" + manifest));
-      const after = version(lang, git("show", head + ":" + manifest));
+    const manifests = lang === "js" ? [manifest, "package.json"] : [manifest];
+    for (const file of manifests.filter((path) => paths.includes(path))) {
+      const before = version(lang, git("show", base + ":" + file));
+      const after = version(lang, git("show", head + ":" + file));
       if (!after || before !== after)
         throw new Error("Leave version bumps to release automation");
     }

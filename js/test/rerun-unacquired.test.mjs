@@ -316,6 +316,21 @@ describe('rerun-unacquired workflow', () => {
     assert.ok(workflow.includes('    types: [completed]\n'));
   });
 
+  it('uses a second macOS pool only on automated retries for both packages', () => {
+    for (const file of ['rust.yml', 'js.yml']) {
+      const source = readFileSync(
+        new URL(`../../.github/workflows/${file}`, import.meta.url),
+        'utf8'
+      );
+      assert.ok(
+        source.includes(
+          "matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os"
+        ),
+        file
+      );
+    }
+  });
+
   it('runs only for failed runs below the attempt limit', () => {
     assert.ok(
       workflow.includes(
