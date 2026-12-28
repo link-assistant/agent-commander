@@ -170,6 +170,10 @@ jobs:
         working-directory: js
         run: npm ci
 
+      - name: Check npm package size
+        working-directory: js
+        run: node ../scripts/shared/package-check.mjs measure js
+
       - name: Run ESLint
         working-directory: js
         run: npm run lint
@@ -362,6 +366,11 @@ jobs:
         working-directory: js
         run: node ../scripts/js/version-and-commit.mjs --mode changeset
 
+      - name: Check release archive size
+        if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
+        working-directory: js
+        run: node ../scripts/shared/package-check.mjs measure js
+
       - name: Publish to npm
         if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
         id: publish
@@ -375,6 +384,11 @@ jobs:
           PUBLISHED_VERSION: ${{ steps.publish.outputs.published_version }}
         working-directory: js
         run: node ../scripts/js/create-github-release.mjs --release-version "$PUBLISHED_VERSION" --repository "$GITHUB_REPOSITORY"
+
+      - name: Verify anonymous package download
+        if: steps.publish.outputs.published == 'true'
+        working-directory: js
+        run: node ../scripts/shared/package-check.mjs verify js
 
   instant-release:
     name: JS Instant Release
@@ -423,6 +437,11 @@ jobs:
           DESCRIPTION: ${{ github.event.inputs.description }}
         run: node ../scripts/js/version-and-commit.mjs --mode instant --bump-type "$BUMP_TYPE" --description "$DESCRIPTION"
 
+      - name: Check release archive size
+        if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
+        working-directory: js
+        run: node ../scripts/shared/package-check.mjs measure js
+
       - name: Publish to npm
         if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
         id: publish
@@ -436,6 +455,11 @@ jobs:
           PUBLISHED_VERSION: ${{ steps.publish.outputs.published_version }}
         working-directory: js
         run: node ../scripts/js/create-github-release.mjs --release-version "$PUBLISHED_VERSION" --repository "$GITHUB_REPOSITORY"
+
+      - name: Verify anonymous package download
+        if: steps.publish.outputs.published == 'true'
+        working-directory: js
+        run: node ../scripts/shared/package-check.mjs verify js
 
   changeset-pr:
     name: Create JS Changeset PR

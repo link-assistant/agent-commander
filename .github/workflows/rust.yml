@@ -378,7 +378,7 @@ jobs:
 
       - name: Check package
         working-directory: rust
-        run: cargo package --locked --list
+        run: node ../scripts/shared/package-check.mjs measure rust
 
   rust-release:
     name: Rust Release
@@ -454,6 +454,11 @@ jobs:
         working-directory: rust
         run: cargo build --locked --release
 
+      - name: Check release archive size
+        if: (steps.check.outputs.should_release == 'true')
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs measure rust
+
       - name: Authenticate with crates.io (trusted publishing)
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: prm_auth
@@ -484,6 +489,11 @@ jobs:
             --release-version "$RELEASE_VERSION" \
             --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
+
+      - name: Verify anonymous package download
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs verify rust
 
   manual-release:
     name: Rust Instant Release
@@ -539,6 +549,11 @@ jobs:
         working-directory: rust
         run: cargo build --locked --release
 
+      - name: Check release archive size
+        if: (steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true')
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs measure rust
+
       - name: Authenticate with crates.io (trusted publishing)
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: prm_auth
@@ -564,6 +579,11 @@ jobs:
             --release-version "$NEW_VERSION" \
             --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
+
+      - name: Verify anonymous package download
+        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs verify rust
 
   changelog-pr:
     name: Create Rust Changelog PR
