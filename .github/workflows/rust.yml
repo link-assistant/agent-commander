@@ -143,7 +143,8 @@ jobs:
         (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.rust-lockfile-changed == 'true' ||
         needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
-        needs.detect-changes.outputs.shared-changed == 'true'
+        needs.detect-changes.outputs.shared-changed == 'true' ||
+        (github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true')
       )
     steps:
       - uses: actions/checkout@v7
@@ -224,7 +225,7 @@ jobs:
     needs: [detect-changes, rust-audit, rust-release-preflight]
     if: |
       !cancelled() &&
-      (needs.rust-audit.result == 'success' || needs.rust-audit.result == 'skipped') &&
+      needs.rust-audit.result == 'success' &&
       (needs.rust-release-preflight.result == 'success' || needs.rust-release-preflight.result == 'skipped') && (
         (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-rust-code-changed == 'true' ||
@@ -268,9 +269,9 @@ jobs:
   rust-test:
     name: Rust Test (${{ matrix.os }})
     timeout-minutes: 30
-    # The recovery workflow retries only confirmed acquisition failures.
-    # Keep the same macOS release and tests, but try the Intel pool on bot retries.
-    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os }}
+    # Keep manual runs on the primary image. Never request the same
+    # unavailable label twice during automatic recovery (issue #107).
+    runs-on: ${{ matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-15-intel' || github.run_attempt == 3 && 'macos-26-intel') || matrix.os }}
     needs: [detect-changes, rust-changelog-check, rust-package-docs, rust-lint, rust-release-preflight]
     if: |
       !cancelled() &&

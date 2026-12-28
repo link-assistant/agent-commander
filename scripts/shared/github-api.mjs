@@ -6,6 +6,8 @@
  * (public domain) for issue #72. Set GITHUB_API_DEBUG=1 to log every request.
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
+
 const NETWORK_CODES =
   /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|UND_ERR_\w+)$/;
 
@@ -58,8 +60,9 @@ export function githubApi({
   apiUrl = "https://api.github.com",
   fetchImpl = fetch,
   timeoutMs = 30000,
+  pause = sleep,
 }) {
-  return async (method, path, body) => {
+  const request = async (method, path, body) => {
     if (process.env.GITHUB_API_DEBUG) {
       console.error(`[github-api] ${method} ${path}`);
     }
@@ -84,6 +87,25 @@ export function githubApi({
         body: text,
       });
     }
-    return text ? JSON.parse(text) : {};
+    if (!text.trim() && (method !== "GET" || response.status === 204))
+      return {};
+    return JSON.parse(text);
+  };
+
+  // A failed response to a write does not tell us whether GitHub accepted it.
+  return async (method, path, body) => {
+    if (method !== "GET") return request(method, path, body);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await request(method, path, body);
+      } catch (error) {
+        if (
+          attempt >= 3 ||
+          !(isTransient(error) || error instanceof SyntaxError)
+        )
+          throw error;
+        await pause(500 * 2 ** (attempt - 1));
+      }
+    }
   };
 }

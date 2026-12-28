@@ -1,0 +1,33 @@
+running 3 tests from ./test/rerun-unacquired.test.mjs
+unacquired job detection ...
+  matches a job with no runner and no steps that GitHub gave up on ... ok (1ms)
+  never matches a job that ran, or one that did not fail ... ok (0ms)
+  separates unacquired jobs, real failures and status gates ... ok (2ms)
+  follows pagination of the jobs API ... ok (1ms)
+  reports the unacquired jobs of an injected jobs response ... ok (2ms)
+unacquired job detection ... ok (16ms)
+rerun of runs that never got a runner ...
+  reruns failed jobs when unacquired jobs explain the failure ... ok (1ms)
+  requires a hosted acquisition error, including on later pages ... ok (0ms)
+  blocks mixed failures and truncated job pages ... ok (1ms)
+  never reruns when a job failed after running steps ... ok (0ms)
+  leaves a run alone when every failed job ran ... ok (0ms)
+  reports the final missed allocation without requesting a fourth attempt ... ok (1ms)
+  ignores manual attempts past the limit without calling the API ... ok (0ms)
+  ignores runs that did not fail ... ok (0ms)
+  does not rerun a run someone already reran ... ok (1ms)
+  does not rerun a run a newer run of the branch supersedes ... ok (0ms)
+  requires evidence that this is the newest run before replay ... ok (0ms)
+  reruns a later attempt that again found no runner ... ok (1ms)
+  fails when GitHub refuses the rerun ... ok (1ms)
+rerun of runs that never got a runner ... ok (14ms)
+rerun-unacquired workflow ...
+  watches every workflow that runs on push or pull request ... ok (0ms)
+  selects distinct pinned images for the two automated macOS retries ... ok (0ms)
+  requires one macOS allocation for all three runtime suites ... ok (0ms)
+  inspects failed runs through the final automatic attempt ... ok (0ms)
+  escalates to actions: write only in the rerun job ... ok (0ms)
+  runs the tested script ... ok (0ms)
+rerun-unacquired workflow ... ok (4ms)
+
+ok | 3 passed (24 steps) | 0 failed (40ms)

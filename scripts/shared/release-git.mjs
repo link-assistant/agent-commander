@@ -119,7 +119,9 @@ export function prepareReleaseGit(project, cwd = process.cwd()) {
     )
       .split("\0")
       .filter(Boolean);
-    const plan = classify(paths);
+    // A concurrent JS version bump updates its manifest and lockfile.
+    // Those trigger Rust integration checks, but do not ship in the crate.
+    const plan = classify(paths, { release: true });
     const docs = project === "rust" ? "rust-readme-changed" : "js-docs-changed";
     if (
       plan[`any-${project}-code-changed`] ||

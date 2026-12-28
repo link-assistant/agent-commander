@@ -1,0 +1,31 @@
+bun test v1.5.0 (9749a871a)
+
+test/rerun-unacquired.test.mjs:
+(pass) unacquired job detection > matches a job with no runner and no steps that GitHub gave up on [1.22ms]
+(pass) unacquired job detection > never matches a job that ran, or one that did not fail [0.07ms]
+(pass) unacquired job detection > separates unacquired jobs, real failures and status gates [0.12ms]
+(pass) unacquired job detection > follows pagination of the jobs API [0.39ms]
+(pass) unacquired job detection > reports the unacquired jobs of an injected jobs response [0.71ms]
+(pass) rerun of runs that never got a runner > reruns failed jobs when unacquired jobs explain the failure [0.63ms]
+(pass) rerun of runs that never got a runner > requires a hosted acquisition error, including on later pages [0.14ms]
+(pass) rerun of runs that never got a runner > blocks mixed failures and truncated job pages [0.44ms]
+(pass) rerun of runs that never got a runner > never reruns when a job failed after running steps [0.19ms]
+(pass) rerun of runs that never got a runner > leaves a run alone when every failed job ran [0.10ms]
+(pass) rerun of runs that never got a runner > reports the final missed allocation without requesting a fourth attempt [0.17ms]
+(pass) rerun of runs that never got a runner > ignores manual attempts past the limit without calling the API [0.08ms]
+(pass) rerun of runs that never got a runner > ignores runs that did not fail [0.04ms]
+(pass) rerun of runs that never got a runner > does not rerun a run someone already reran [0.13ms]
+(pass) rerun of runs that never got a runner > does not rerun a run a newer run of the branch supersedes [0.09ms]
+(pass) rerun of runs that never got a runner > requires evidence that this is the newest run before replay [0.18ms]
+(pass) rerun of runs that never got a runner > reruns a later attempt that again found no runner [0.09ms]
+(pass) rerun of runs that never got a runner > fails when GitHub refuses the rerun [1.07ms]
+(pass) rerun-unacquired workflow > watches every workflow that runs on push or pull request [1.50ms]
+(pass) rerun-unacquired workflow > selects distinct pinned images for the two automated macOS retries [1.19ms]
+(pass) rerun-unacquired workflow > requires one macOS allocation for all three runtime suites [2.17ms]
+(pass) rerun-unacquired workflow > inspects failed runs through the final automatic attempt [0.08ms]
+(pass) rerun-unacquired workflow > escalates to actions: write only in the rerun job [0.11ms]
+(pass) rerun-unacquired workflow > runs the tested script [0.01ms]
+
+ 24 pass
+ 0 fail
+Ran 24 tests across 1 file. [34.00ms]

@@ -1,6 +1,6 @@
 """Compare the three pinned recursive template trees and this checkout.
 
-Run at the project root with python3 experiments/issue-105-compare.py DIR.
+Run at the project root with python3 experiments/issue-105-compare.py DIR [OUTPUT_DIR].
 DIR contains js.json, rust.json, python.json from GitHub's recursive trees
 endpoint and the matching extracted tarballs under js/, rust/ and python/.
 The script reads files without executing template code.
@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 source = Path(sys.argv[1])
-dest = Path("dev/log/issues/105/pulls/106")
+dest = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("dev/log/issues/105/pulls/106")
 dest.mkdir(parents=True, exist_ok=True)
 templates = {
     "js": "454b633e495d842b9911106d26b712f3a43e50f6",

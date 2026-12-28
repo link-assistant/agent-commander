@@ -136,7 +136,7 @@ async function reasonToSkip(request, repository, run, maxAttempts) {
   if (run.conclusion !== "failure") {
     return `the run concluded ${run.conclusion}, not failure`;
   }
-  if (run.run_attempt >= maxAttempts) {
+  if (run.run_attempt > maxAttempts) {
     return `attempt ${run.run_attempt} reached the limit of ${maxAttempts}`;
   }
   const current = await request(
@@ -149,8 +149,8 @@ async function reasonToSkip(request, repository, run, maxAttempts) {
   ) {
     return `the run was already rerun (attempt ${current.run_attempt}, ${current.status})`;
   }
-  if (!run.head_branch || !run.workflow_id) {
-    return "";
+  if (!run.head_branch || !run.workflow_id || !run.event) {
+    return "cannot verify the latest run without branch, workflow and event";
   }
   const query = new URLSearchParams({
     branch: run.head_branch,
@@ -161,8 +161,11 @@ async function reasonToSkip(request, repository, run, maxAttempts) {
     "GET",
     `/repos/${repository}/actions/workflows/${run.workflow_id}/runs?${query}`,
   );
-  if (latest[0] && latest[0].id > run.id) {
+  if (latest[0]?.id > run.id) {
     return `newer run ${latest[0].id} of ${run.head_branch} supersedes it`;
+  }
+  if (latest[0]?.id !== run.id) {
+    return "could not confirm this is the latest run";
   }
   return "";
 }
@@ -195,11 +198,20 @@ export async function rerunUnacquired({
       reason = "no confirmed hosted runner acquisition failure";
     } else if (failed.length > 0) {
       reason = `${failed.join(", ")} failed or was cancelled for another reason`;
+    } else if (run.run_attempt >= maxAttempts) {
+      reason = `attempt ${run.run_attempt} reached the limit of ${maxAttempts}. When capacity returns, retry with gh run rerun ${run.id} --failed --repo ${repository}`;
+    }
+    if (process.env.GITHUB_API_DEBUG === "1") {
+      for (const job of jobs.filter(neverStarted)) {
+        log(
+          `[runner] ${job.id} labels=${JSON.stringify(job.labels)} confirmed=${isUnacquired(job)}`,
+        );
+      }
     }
   }
   if (unacquired.length > 0) {
     log(
-      `::notice title=Hosted runner not acquired::${label}: ${unacquired.join(", ")}. GitHub could not provide a runner; no code ran.`,
+      `::notice title=Hosted runner not acquired::${label}: ${unacquired.join(", ")}. GitHub could not provide a runner; no code ran.${reason ? " Not rerunning: " + reason + "." : ""}`,
     );
   }
   if (reason) {

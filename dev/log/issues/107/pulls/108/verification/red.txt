@@ -1,0 +1,249 @@
+▶ unacquired job detection
+  ✔ matches a job with no runner and no steps that GitHub gave up on (0.60125ms)
+  ✔ never matches a job that ran, or one that did not fail (0.120958ms)
+  ✔ separates unacquired jobs, real failures and status gates (0.466667ms)
+  ✔ follows pagination of the jobs API (0.290042ms)
+  ✔ reports the unacquired jobs of an injected jobs response (0.172667ms)
+✔ unacquired job detection (2.356917ms)
+▶ rerun of runs that never got a runner
+  ✔ reruns failed jobs when unacquired jobs explain the failure (0.476209ms)
+  ✔ requires a hosted acquisition error, including on later pages (0.215792ms)
+  ✔ blocks mixed failures and truncated job pages (0.40075ms)
+  ✔ never reruns when a job failed after running steps (0.159ms)
+  ✔ leaves a run alone when every failed job ran (0.146667ms)
+  ✖ reports the final missed allocation without requesting a fourth attempt (5.219416ms)
+  ✔ ignores manual attempts past the limit without calling the API (0.136958ms)
+  ✔ ignores runs that did not fail (0.056292ms)
+  ✔ does not rerun a run someone already reran (0.056625ms)
+  ✔ does not rerun a run a newer run of the branch supersedes (0.073167ms)
+  ✖ requires evidence that this is the newest run before replay (0.358583ms)
+  ✔ reruns a later attempt that again found no runner (0.069958ms)
+  ✔ fails when GitHub refuses the rerun (0.105667ms)
+✖ rerun of runs that never got a runner (7.874667ms)
+▶ rerun-unacquired workflow
+  ✔ watches every workflow that runs on push or pull request (0.363083ms)
+  ✖ selects distinct pinned images for the two automated macOS retries (0.214209ms)
+  ✖ requires one macOS allocation for all three runtime suites (0.604625ms)
+  ✖ inspects failed runs through the final automatic attempt (0.236875ms)
+  ✔ escalates to actions: write only in the rerun job (0.040417ms)
+  ✔ runs the tested script (0.02575ms)
+✖ rerun-unacquired workflow (1.639125ms)
+✔ package selection includes lockfiles, scripts, fixtures and unknown paths (0.839917ms)
+✔ placeholders and research notes select no package, while fragments select release validation (0.139875ms)
+✔ a push widens past red, queued or unrelated revisions to its last green ancestor (0.090375ms)
+✔ placeholder commits never select a full suite on synchronize (182.865542ms)
+✖ both suites run for cross-package inputs without changing release ownership (0.557333ms)
+✖ changelog-only Rust releases also require a successful lockfile audit (2.60425ms)
+✖ GitHub reads recover from partial JSON and transient responses (27.328167ms)
+✖ bound read retries and never replay a write or a policy denial (1.289792ms)
+ℹ tests 32
+ℹ suites 3
+ℹ pass 23
+ℹ fail 9
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 245.79175
+
+✖ failing tests:
+
+test at js/test/rerun-unacquired.test.mjs:238:3
+✖ reports the final missed allocation without requesting a fourth attempt (5.219416ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(lines.some((line) => line.includes('gh run rerun 100 --failed --repo owner/repo')))
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/js/test/rerun-unacquired.test.mjs:252:12)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:291:3
+✖ requires evidence that this is the newest run before replay (0.358583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'rerun' !== 'skip'
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/js/test/rerun-unacquired.test.mjs:294:14)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'rerun',
+    expected: 'skip',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:345:3
+✖ selects distinct pinned images for the two automated macOS retries (0.214209ms)
+  AssertionError [ERR_ASSERTION]: rust.yml
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/js/test/rerun-unacquired.test.mjs:352:14)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:361:3
+✖ requires one macOS allocation for all three runtime suites (0.604625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+  + []
+  - [
+  -   {
+  -     include: [
+  -       {
+  -         os: 'macos-15',
+  -         runtime: 'node+deno+bun'
+  -       }
+  -     ],
+  -     os: [
+  -       'ubuntu-24.04',
+  -       'windows-2025'
+  -     ],
+  -     runtime: [
+  -       'node',
+  -       'bun',
+  -       'deno'
+  -     ]
+  -   },
+  -   {
+  -     os: [
+  -       'ubuntu-24.04'
+  -     ],
+  -     runtime: [
+  -       'node'
+  -     ]
+  -   }
+  - ]
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/js/test/rerun-unacquired.test.mjs:369:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ { os: [Array], runtime: [Array], include: [Array] }, { os: [Array], runtime: [Array] } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at js/test/rerun-unacquired.test.mjs:386:3
+✖ inspects failed runs through the final automatic attempt (0.236875ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/js/test/rerun-unacquired.test.mjs:387:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/shared/detect-code-changes.test.mjs:156:1
+✖ both suites run for cross-package inputs without changing release ownership (0.557333ms)
+  AssertionError [ERR_ASSERTION]: rust/tests/fixtures/stdio-peer.py
+
+  false !== true
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/scripts/shared/detect-code-changes.test.mjs:169:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at scripts/shared/detect-code-changes.test.mjs:175:1
+✖ changelog-only Rust releases also require a successful lockfile audit (2.60425ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(audit.includes("github.event_name == 'push' && needs.detect-changes.outputs.rust-release-changed == 'true'"))
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/scripts/shared/detect-code-changes.test.mjs:178:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/shared/github-api.test.mjs:18:1
+✖ GitHub reads recover from partial JSON and transient responses (27.328167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+  + {}
+  - {
+  -   jobs: []
+  - }
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/scripts/shared/github-api.test.mjs:27:12)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: {},
+    expected: { jobs: [] },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at scripts/shared/github-api.test.mjs:32:1
+✖ bound read retries and never replay a write or a policy denial (1.289792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 3
+
+      at TestContext.<anonymous> (file:///tmp/work107/baseline/scripts/shared/github-api.test.mjs:36:10)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

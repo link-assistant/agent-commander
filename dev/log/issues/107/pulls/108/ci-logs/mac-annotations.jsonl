@@ -1,0 +1,8 @@
+{"annotation_level":"failure","job":161900710214,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":161900710214,"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+{"annotation_level":"failure","job":161900710227,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":161900710227,"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+{"annotation_level":"failure","job":161901093624,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":161901093624,"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+{"annotation_level":"failure","job":161910012774,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"failure","job":161919165181,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}

@@ -230,9 +230,9 @@ jobs:
   js-test:
     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
     timeout-minutes: 20
-    # The recovery workflow retries only confirmed acquisition failures.
-    # Keep the same macOS release and tests, but try the Intel pool on bot retries.
-    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]' && 'macos-15-intel' || matrix.os }}
+    # Keep manual runs on the primary image. Never request the same
+    # unavailable label twice during automatic recovery (issue #107).
+    runs-on: ${{ matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-15-intel' || github.run_attempt == 3 && 'macos-26-intel') || matrix.os }}
     needs: [detect-changes, js-changeset-check, js-package-docs, js-lint, js-release-preflight]
     if: |
       !cancelled() &&
@@ -248,28 +248,33 @@ jobs:
       needs.js-lint.result == 'success'
     strategy:
       fail-fast: false
-      matrix:
-        os: ${{ fromJSON((needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-15","windows-2025"]' || '["ubuntu-24.04"]') }}
-        runtime: ${{ fromJSON((needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch') && '["node","bun","deno"]' || '["node"]') }}
+      # Acquire one Mac, keeping all three test steps mandatory. Linux
+      # and Windows still run their suites in parallel on separate hosts.
+      matrix: >-
+        ${{ fromJSON((needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
+          && '{"os":["ubuntu-24.04","windows-2025"],"runtime":["node","bun","deno"],"include":[{"os":"macos-15","runtime":"node+deno+bun"}]}'
+          || '{"os":["ubuntu-24.04"],"runtime":["node"]}') }}
     steps:
       - uses: actions/checkout@v7
+        id: checkout
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        if: matrix.runtime == 'node' || matrix.runtime == 'deno'
+        if: matrix.runtime != 'bun'
         uses: actions/setup-node@v7
         with:
           node-version: "24.x"
 
       # Deno uses the npm lockfile and local node_modules for the pinned Conversation archive.
       - name: Install dependencies (Node.js and Deno)
-        if: matrix.runtime == 'node' || matrix.runtime == 'deno'
+        id: npm_install
+        if: matrix.runtime != 'bun'
         working-directory: js
         run: npm ci
 
       - name: Run tests (Node.js)
-        if: matrix.runtime == 'node'
+        if: contains(matrix.runtime, 'node')
         working-directory: js
         run: npm test
 
@@ -281,35 +286,44 @@ jobs:
         if: matrix.runtime == 'node' && runner.os == 'Linux' && (needs.detect-changes.outputs.full-suite == 'true' || github.event_name == 'workflow_dispatch')
         run: node experiments/issue-85-docker-inputs.mjs
 
-      - name: Setup Bun
-        if: matrix.runtime == 'bun'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: latest
-
-      - name: Install dependencies (Bun)
-        if: matrix.runtime == 'bun'
-        working-directory: js
-        run: bun install
-
-      - name: Run tests (Bun)
-        if: matrix.runtime == 'bun'
-        working-directory: js
-        run: bun test
-
       - name: Setup Deno
-        if: matrix.runtime == 'deno'
+        id: deno
+        if: ${{ !cancelled() && contains(matrix.runtime, 'deno') && steps.npm_install.outcome == 'success' }}
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.x
 
       - name: Run tests (Deno)
-        if: matrix.runtime == 'deno'
+        if: ${{ !cancelled() && contains(matrix.runtime, 'deno') && steps.deno.outcome == 'success' }}
         working-directory: js
         # Release PRs intentionally verify freshly published dependencies.
         # Deno 2.9 otherwise blocks packages younger than 24 hours.
         # Execa's terminal color detection reads the OS release on Windows.
         run: deno test --minimum-dependency-age=0 --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/
+
+      - name: Setup Bun
+        id: bun
+        if: ${{ !cancelled() && contains(matrix.runtime, 'bun') && steps.checkout.outcome == 'success' }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+
+      - name: Install dependencies (Bun)
+        id: bun_install
+        if: ${{ !cancelled() && steps.bun.outcome == 'success' }}
+        working-directory: js
+        shell: bash
+        run: |
+          # Do not let the npm installation mask a broken Bun install.
+          if [[ -d node_modules ]]; then
+            mv node_modules "$RUNNER_TEMP/npm-modules"
+          fi
+          bun install
+
+      - name: Run tests (Bun)
+        if: ${{ !cancelled() && contains(matrix.runtime, 'bun') && steps.bun_install.outcome == 'success' }}
+        working-directory: js
+        run: bun test
 
   js-release:
     name: JS Release

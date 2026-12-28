@@ -1,0 +1,4 @@
+{ latest: undefined, action: 'skip', posts: 0 }
+{ latest: 99, action: 'skip', posts: 0 }
+{ latest: 101, action: 'skip', posts: 0 }
+{ latest: 100, action: 'rerun', posts: 1 }

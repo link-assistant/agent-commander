@@ -244,7 +244,9 @@ CI scans pull request commits for secrets and audits both package lockfiles on a
 
 A workflow job must declare a timeout of at most 30 minutes. Validate job timeouts locally with `ruby scripts/shared/check-workflow-jobs.rb .github/workflows`.
 
-The runner recovery workflow retries failed jobs at most twice. GitHub must confirm runner acquisition failure and all other jobs must have succeeded or been skipped. Automated macOS retries use `macos-15-intel` when the initial `macos-15` pool is unavailable. Set `GITHUB_API_DEBUG=1` to trace the recovery script's API requests.
+The runner recovery workflow retries failed jobs at most twice. GitHub must confirm runner acquisition failure and all other jobs must have succeeded or been skipped. The three JavaScript suites share one macOS worker. Node and Deno use the npm install, then Bun installs its own dependencies. Linux and Windows run each runtime separately.
+
+Both packages start on `macos-15`. Automated retries use `macos-15-intel` and then `macos-26-intel`. Manual retries keep the original image. If GitHub confirms another missed allocation on the last automatic attempt, recovery posts a notice with the command to retry the failed jobs when capacity returns. Check that the revision is still current before retrying a release. Enable runner debug logging or set `GITHUB_API_DEBUG=1` locally to trace API requests and requested runner labels.
 
 Leave package versions to the release workflow. Add a new note with a description and a major, minor or patch bump. Validate pending notes from the repository root with `node scripts/shared/release-fragments.mjs js` or `node scripts/shared/release-fragments.mjs rust`.
 
