@@ -1,3 +1,4 @@
+import { configure } from './registry.mjs';
 import { connectAgent } from './session.mjs';
 import { ConnectorError } from './diagnostics.mjs';
 
@@ -19,7 +20,7 @@ export function connectorController(options) {
           'Connect once in attached mode. Use probeConnector for diagnostics.'
         );
       }
-      connection = await connectAgent({
+      const resolved = configure({
         ...options,
         timeoutMs: timeoutMs ?? options.timeoutMs,
         onEvent(event) {
@@ -28,10 +29,11 @@ export function connectorController(options) {
           return options.onEvent?.(event);
         },
       });
+      connection = await connectAgent(resolved);
       try {
-        if (options.prompt !== undefined || options.promptFile) {
-          await connection.sendMessage(options.prompt ?? '', {
-            attachments: options.attachments,
+        if (resolved.prompt !== undefined || resolved.promptFile) {
+          await connection.sendMessage(resolved.prompt ?? '', {
+            attachments: resolved.attachments,
           });
         }
         return connection;

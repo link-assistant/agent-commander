@@ -9,6 +9,18 @@ This package supports Node.js 22.13 or later, Bun, and Deno. It provides `start-
 
 On Windows, Deno also needs `--allow-sys=osRelease` for terminal color detection in command-stream's dependencies.
 
+## Links Notation configuration
+
+Commander reads ordered relations and nested LiNo objects at every configuration layer. Use `--args-lino` for a command argument document. Structured reports default to LiNo. For example, `--result` collects one LiNo response, `--result-json` collects JSON and `--show-config --format json` prints JSON for existing scripts. Native agent protocols retain their own formats.
+
+Use `agent-commander/config` for typed `agent`, `createConfigScope`, `checkConfig` and `inspectConfig` functions. Inspect the settings and their sources without starting an agent.
+
+```sh
+start-agent --tool claude --no-config --show-config --config-lino 'defaults timeout-ms 1m'
+```
+
+The [configuration guide](https://github.com/link-assistant/agent-commander/blob/main/docs/configuration.md) covers precedence, trust, native settings, supported connectors and examples for every tool.
+
 ## Agent connectors
 
 Import `connectAgent`, `listConnectors`, `probeConnector` and `registerConnector` from `agent-commander/connectors`. Run `start-agent --list-connectors` to compare one-shot, persistent and remote interfaces. The [versioned matrix and examples](https://github.com/link-assistant/agent-commander/blob/main/docs/connectors.md) cover configuration, queueing, steering, replies, runtime requirements and migration.
@@ -72,7 +84,7 @@ Common options:
 - `--reasoning-effort <level>`: native reasoning effort (claude `--effort`, codex `model_reasoning_effort`, opencode `--variant`)
 - `--max-output-tokens <count>` for Claude Code and OpenCode
 - `--temperature <number>` for `@link-assistant/agent`
-- `--mcp-config <path|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)
+- `--mcp-config <path|lino|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)
 - `--add-dir <dir>`: extra directory the agent may access, repeatable (claude, codex, gemini, qwen)
 - `--attach <file>`: attach a file to the prompt, repeatable (codex `--image`, opencode `--file`)
 - `--json-schema <json>`: JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)
@@ -176,7 +188,7 @@ const result = await controller.stop();
 console.log(result.metadata.usageWindows, result.metadata.contextUsage);
 ```
 
-A tool without a native flag for a launch option throws before it starts; `getLaunchCapabilities(tools.codex)` reports what a tool supports. `attachments` works for Codex (`--image`) and OpenCode (`--file`). `jsonSchema` (an object or JSON text) asks Claude, Codex or Qwen for an answer that matches the schema and reports it as `metadata.structuredOutput`. `gateway: { baseUrl | router, tokenEnv, standaloneWebSearch? }` routes Claude, Codex, Agent or OpenCode through an API gateway without putting the token on the command line; `standaloneWebSearch` (default `true` with `router`) lets Codex Responses Lite models use the gateway's standalone web search. `failFastOnAuthError` (on by default with `gateway`) stops Claude on its first 401/403 retry with `errorType: 'auth_refused'`. `interrupt()` ends the running turn for Claude and Qwen; `endInput()` closes stdin. `metadata.usageWindows` comes from Claude `rate_limit_event` messages and Codex `rate_limits`; `metadata.contextUsage` reports the last and peak context fill against the model's window. For Codex, `stop()` reads both from the thread's rollout file. See [launch options](../docs/common-concepts.md#launch-options) and the [upcomputer case study](../docs/case-studies/issue-57/README.md).
+A tool without a native flag for a launch option throws before it starts; `getLaunchCapabilities(tools.codex)` reports what a tool supports. `attachments` works for Codex (`--image`) and OpenCode (`--file`). `jsonSchema` (an object, LiNo or JSON text) asks Claude, Codex or Qwen for an answer that matches the schema and reports it as `metadata.structuredOutput`. `gateway: { baseUrl | router, tokenEnv, standaloneWebSearch? }` routes Claude, Codex, Agent or OpenCode through an API gateway without putting the token on the command line; `standaloneWebSearch` (default `true` with `router`) lets Codex Responses Lite models use the gateway's standalone web search. `failFastOnAuthError` (on by default with `gateway`) stops Claude on its first 401/403 retry with `errorType: 'auth_refused'`. `interrupt()` ends the running turn for Claude and Qwen; `endInput()` closes stdin. `metadata.usageWindows` comes from Claude `rate_limit_event` messages and Codex `rate_limits`; `metadata.contextUsage` reports the last and peak context fill against the model's window. For Codex, `stop()` reads both from the thread's rollout file. See [launch options](../docs/common-concepts.md#launch-options) and the [upcomputer case study](../docs/case-studies/issue-57/README.md).
 
 Pass a positive safe integer as `maxOutputTokens` or a finite non-negative number as `temperature`. The `maxOutputTokens` and `temperature` booleans returned by `getLaunchCapabilities(tools[toolName])` indicate which controls the tool can apply at launch.
 
@@ -258,7 +270,7 @@ console.log(capture.events); // normalized message and tool_call events
 
 The result includes command-stream's unrolled transcript, settled frames, raw
 asciicast event stream, and normalized semantic events. The artifact directory
-contains `transcript.txt`, `frames.json`, `session.cast`, `snapshot.svg`, and
+contains `transcript.txt`, `frames.lino` (or `frames.json` with `frameFormat: 'json'`), `session.cast`, `snapshot.svg`, and
 the self-contained animated `recording.svg`, plus `recording.gif` for consumers
 that cannot animate SVG. Use `artifacts` to select bundle formats and
 `artifactOptions` to customize renderer geometry and theme. Explicit `cols` and

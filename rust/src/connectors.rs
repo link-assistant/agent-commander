@@ -5,6 +5,7 @@
 //! Use [`ConnectorRegistry::new`] to pin an executable or register a custom one.
 //! All options, prompts and replies travel over stdin. No implicit retries.
 
+use crate::notation::{parse, stringify_line};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
@@ -101,7 +102,7 @@ impl Host {
     }
 }
 
-/// Per-client registry. A custom bridge receives the same JSONL as the built-in
+/// Per-client registry. A custom bridge receives the same line-framed controls as the built-in
 /// host and can be implemented in any language. Registration is always explicit.
 pub struct ConnectorRegistry {
     host: Host,
@@ -194,6 +195,7 @@ pub struct Connection {
     output: BufReader<ChildStdout>,
     events: VecDeque<Value>,
     counter: u64,
+    json: bool,
     deadline: Duration,
 }
 
@@ -229,6 +231,7 @@ impl Connection {
             info: Value::Null,
             session_id: None,
             counter: 0,
+            json: options["json"] == true,
             events: VecDeque::new(),
             deadline: Duration::from_millis(
                 options["timeoutMs"]
@@ -249,7 +252,13 @@ impl Connection {
     }
 
     async fn write(&mut self, frame: &Value) -> Result<()> {
-        let mut line = serde_json::to_vec(frame)?;
+        let mut line = if self.json {
+            serde_json::to_vec(frame)?
+        } else {
+            stringify_line(frame)
+                .map_err(|_| invalid("Cannot encode connector frame as LiNo"))?
+                .into_bytes()
+        };
         line.push(b'\n');
         timeout(self.deadline, self.input.write_all(&line))
             .await
@@ -268,7 +277,9 @@ impl Connection {
                 "Connector EOF or oversized frame. Delivery is unconfirmed.",
             ));
         }
-        let message: Value = serde_json::from_slice(&frame)?;
+        let text = std::str::from_utf8(&frame).map_err(|_| invalid("Non-UTF-8 connector frame"))?;
+        let message = parse(text.trim_end())
+            .map_err(|_| invalid("Malformed LiNo or JSON connector frame"))?;
         if message["type"] == "failure" {
             return Err(diagnostic(&message));
         }
@@ -392,6 +403,12 @@ impl Connection {
 pub fn run_connector_cli(args: &[String]) -> Option<i32> {
     if !args.iter().enumerate().any(|(index, arg)| {
         let name = arg.split('=').next().unwrap_or_default();
+        if name == "--connector"
+            && (arg == "--connector=cli"
+                || arg == "--connector" && args.get(index + 1).is_some_and(|s| s == "cli"))
+        {
+            return false;
+        }
         matches!(
             name,
             "--connector"
@@ -403,6 +420,11 @@ pub fn run_connector_cli(args: &[String]) -> Option<i32> {
     }) {
         return None;
     }
+    Some(run_configured_connector_cli(args))
+}
+
+/// Delegate a connector selected through the user's configuration to the shared host.
+pub fn run_configured_connector_cli(args: &[String]) -> i32 {
     let mut command = Host::installed().command();
     command.args(args);
     #[cfg(unix)]
@@ -410,15 +432,15 @@ pub fn run_connector_cli(args: &[String]) -> Option<i32> {
         use std::os::unix::process::CommandExt;
         let err = command.as_std_mut().exec();
         eprintln!("Cannot start agent-connector. Install the agent-commander npm package or set AGENT_COMMANDER_CONNECTOR ({err})");
-        Some(1)
+        1
     }
     #[cfg(not(unix))]
     {
         match command.as_std_mut().status() {
-            Ok(status) => Some(status.code().unwrap_or(1)),
+            Ok(status) => status.code().unwrap_or(1),
             Err(err) => {
                 eprintln!("Cannot start agent-connector ({err})");
-                Some(1)
+                1
             }
         }
     }

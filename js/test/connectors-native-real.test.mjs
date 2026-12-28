@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parseNotation } from '../src/notation.mjs';
 import { adapters } from '../src/connectors/native.mjs';
 import { connectAgent } from '../src/connectors/session.mjs';
 
@@ -97,9 +98,9 @@ for (const connector of ['print', 'pipe', 'file', 'json', 'stream-json']) {
 
 // Explicit opt-in configuration contains only the routes the operator owns
 // and wishes to invoke. A real invocation can use provider credits.
-const configured = JSON.parse(
-  process.env.AGENT_COMMANDER_NATIVE_ROUTES || '[]'
-);
+const configured = process.env.AGENT_COMMANDER_NATIVE_ROUTES
+  ? parseNotation(process.env.AGENT_COMMANDER_NATIVE_ROUTES)
+  : [];
 for (const { id, tools } of adapters) {
   for (const tool of tools) {
     const cases = configured.filter(

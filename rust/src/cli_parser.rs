@@ -12,20 +12,19 @@ use crate::tools::launch_options::{
 
 const VALUE_OPTION_KEYS: &[&str] = &["tool-arg", "docker-arg"];
 const EQUALS_OPTION_KEYS: &[&str] = &[
-    "max-output-tokens",
-    "temperature",
-    "timeout-ms",
-    "close-timeout-ms",
-    "docker-arg",
-    "docker-image",
-    "docker-network",
-    "docker-memory",
-    "docker-cpus",
-    "input-file",
-    "web-access",
+    "tool",
+    "working-directory",
+    "config",
+    "config-lino",
+    "profile",
+    "check-config",
+    "format",
 ];
 /// Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS: &[&str] = &[
+    "no-config",
+    "trust-project-config",
+    "show-config",
     "json",
     "result-json",
     "gateway-standalone-web-search",
@@ -78,7 +77,21 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
         let arg = &args[i];
 
         if arg.starts_with("--") {
-            let key = arg.trim_start_matches("--");
+            let raw = arg.trim_start_matches("--");
+            let (base, suffix) = raw.split_at(raw.find('=').unwrap_or(raw.len()));
+            let alias;
+            let key = match base {
+                "result" | "schema" | "lino-schema" => {
+                    let name = if base == "result" {
+                        "result-lino"
+                    } else {
+                        "json-schema"
+                    };
+                    alias = format!("{name}{suffix}");
+                    alias.as_str()
+                }
+                _ => raw,
+            };
             if matches!(key, "web-access" | "no-web-access") {
                 parsed
                     .options
@@ -88,10 +101,31 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
                 i += 1;
                 continue;
             }
-            if let Some((name, value)) = key
-                .split_once('=')
-                .filter(|(name, _)| EQUALS_OPTION_KEYS.contains(name))
+            // Keep --json, --no-json and --json=false in one ordered stream.
+            // Separate option and flag collections would otherwise reorder them.
+            let (name, value) = key.split_once('=').unwrap_or((key, "true"));
+            let positive = name.strip_prefix("no-").unwrap_or(name);
+            if crate::config::schema::BOOLS.contains(&positive)
+                && positive != "web-access"
+                && matches!(value, "true" | "false")
+                && (positive == name || !key.contains('='))
             {
+                let other = crate::config::schema::other_result_format(name);
+                parsed.flags.retain(|flag| {
+                    let flag = flag.strip_prefix("no-").unwrap_or(flag);
+                    flag != positive && (value == "false" || Some(flag) != other)
+                });
+                parsed.flags.push(if value == "false" {
+                    format!("no-{name}")
+                } else {
+                    name.into()
+                });
+                i += 1;
+                continue;
+            }
+            if let Some((name, value)) = key.split_once('=').filter(|(name, _)| {
+                EQUALS_OPTION_KEYS.contains(name) || crate::config::schema::known(name)
+            }) {
                 parsed
                     .options
                     .entry(name.to_string())
@@ -206,8 +240,10 @@ pub struct StopAgentOptions {
 /// # Returns
 /// Parsed configuration
 pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
-    let parsed = parse_args(args);
+    start_options(parse_args(args))
+}
 
+pub(crate) fn start_options(parsed: ParsedArgs) -> StartAgentOptions {
     let detached = parsed.get_bool("detached");
     let isolation = parsed
         .get("isolation")
@@ -282,8 +318,10 @@ pub fn parse_start_agent_args(args: &[String]) -> StartAgentOptions {
         web_access,
         json_schema: parsed.get("json-schema").cloned(),
         gateway: parse_gateway_option(&parsed),
-        json: parsed.get_bool("json") || parsed.get_bool("result-json"),
-        result_json: parsed.get_bool("result-json"),
+        json: parsed.get_bool("json")
+            || parsed.get_bool("result-json")
+            || parsed.get_bool("result-lino"),
+        result_json: parsed.get_bool("result-json") || parsed.get_bool("result-lino"),
         verbose: parsed.get_bool("verbose"),
         replay_user_messages: parsed.get_bool("replay-user-messages"),
         read_only: parsed.get_bool("read-only") || parsed.get_bool("plan-only"),
@@ -388,140 +426,9 @@ pub fn parse_stop_agent_args(args: &[String]) -> StopAgentOptions {
     }
 }
 
-/// Show start-agent help message
-pub fn show_start_agent_help() {
-    println!(
-        r#"
-Usage: start-agent [options]
-
-Use --list-connectors or --connector ID --help for opt-in connections.
-Options:
-  --tool <name>                    CLI tool to use (e.g., 'claude') [required]
-  --working-directory <path>       Working directory for the agent [required]
-  --prompt <text>                  Prompt for the agent
-  --prompt-file <path>             Read prompt input from a file
-  --system-prompt <text>           System prompt for the agent
-  --append-system-prompt <text>    Append to the default system prompt
-  --model <model>                  Model to use (e.g., 'sonnet', 'opus', 'haiku')
-  --fallback-model <model>         Fallback model when default is overloaded
-  --reasoning-effort <level>       Native reasoning effort (claude --effort, codex
-                                   model_reasoning_effort, opencode --variant)
-  --max-output-tokens <count>      Native output token budget (claude, opencode)
-  --temperature <number>           Native sampling temperature (agent)
-  --mcp-config <path|json>         MCP servers config (claude, codex, qwen)
-  --strict-mcp-config              Use only the --mcp-config servers (claude)
-  --add-dir <dir>                  Extra directory the agent may access (repeatable;
-                                   claude, codex, gemini, qwen)
-  --attach <file>                  Attach a file to the prompt (repeatable;
-                                   codex --image, opencode --file)
-  --input-file <file>              Stage an input file for this run (repeatable)
-  --[no-]web-access                Enable or disable native web tools
-  --json-schema <json>             JSON Schema for the final answer (claude, qwen
-                                   --json-schema; codex --output-schema)
-  --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
-                                   agent, opencode, pi); needs --gateway-token-env
-  --gateway-router <origin>        link-assistant/router origin; the tool's service
-                                   path is appended (claude, codex, agent, opencode, pi)
-  --gateway-token-env <name>       Variable holding the gateway token; inherited by
-                                   the tool, its value never reaches the command line
-  --[no-]gateway-standalone-web-search
-                                   The gateway serves Codex standalone web search
-                                   (alpha/search); default on with --gateway-router
-  --verbose                        Enable verbose mode
-  --read-only                      Enforce native read-only mode (agent: --permission-mode readonly)
-  --plan-only                      Enforce native planning mode (agent: --permission-mode plan)
-  --approve-each                   Approve each command (ask mode); relayable for: claude, agent
-  --permission-mode ask            Alias for --approve-each
-  --resume <sessionId>             Resume a previous session by ID
-  --session-id <uuid>              Use a specific session ID (must be valid UUID)
-  --fork-session                   Create new session ID when resuming
-  --replay-user-messages           Re-emit user messages on stdout (streaming mode)
-  --tool-executable <path>         Override the tool executable path/name
-  --tool-env <KEY=VALUE>           Add an environment variable for the tool (repeatable)
-  --tool-arg <arg>                 Append a raw argument to the tool command (repeatable)
-  --skip-default-safety-flags      Do not add default autonomous safety bypass flags
-  --isolation <mode>               Isolation mode: none, screen, docker (default: none)
-  --screen-name <name>             Screen session name (required for screen isolation)
-  --container-name <name>          Container name (required for docker isolation)
-  --docker-image <image>           Image with Bash and the tool (required for Docker)
-  --docker-network <network>       Docker network or mode (e.g. none)
-  --docker-memory <limit>          Docker memory limit (e.g. 512m)
-  --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
-  --docker-arg <arg>               Extra docker run argument (repeatable)
-  --docker-keep-container          Keep the container after it exits
-  --result-json                     Print one JSON response with final text, tool calls and results
-  --json                            Request native JSON events for result monitoring
-  --timeout-ms <ms>                 Overall deadline for an attached run
-  --close-timeout-ms <ms>           Result or input wait (default 60000, 0 immediate), also kill grace
-  --detached                       Run in detached mode
-  --dry-run                        Show command without executing
-  --help, -h                       Show this help message
-
-Examples:
-  # Basic usage (no isolation)
-  start-agent --tool claude --working-directory "/tmp/dir" --prompt "Hello"
-
-  # With model selection
-  start-agent --tool claude --working-directory "/tmp/dir" \
-    --prompt "Hello" --model opus --fallback-model sonnet
-
-  # Reasoning effort, MCP servers and an extra workspace directory
-  start-agent --tool claude --working-directory "/tmp/dir" \
-    --prompt "Hello" --reasoning-effort high \
-    --mcp-config ./mcp.json --strict-mcp-config --add-dir ../shared
-
-  # Through link-assistant/router; the token stays in ROUTER_TOKEN
-  start-agent --tool codex --working-directory "/tmp/dir" \
-    --prompt "Hello" --gateway-router https://router.example \
-    --gateway-token-env ROUTER_TOKEN
-
-  # Resume a session with fork
-  start-agent --tool claude --working-directory "/tmp/dir" \
-    --resume abc123 --fork-session
-
-  # Read-only planning mode
-  start-agent --tool claude --working-directory "/tmp/dir" \
-    --prompt "Inspect this project" --read-only
-
-  # With screen isolation (detached)
-  start-agent --tool claude --working-directory "/tmp/dir" \
-    --isolation screen --screen-name my-agent --detached
-
-  # With docker isolation (attached)
-  start-agent --tool claude --working-directory "/tmp/dir" \
-    --isolation docker --container-name my-container --docker-image my-tool-image
-
-  # Dry run
-  start-agent --tool claude --working-directory "/tmp/dir" --dry-run
-"#
-    );
-}
-
-/// Show stop-agent help message
-pub fn show_stop_agent_help() {
-    println!(
-        r#"
-Usage: stop-agent [options]
-
-Options:
-  --isolation <mode>               Isolation mode: screen, docker [required]
-  --screen-name <name>             Screen session name (required for screen isolation)
-  --container-name <name>          Container name (required for docker isolation)
-  --dry-run                        Show command without executing
-  --help, -h                       Show this help message
-
-Examples:
-  # Stop screen session
-  stop-agent --isolation screen --screen-name my-agent
-
-  # Stop docker container
-  stop-agent --isolation docker --container-name my-container
-
-  # Dry run
-  stop-agent --isolation screen --screen-name my-agent --dry-run
-"#
-    );
-}
+#[path = "cli_help.rs"]
+mod help;
+pub use help::{show_start_agent_help, show_stop_agent_help};
 
 /// Validation result
 #[derive(Debug, Clone)]

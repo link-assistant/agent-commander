@@ -3,6 +3,7 @@
  * Simple argument parser without external dependencies
  */
 
+import { booleans, optionKeys, otherResultFormat } from './config/settings.mjs';
 import { validateDockerOptions } from './docker.mjs';
 import { validateTimeout } from './run-deadline.mjs';
 import {
@@ -17,19 +18,38 @@ const NUMERIC_OPTION_KEYS = new Set([
   'temperature',
   'timeout-ms',
   'close-timeout-ms',
+  'background-wait-ms',
+]);
+const CONFIG_VALUES = [
+  'config',
+  'config-lino',
+  'profile',
+  'check-config',
+  'format',
+  'connector',
+  'protocol',
+  'transport',
+  'endpoint',
+  'sandbox',
+  'approval-mode',
+];
+const REQUIRED_VALUES = new Set([
+  ...NUMERIC_OPTION_KEYS,
+  ...CONFIG_VALUES,
+  'input-file',
 ]);
 const EQUALS_OPTION_KEYS = new Set([
-  ...NUMERIC_OPTION_KEYS,
-  'docker-arg',
-  'docker-image',
-  'docker-network',
-  'docker-memory',
-  'docker-cpus',
-  'input-file',
-  'web-access',
+  ...CONFIG_VALUES,
+  ...optionKeys,
+  'tool',
+  'working-directory',
+  'permission-mode',
 ]);
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
+  'show-config',
+  'no-config',
+  'trust-project-config',
   'json',
   'result-json',
   'gateway-standalone-web-search',
@@ -50,13 +70,19 @@ export function parseArgs(args) {
     const arg = args[i];
 
     if (arg.startsWith('--')) {
-      const key = arg.slice(2);
+      const key = arg
+        .slice(2)
+        .replace(/^(?:lino-)?schema(?==|$)/, 'json-schema')
+        .replace(/^result(?==|$)/, 'result-lino');
       if (key === 'web-access' || key === 'no-web-access') {
         setOptionValue(
           options,
           'web-access',
           key === 'web-access' ? 'true' : 'false'
         );
+        continue;
+      }
+      if (parseBooleanFlag(options, key)) {
         continue;
       }
       const equals = key.indexOf('=');
@@ -74,7 +100,7 @@ export function parseArgs(args) {
       ) {
         setOptionValue(options, key, nextArg);
         i++; // Skip next arg as it's the value
-      } else if (NUMERIC_OPTION_KEYS.has(key) || key === 'input-file') {
+      } else if (REQUIRED_VALUES.has(key)) {
         setOptionValue(options, key, true);
       } else {
         options[key] = true;
@@ -86,6 +112,29 @@ export function parseArgs(args) {
 
   options._positional = positional;
   return options;
+}
+
+function parseBooleanFlag(options, key) {
+  if (key.startsWith('no-') && booleans.has(key.slice(3))) {
+    options[key.slice(3)] = false;
+    return true;
+  }
+  const [name, value, ...extra] = key.split('=');
+  if (!booleans.has(name) || name === 'web-access') {
+    return false;
+  }
+  if (
+    extra.length ||
+    (value !== undefined && !['true', 'false'].includes(value))
+  ) {
+    throw new Error(`--${name} expects true or false`);
+  }
+  const other = otherResultFormat(name);
+  if (other && value !== 'false') {
+    delete options[other];
+  }
+  options[name] = value !== 'false';
+  return true;
 }
 
 /**
@@ -132,34 +181,15 @@ function parseNumberOption(value, pattern) {
 }
 
 /**
- * Read `--gateway-standalone-web-search` / `--no-gateway-standalone-web-search`;
- * the last one given wins.
- * @param {string[]} args - Process arguments
- * @returns {boolean|undefined} The requested value, or undefined for the default
- */
-function parseStandaloneWebSearchFlag(args) {
-  let value;
-  for (const arg of args) {
-    if (arg === '--gateway-standalone-web-search') {
-      value = true;
-    } else if (arg === '--no-gateway-standalone-web-search') {
-      value = false;
-    }
-  }
-  return value;
-}
-
-/**
  * Collect the `--gateway-*` flags into a `gateway` launch option.
  * @param {Object} parsed - Parsed options
- * @param {string[]} args - Process arguments (flag order decides the search flag)
  * @returns {Object|undefined} `{ baseUrl, router, tokenEnv, standaloneWebSearch }` when any flag is set
  */
-function parseGatewayOption(parsed, args) {
+function parseGatewayOption(parsed) {
   const baseUrl = parsed['gateway-base-url'];
   const router = parsed['gateway-router'];
   const tokenEnv = parsed['gateway-token-env'];
-  const standaloneWebSearch = parseStandaloneWebSearchFlag(args);
+  const standaloneWebSearch = parsed['gateway-standalone-web-search'];
   if (
     baseUrl === undefined &&
     router === undefined &&
@@ -192,13 +222,15 @@ function parsePermissionFlags(parsed) {
 /**
  * Parse start-agent CLI arguments
  * @param {string[]} args - Process arguments
+ * @param {boolean} [explicitOnly] - Omit implied defaults and group native options for merging
  * @returns {Object} Parsed configuration
  */
-export function parseStartAgentArgs(args) {
+export function parseStartAgentArgs(args, explicitOnly = false) {
   const parsed = parseArgs(args);
   const webAccess = getOptionValues(parsed, 'web-access').at(-1);
 
-  return {
+  const options = {
+    ...configurationArgs(parsed),
     tool: parsed.tool,
     workingDirectory: parsed['working-directory'],
     prompt: parsed.prompt,
@@ -214,7 +246,7 @@ export function parseStartAgentArgs(args) {
       /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
     ),
     mcpConfig: parsed['mcp-config'],
-    strictMcpConfig: parsed['strict-mcp-config'] || false,
+    strictMcpConfig: parsed['strict-mcp-config'] === true,
     additionalDirectories: getOptionValues(parsed, 'add-dir'),
     attachments: getOptionValues(parsed, 'attach'),
     inputFiles: [parsed['input-file']]
@@ -222,21 +254,25 @@ export function parseStartAgentArgs(args) {
       .filter((value) => value !== undefined),
     webAccess:
       webAccess === 'true' ? true : webAccess === 'false' ? false : webAccess,
-    json: [parsed.json, parsed['result-json']].includes(true),
+    json: [parsed.json, parsed['result-json'], parsed['result-lino']].includes(
+      true
+    ),
+    resultLino: parsed['result-lino'],
     resultJson: parsed['result-json'] === true,
     jsonSchema: parsed['json-schema'],
-    gateway: parseGatewayOption(parsed, args),
-    verbose: parsed.verbose || false,
-    replayUserMessages: parsed['replay-user-messages'] || false,
+    gateway: parseGatewayOption(parsed),
+    verbose: parsed.verbose === true,
+    replayUserMessages: parsed['replay-user-messages'] === true,
     ...parsePermissionFlags(parsed),
     resume: parsed.resume,
     sessionId: parsed['session-id'],
-    forkSession: parsed['fork-session'] || false,
+    forkSession: parsed['fork-session'] === true,
     toolExecutable: parsed['tool-executable'],
     toolArgs: getOptionValues(parsed, 'tool-arg'),
     toolEnv: getOptionValues(parsed, 'tool-env'),
     skipDefaultSafetyFlags: parsed['skip-default-safety-flags'] || false,
     timeoutMs: parseNumberOption(parsed['timeout-ms'], /^\d+$/),
+    backgroundWaitMs: parseNumberOption(parsed['background-wait-ms'], /^\d+$/),
     closeTimeoutMs: parseNumberOption(parsed['close-timeout-ms'], /^\d+$/),
     isolation: parsed.isolation || parsed.isolated || 'none',
     dockerImage: parsed['docker-image'],
@@ -252,9 +288,99 @@ export function parseStartAgentArgs(args) {
     containerName: parsed['container-name'],
     dryRun: parsed['dry-run'] || false,
     detached: parsed.detached || false,
-    attached: !parsed.detached, // Default is attached unless detached is specified
+    attached: parsed.attached ?? !parsed.detached,
     help: parsed.help || parsed.h || false,
   };
+  return explicitOnly ? explicitStartOptions(parsed, options) : options;
+}
+
+function configurationArgs(parsed) {
+  for (const key of CONFIG_VALUES) {
+    if (
+      [parsed[key]].flat().some((value) => value === true || value === '') ||
+      (Array.isArray(parsed[key]) && !['config', 'config-lino'].includes(key))
+    ) {
+      throw new Error(`--${key} requires a value`);
+    }
+  }
+  if (parsed.format && !['json', 'lino'].includes(parsed.format)) {
+    throw new Error('--format expects lino or json');
+  }
+  const sandbox = ['true', 'false'].includes(parsed.sandbox)
+    ? parsed.sandbox === 'true'
+    : parsed.sandbox;
+  return {
+    configFiles: getOptionValues(parsed, 'config'),
+    configLino: getOptionValues(parsed, 'config-lino'),
+    format: parsed.format ?? (parsed.json ? 'json' : undefined),
+    checkConfig: parsed['check-config'],
+    showConfig: parsed['show-config'],
+    profile: parsed.profile,
+    discoverConfig: !parsed['no-config'],
+    trustProjectConfig: parsed['trust-project-config'],
+    connector: parsed.connector,
+    protocol: parsed.protocol,
+    transport: parsed.transport,
+    endpoint: parsed.endpoint,
+    approvalMode: parsed['approval-mode'],
+    sandbox,
+    liveInput: parsed['live-input'],
+    handleSignals: parsed['handle-signals'],
+    failFastOnAuthError: parsed['fail-fast-on-auth-error'],
+  };
+}
+
+// Keep parseStartAgentArgs' public defaults for existing callers. A launcher
+// merging documents needs only flags the caller actually supplied.
+function explicitStartOptions(parsed, options) {
+  // Implications are applied after the merge, so a request to plan cannot
+  // disguise an independent read-only policy or replace its provenance.
+  options.readOnly = parsed['read-only'];
+  options.json = parsed.json;
+  for (const [name, value] of Object.entries(options)) {
+    const key = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    if (
+      value === undefined ||
+      (Array.isArray(value) && !value.length) ||
+      (value === false &&
+        booleans.has(key) &&
+        parsed[key] === undefined &&
+        key !== 'web-access')
+    ) {
+      delete options[name];
+    }
+  }
+  if (!parsed.isolation && !parsed.isolated) {
+    delete options.isolation;
+  }
+  if (parsed.attached === undefined) {
+    delete options.attached;
+  }
+  const toolOptions = {};
+  for (const name of [
+    'appendSystemPrompt',
+    'fallbackModel',
+    'verbose',
+    'replayUserMessages',
+    'sessionId',
+    'forkSession',
+    'toolExecutable',
+    'toolArgs',
+    'toolEnv',
+    'skipDefaultSafetyFlags',
+  ]) {
+    if (options[name] !== undefined) {
+      toolOptions[
+        {
+          toolExecutable: 'executable',
+          toolArgs: 'extraArgs',
+          toolEnv: 'extraEnv',
+        }[name] ?? name
+      ] = options[name];
+      delete options[name];
+    }
+  }
+  return { ...options, toolOptions };
 }
 
 /**
@@ -282,15 +408,29 @@ export function showStartAgentHelp() {
 Usage: start-agent [options]
 
 Explicit connections (optional, use --connector ID --help for details)
-  --list-connectors                List routes and capabilities as JSON
+  --list-connectors                List routes and capabilities as LiNo
   --connector <id>                 Select a route, or auto for opt-in selection
-  --connector-config <file>        Read connector defaults from JSON
+  --connector-config <file>        Read LiNo or JSON connector defaults
   --probe-connector                Probe the selected route without a prompt
-  --connector-stdio                Exchange JSONL commands and events
+  --connector-stdio                Exchange LiNo records (--format json for JSONL)
 
 Options:
   --tool <name>                    CLI tool to use (e.g., 'claude') [required]
   --working-directory <path>       Working directory for the agent [required]
+  --config <path>                  Apply a Links Notation file (repeatable)
+  --config-lino <text>             Inline LiNo overrides (repeatable)
+  --profile <name>                 Select a named configuration profile
+  --no-config                      Disable global, project and environment discovery
+  --trust-project-config           Read .agent-commander/config.lino in the working directory
+  --check-config <path>            Validate one file without launching
+  --show-config                    Inspect redacted effective settings and sources
+  --args-lino <document>           Leading LiNo argument object or list
+  --format <lino|json>             Commander output format (default lino)
+  --protocol <name>                stdio, json-rpc, rpc or http
+  --transport <name>               stdio or http
+  --endpoint <url>                 Attach OpenCode to an HTTP(S) server
+  --sandbox <mode>                 Codex sandbox mode or Gemini true/false
+  --approval-mode <mode>           Codex approval policy
   --prompt <text>                  Prompt for the agent
   --prompt-file <path>             Read prompt input from a file
   --system-prompt <text>           System prompt for the agent
@@ -301,7 +441,7 @@ Options:
                                    model_reasoning_effort, opencode --variant)
   --max-output-tokens <count>      Native output token budget (claude, opencode)
   --temperature <number>           Native sampling temperature (agent)
-  --mcp-config <path|json>         MCP servers config (claude, codex, qwen)
+  --mcp-config <path|lino|json>    MCP servers config (claude, codex, qwen)
   --strict-mcp-config              Use only the --mcp-config servers (claude)
   --add-dir <dir>                  Extra directory the agent may access (repeatable;
                                    claude, codex, gemini, qwen)
@@ -309,8 +449,8 @@ Options:
                                    codex --image, opencode --file)
   --input-file <file>              Stage an input file for this run (repeatable)
   --[no-]web-access                Enable or disable native web tools
-  --json-schema <json>             JSON Schema for the final answer (claude, qwen
-                                   --json-schema; codex --output-schema)
+  --schema <lino|json>             Final answer schema for Claude, Qwen or Codex
+  --lino-schema, --json-schema     Aliases for --schema
   --gateway-base-url <url>         Route the tool through an API gateway (claude, codex,
                                    agent, opencode, pi); needs --gateway-token-env
   --gateway-router <origin>        link-assistant/router origin; the tool's service
@@ -342,10 +482,12 @@ Options:
   --docker-cpus <cpus>             Docker CPU limit (e.g. 1.5)
   --docker-arg <arg>               Extra docker run argument (repeatable)
   --docker-keep-container          Keep the container after it exits
+  --result, --result-lino           Print one LiNo response with final text and tool activity
   --result-json                     Print one JSON response with final text, tool calls and results
   --json                            Request native JSON events for result monitoring
   --timeout-ms <ms>                 Overall deadline for an attached run
   --close-timeout-ms <ms>           Result or input wait (default 60000, 0 immediate), also kill grace
+  --background-wait-ms <ms>        Extra wait for background tasks
   --detached                       Run in detached mode
   --dry-run                        Show command without executing
   --help, -h                       Show this help message
@@ -361,7 +503,7 @@ Examples:
   # Reasoning effort, MCP servers and an extra workspace directory
   start-agent --tool claude --working-directory "/tmp/dir" \\
     --prompt "Hello" --reasoning-effort high \\
-    --mcp-config ./mcp.json --strict-mcp-config --add-dir ../shared
+    --mcp-config ./mcp.lino --strict-mcp-config --add-dir ../shared
 
   # Through link-assistant/router; the token stays in ROUTER_TOKEN
   start-agent --tool codex --working-directory "/tmp/dir" \\
@@ -421,7 +563,7 @@ Examples:
 
 function validateRunOptions(options, errors) {
   if (
-    options.resultJson &&
+    (options.resultJson || options.resultLino) &&
     (options.detached || options.isolation === 'screen' || options.approveEach)
   ) {
     errors.push(
@@ -483,6 +625,7 @@ export function validateStartAgentOptions(options) {
 
   try {
     validateTimeout(options.timeoutMs, '--timeout-ms');
+    validateTimeout(options.backgroundWaitMs, '--background-wait-ms', 0);
     validateTimeout(options.closeTimeoutMs, '--close-timeout-ms', 0);
     if (options.timeoutMs !== undefined && options.detached) {
       errors.push('--timeout-ms requires an attached run');

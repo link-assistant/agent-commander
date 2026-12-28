@@ -3,6 +3,7 @@
  * Creates NDJSON input for CLI tools
  */
 
+import { stringifyNotation } from '../notation.mjs';
 import { stringifyNdjsonLine } from './ndjson.mjs';
 
 /**
@@ -17,6 +18,7 @@ export class JsonInputStream {
    */
   constructor(options = {}) {
     this.compact = options.compact !== false;
+    this.lino = options.format === 'lino';
     this.messages = [];
   }
 
@@ -89,7 +91,9 @@ export class JsonInputStream {
   toString() {
     return this.messages
       .map((message) =>
-        stringifyNdjsonLine({ value: message, compact: this.compact })
+        this.lino
+          ? `${stringifyNotation(message)}\n`
+          : stringifyNdjsonLine({ value: message, compact: this.compact })
       )
       .join('');
   }
@@ -141,8 +145,8 @@ export class JsonInputStream {
    * @returns {JsonInputStream} New input stream
    */
   static from(options) {
-    const { messages, compact } = options;
-    const stream = new JsonInputStream({ compact });
+    const { messages, compact, format } = options;
+    const stream = new JsonInputStream({ compact, format });
     if (Array.isArray(messages)) {
       for (const message of messages) {
         stream.add({ message });

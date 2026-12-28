@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { describeSettings } from '../config/options.mjs';
+import { connectorOptions } from './config.mjs';
 import { resolve } from 'node:path';
 import { buildChildEnvironment } from '../tools/shell.mjs';
 import {
@@ -71,46 +72,10 @@ export function listConnectors(tool) {
   return rows;
 }
 
-async function load(input) {
-  let config = input.connectorConfig ?? {};
-  if (typeof config === 'string') {
-    try {
-      config = JSON.parse(await readFile(config, 'utf8'));
-    } catch {
-      throw new ConnectorError(
-        'config',
-        'Cannot read connector configuration as JSON'
-      );
-    }
-  }
-  if (
-    !config ||
-    typeof config !== 'object' ||
-    Array.isArray(config) ||
-    'token' in config
-  ) {
-    throw new ConnectorError(
-      'config',
-      'Expected a connector options object. Use tokenEnv for credentials.'
-    );
-  }
-  return {
-    ...config,
-    ...Object.fromEntries(
-      Object.entries(input).filter(([, v]) => v !== undefined)
-    ),
-  };
-}
+const configured = Symbol('configured');
 
-export async function configure(input) {
-  const options = await load(input);
-  const {
-    tool,
-    endpoint,
-    tokenEnv,
-    timeoutMs = 120000,
-    required = [],
-  } = options;
+function validateOptions(options) {
+  const { tool, endpoint, timeoutMs = 120000, required = [] } = options;
   if (
     !tool ||
     !Number.isSafeInteger(timeoutMs) ||
@@ -131,6 +96,55 @@ export async function configure(input) {
     validateEndpoint(endpoint);
   }
   checkLegacy(options);
+  return { ...options, required, timeoutMs };
+}
+
+/** Check static adapter constraints without loading modules, reading secrets or probing. */
+export function inspectConnectorConfig(input, source = 'api') {
+  const { options, settings } = connectorOptions(input, source);
+  const validated = validateOptions(options);
+  const { tool, connector } = validated;
+  const adapter = registry.get(key(tool, connector));
+  // Allow standalone inspection of custom tools without importing their code.
+  if (
+    connector !== 'auto' &&
+    (adapter || (!input.connectorModule && listConnectors(tool).length))
+  ) {
+    try {
+      checkRoute(adapter, { ...validated, token: Boolean(validated.tokenEnv) });
+    } catch (error) {
+      const name = routeSetting(validated, adapter);
+      const at = settings.get(name) ?? settings.get('connector');
+      throw new ConnectorError(
+        error.code,
+        `${at.source}:${at.line}: ${name}: ${error.message}`
+      );
+    }
+  }
+  for (const [name, value] of [
+    ['timeout-ms', validated.timeoutMs],
+    ['json', false],
+  ]) {
+    if (!settings.has(name)) {
+      settings.set(name, { value, source: 'default', line: 0 });
+    }
+  }
+  return describeSettings(settings);
+}
+
+function routeSetting(options, adapter) {
+  if (adapter && options.transport && options.transport !== adapter.transport) {
+    return 'transport';
+  }
+  return adapter && options.protocol ? 'protocol' : 'connector';
+}
+
+export function configure(input) {
+  if (input[configured]) {
+    return input;
+  }
+  const options = validateOptions(connectorOptions(input).options);
+  const { tokenEnv } = options;
   const env = buildChildEnvironment(options);
   if (tokenEnv && !env[tokenEnv]) {
     throw new ConnectorError(
@@ -140,8 +154,7 @@ export async function configure(input) {
   }
   return {
     ...options,
-    required,
-    timeoutMs,
+    [configured]: true,
     env,
     token: tokenEnv ? env[tokenEnv] : options.token,
     workingDirectory: resolve(options.workingDirectory ?? '.'),
@@ -181,7 +194,6 @@ function checkLegacy(options) {
     'isolation',
     'detached',
     'dryRun',
-    'reasoningEffort',
     'temperature',
     'maxOutputTokens',
     'onPermissionRequest',
@@ -248,8 +260,34 @@ function checkRoute(adapter, options) {
       `${connector} cannot use this endpoint`
     );
   }
+  checkProtocol(adapter, options);
   checkFeatures(adapter, options);
   requireFeatures(options, adapter.capabilities);
+}
+
+function checkProtocol(adapter, options) {
+  const { connector, tool } = options;
+  const protocol = { 'app-server': 'json-rpc', rpc: 'rpc' }[connector];
+  if (
+    (options.transport && options.transport !== adapter.transport) ||
+    (options.protocol &&
+      ![protocol, adapter.protocol].includes(options.protocol))
+  ) {
+    throw new ConnectorError(
+      'unsupported',
+      'Protocol or transport does not match the selected connector'
+    );
+  }
+  if (
+    (options.reasoningEffort !== undefined ||
+      options.maxConcurrentThreads !== undefined) &&
+    (tool !== 'codex' || connector !== 'app-server')
+  ) {
+    throw new ConnectorError(
+      'unsupported',
+      'Codex reasoning and concurrency settings require a private app-server'
+    );
+  }
 }
 
 function checkFeatures(adapter, options) {
@@ -418,7 +456,7 @@ function candidates(options) {
 }
 
 export async function selectConnector(input) {
-  const base = await configure(input);
+  const base = configure(input);
   const attempts = [];
   for (const connector of candidates(base)) {
     const adapter = registry.get(key(base.tool, connector));

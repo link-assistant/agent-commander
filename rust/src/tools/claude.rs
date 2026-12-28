@@ -241,7 +241,9 @@ pub fn build_args(options: &ClaudeBuildOptions) -> Vec<String> {
     push_directories(&mut args, "--add-dir", &launch.additional_directories);
     if let Some(ref mcp_config) = launch.mcp_config {
         args.push("--mcp-config".to_string());
-        args.push(mcp_config.clone());
+        args.push(
+            crate::notation::mcp_arg(mcp_config, ".").unwrap_or_else(|error| panic!("{error}")),
+        );
     }
     if launch.strict_mcp_config {
         args.push("--strict-mcp-config".to_string());

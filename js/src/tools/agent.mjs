@@ -1,3 +1,4 @@
+import { parseNotation } from '../notation.mjs';
 import { agentWebArgs, validateWebAccess } from '../web-access.mjs';
 /**
  * Agent CLI tool configuration (@link-assistant/agent)
@@ -79,7 +80,12 @@ export function buildArgs(options) {
   if (options.webAccess !== undefined && !options.webEnvironmentNames?.length) {
     args.push(...agentWebArgs(options));
   } else if (permission && options.webAccess === undefined) {
-    args.push('--permission', permission);
+    args.push(
+      '--permission',
+      permission.trimStart().startsWith('(')
+        ? JSON.stringify(parseNotation(permission))
+        : permission
+    );
   }
 
   if (model) {

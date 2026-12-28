@@ -354,6 +354,11 @@ pub fn extract_session_id(output: &str) -> Option<String> {
     let messages = parse_output(output);
 
     for msg in messages {
+        if msg["id"] == 2 {
+            if let Some(thread_id) = msg["result"]["thread"]["id"].as_str() {
+                return Some(thread_id.to_owned());
+            }
+        }
         if let Some(thread_id) = msg.get("thread_id").and_then(|v| v.as_str()) {
             return Some(thread_id.to_string());
         }

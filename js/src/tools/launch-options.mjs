@@ -1,3 +1,6 @@
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseNotation } from '../notation.mjs';
 import { validateWebAccess } from '../web-access.mjs';
 /**
  * Shared launch options and their native tool capabilities.
@@ -96,28 +99,54 @@ export function normalizeAttachments(attachments) {
  * draft-07, so the draft 2020-12 URI that zod 4 `z.toJSONSchema()` writes is
  * refused (`no schema with key or ref ".../draft/2020-12/schema"`). The
  * declaration means nothing to the CLIs; nested `$schema` keys are kept.
- * @param {string|Object} jsonSchema - Schema object or its JSON text
+ * @param {string|Object} jsonSchema - Schema object, LiNo or JSON text
  * @returns {string} Compact JSON text
  */
 export function jsonSchemaArg(jsonSchema) {
   let schema = jsonSchema;
   if (typeof schema === 'string') {
     try {
-      schema = JSON.parse(schema);
+      schema = schema.trimStart().startsWith('(')
+        ? parseNotation(schema)
+        : JSON.parse(schema);
     } catch (error) {
-      throw new Error(`jsonSchema is not valid JSON: ${error.message}`, {
+      throw new Error('jsonSchema is not valid JSON or Links Notation', {
         cause: error,
       });
     }
   }
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
     throw new TypeError(
-      'jsonSchema must be a JSON Schema object or its JSON text'
+      'jsonSchema must be a JSON Schema object, LiNo or JSON text'
     );
   }
   const withoutDialect = { ...schema };
   delete withoutDialect.$schema;
   return JSON.stringify(withoutDialect);
+}
+
+/** Convert explicit LiNo arguments and .lino files at the native boundary. */
+export function isLinoSetting(value) {
+  return (
+    typeof value === 'string' &&
+    (value.trimStart().startsWith('(') || value.endsWith('.lino'))
+  );
+}
+
+export function readLinoSetting(value, workingDirectory = '.') {
+  let text = value;
+  if (!value.trimStart().startsWith('(')) {
+    const path = resolve(workingDirectory, value);
+    if (!statSync(path).isFile()) {
+      throw new Error('Expected a regular .lino file');
+    }
+    text = readFileSync(path, 'utf8');
+  }
+  try {
+    return parseNotation(text);
+  } catch {
+    throw new Error('Invalid Links Notation setting');
+  }
 }
 
 /**
@@ -126,7 +155,12 @@ export function jsonSchemaArg(jsonSchema) {
  * @param {string|Object} mcpConfig - Path, inline JSON or `{mcpServers}` object
  * @returns {string} CLI value
  */
-export function mcpConfigArg(mcpConfig) {
+export function mcpConfigArg(mcpConfig, workingDirectory) {
+  if (isLinoSetting(mcpConfig)) {
+    const config = readLinoSetting(mcpConfig, workingDirectory);
+    mcpServersFromConfig(config, 'mcp-config');
+    return JSON.stringify(config);
+  }
   if (typeof mcpConfig === 'string') {
     if (!mcpConfig) {
       throw new Error('mcpConfig must not be empty');
@@ -152,7 +186,7 @@ export function mcpServersFromConfig(mcpConfig, tool) {
   if (typeof config === 'string') {
     if (!config.trim().startsWith('{')) {
       throw new Error(
-        `Tool "${tool}" takes MCP servers as config overrides, not a file path. Pass mcpConfig as a {mcpServers} object or inline JSON.`
+        `Tool "${tool}" takes MCP servers as config overrides, not a file path. Pass mcpConfig as a {mcpServers} object, LiNo or inline JSON.`
       );
     }
     config = JSON.parse(config);
@@ -214,8 +248,13 @@ export function toTomlValue(value) {
  * @param {string|Object} mcpConfig - MCP configuration
  * @returns {string} `mcp_servers={...}` override value
  */
-export function codexMcpServersOverride(mcpConfig) {
-  const servers = mcpServersFromConfig(mcpConfig, 'codex');
+export function codexMcpServersOverride(mcpConfig, workingDirectory) {
+  const servers = mcpServersFromConfig(
+    isLinoSetting(mcpConfig)
+      ? readLinoSetting(mcpConfig, workingDirectory)
+      : mcpConfig,
+    'codex'
+  );
   const table = {};
   for (const [name, server] of Object.entries(servers)) {
     if (!server || typeof server !== 'object' || Array.isArray(server)) {

@@ -1,3 +1,4 @@
+import { parseNotation } from './notation.mjs';
 import { resolveGateway } from './tools/launch-options.mjs';
 
 const providerId = 'agent_commander_gateway';
@@ -16,13 +17,18 @@ function configObject(value) {
 
 function readConfig(env, variable) {
   try {
-    const config = JSON.parse(env[variable]?.trim() || '{}');
+    const text = env[variable]?.trim() || '{}';
+    const config = text.startsWith('(')
+      ? parseNotation(text)
+      : JSON.parse(text);
     if (!configObject(config) || !configObject(config.provider ?? {})) {
       throw new TypeError();
     }
     return config;
   } catch {
-    throw new Error(`${variable} must contain a JSON configuration object`);
+    throw new Error(
+      `${variable} must contain a JSON configuration object or equivalent Links Notation`
+    );
   }
 }
 

@@ -5,6 +5,7 @@
  * Stop a detached agent
  */
 
+import { normalizeArguments } from '../src/notation.mjs';
 import { agent } from '../src/index.mjs';
 import {
   parseStopAgentArgs,
@@ -13,7 +14,7 @@ import {
 } from '../src/cli-parser.mjs';
 
 async function main() {
-  const args = process.argv.slice(2);
+  const args = normalizeArguments(process.argv.slice(2));
   const options = parseStopAgentArgs(args);
 
   // Show help if requested

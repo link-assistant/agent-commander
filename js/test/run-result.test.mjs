@@ -93,3 +93,17 @@ test('start-agent --json still streams native events', unix, () => {
     fixtures[0].events
   );
 });
+
+test(
+  'start-agent --result emits the normalized response as LiNo',
+  unix,
+  async () => {
+    const { parseNotation } = await import('../src/notation.mjs');
+    const { stdout, stderr, status } = run(fixtures[0], '--result');
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /^\(/);
+    const result = parseNotation(stdout);
+    assert.equal(result.status, fixtures[0].status);
+    assert.equal(result.choices[0].message.content, fixtures[0].content);
+  }
+);

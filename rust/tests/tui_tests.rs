@@ -120,6 +120,11 @@ printf '\033[2J\033[Huser:%s\ntool_call:read README.md\nassistant:%s completed\n
                 ..TerminalInteraction::default()
             }],
             artifact_directory: Some(artifacts.path().into()),
+            frame_format: if tool == "codex" {
+                agent_commander::tui::FrameFormat::Json
+            } else {
+                agent_commander::tui::FrameFormat::default()
+            },
             ..AgentTuiOptions::default()
         })
         .expect("interactive capture");
@@ -148,6 +153,21 @@ printf '\033[2J\033[Huser:%s\ntool_call:read README.md\nassistant:%s completed\n
             "{tool}"
         );
         assert!(artifacts.path().join("recording.svg").is_file(), "{tool}");
+        let frames = if tool == "codex" {
+            "frames.json"
+        } else {
+            "frames.lino"
+        };
+        let text = std::fs::read_to_string(artifacts.path().join(frames)).unwrap();
+        assert_eq!(text.starts_with('['), tool == "codex");
+        assert_eq!(
+            agent_commander::notation::parse(&text)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            capture.terminal.frames.len()
+        );
     }
 }
 

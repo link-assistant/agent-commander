@@ -386,6 +386,14 @@ test('typed web switch uses each native control without changing the omitted com
     ).OPENCODE_PERMISSION,
     '{"read":{"src/*":"allow","*":"deny"},"*":"ask","webfetch":"deny","websearch":"deny"}'
   );
+  assert.equal(
+    opencodeWebEnvironment(
+      { OPENCODE_PERMISSION: '(o: (read "ask") (webfetch "allow"))' },
+      false,
+      false
+    ).OPENCODE_PERMISSION,
+    '{"read":"ask","webfetch":"deny","websearch":"deny"}'
+  );
 });
 
 test('Docker read-only input runs mount only the inputs, with a read-only bind', async (t) => {
@@ -682,5 +690,51 @@ done
       );
     }
     assert.equal(await readFile(path, 'utf8'), input);
+  }
+);
+
+test(
+  'LiNo MCP and schema documents are converted privately at the native boundary',
+  processTest,
+  async (t) => {
+    const dir = await workspace(t);
+    const toolOptions = await fakeTool(
+      dir,
+      'claude',
+      `
+while [[ $# -gt 1 ]]; do
+  case "$1" in
+    --mcp-config) printf '%s' "$2" > mcp-path; cat "$2" > mcp-data ;;
+    --json-schema) printf '%s' "$2" > schema-data ;;
+  esac
+  shift
+done
+`
+    );
+    const config =
+      '(\n  mcpServers (\n    local (\n      command "run"\n    )\n  )\n)';
+    await writeFile(join(dir, 'private.lino'), config);
+    const controller = agent({
+      tool: 'claude',
+      workingDirectory: dir,
+      prompt: 'run',
+      mcpConfig: 'private.lino',
+      jsonSchema: '(\n type "object"\n)',
+      toolOptions,
+    });
+    await controller.start({ attached: false });
+    assert.equal((await controller.stop()).exitCode, 0);
+    const read = (name) => readFile(join(dir, name), 'utf8');
+    assert.deepEqual(JSON.parse(await read('mcp-data')), {
+      mcpServers: { local: { command: 'run' } },
+    });
+    assert.deepEqual(JSON.parse(await read('schema-data')), { type: 'object' });
+    await assert.rejects(stat(await read('mcp-path')), { code: 'ENOENT' });
+    assert.equal(await read('private.lino'), config);
+    assert.ok(
+      getTool({ toolName: 'codex' })
+        .buildArgs({ mcpConfig: config })
+        .includes('mcp_servers={local = {command = "run"}}')
+    );
   }
 );

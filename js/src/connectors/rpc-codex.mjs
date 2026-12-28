@@ -284,7 +284,11 @@ export async function codex({ peer, options, emit, capabilities }) {
           queueId: ack?.queuedSubmission?.id,
         };
       }
-      return startTurn(peer, state, emit, { threadId, input });
+      return startTurn(peer, state, emit, {
+        threadId,
+        input,
+        effort: options.reasoningEffort,
+      });
     },
     async interrupt() {
       const turnId = requireTurn(state);

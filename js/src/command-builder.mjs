@@ -2,6 +2,7 @@
  * Build command strings for different agent tools
  */
 
+import { connectorArgs } from './stdio-connector.mjs';
 import { resolve } from 'node:path';
 import { quoteForContext } from 'command-stream';
 import { buildDockerCommand } from './docker.mjs';
@@ -100,7 +101,15 @@ export function buildAgentCommand(options) {
   });
   assertStagedInputFiles(toolOptions);
 
-  if (toolConfig?.buildCommand) {
+  const protocolArgs = connectorArgs(options);
+  if (protocolArgs) {
+    baseCommand = [
+      connectorExecutable(toolOptions, toolConfig),
+      ...protocolArgs,
+    ]
+      .map(escapeArg)
+      .join(' ');
+  } else if (toolConfig?.buildCommand) {
     // Use tool-specific command builder
     baseCommand = toolConfig.buildCommand({
       workingDirectory,
@@ -148,6 +157,7 @@ export function buildAgentCommand(options) {
       files: [
         promptFile,
         toolOptions.jsonSchemaFile,
+        toolOptions.stagedMcpFile,
         toolOptions.systemPromptFile,
         toolOptions.appendSystemPromptFile,
         toolOptions.inputDirectory,
@@ -164,6 +174,10 @@ export function buildAgentCommand(options) {
   return fullCommand;
 }
 
+function connectorExecutable(options, toolConfig) {
+  return options.executable || toolConfig.executable;
+}
+
 function assertStagedInputFiles({ inputFiles }) {
   if (inputFiles?.length) {
     throw new Error('Use agent().start() to stage inputFiles');
@@ -178,7 +192,7 @@ function assertStagedInputFiles({ inputFiles }) {
  * @param {boolean} options.readOnly - Read-only (or planning) requested
  * @param {boolean} options.approveEach - Ask mode requested
  */
-function assertPermissionModesSupported({
+export function assertPermissionModesSupported({
   tool,
   toolConfig,
   readOnly,

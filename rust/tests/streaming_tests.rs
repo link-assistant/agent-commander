@@ -123,5 +123,12 @@ fn test_input_stream_add_and_read() {
     stream.add(json!({"type": "user_message", "content": "Hello"}));
     assert_eq!(stream.size(), 1);
     let output = stream.to_string();
-    assert!(output.contains("user_message"));
+    assert!(output.starts_with('('));
+    let mut reader = create_output_stream();
+    assert_eq!(reader.process(&output[..3]), [] as [serde_json::Value; 0]);
+    assert_eq!(
+        reader.process(&output[3..]),
+        [json!({"type":"user_message","content":"Hello"})]
+    );
+    assert!(reader.get_errors().is_empty());
 }

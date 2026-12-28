@@ -34,6 +34,10 @@ pub struct AgentCommandOptions {
     pub session_id: Option<String>,
     pub fork_session: bool,
     pub read_only: bool,
+    /// Codex sandbox policy.
+    pub sandbox: Option<String>,
+    /// Codex approval policy.
+    pub approval_mode: Option<String>,
     pub plan_only: bool,
     /// Approve each mutating command (`--permission-mode ask` / `--approve-each`)
     pub approve_each: bool,
@@ -251,6 +255,10 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
     // A planning request implies a read-only restriction for tools that do not
     // distinguish the two modes.
     let read_only_requested = options.read_only || options.plan_only;
+    let launch = || {
+        crate::notation::native_launch(&options.launch, &options.working_directory)
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
     let gateway_model = || {
         crate::openai_compatible_gateway::model(
             &options.tool,
@@ -261,7 +269,8 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
     };
     match options.tool.as_str() {
         "claude" => {
-            if let Some(file) = &options.launch.json_schema_file {
+            let launch = launch();
+            if let Some(file) = &launch.json_schema_file {
                 let path = std::path::Path::new(&options.working_directory).join(file);
                 if path.try_exists().unwrap_or(true) {
                     crate::claude_schema::check_file(&path)
@@ -292,7 +301,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
                 skip_default_safety_flags: options.skip_default_safety_flags,
                 permission_mode: None,
                 stream_input: options.stream_input,
-                launch: options.launch.clone(),
+                launch,
             })
         }
         "codex" => codex::build_command(&CodexBuildOptions {
@@ -308,9 +317,9 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
             unset_env: options.unset_env.clone(),
             extra_args: options.extra_args.clone(),
             skip_default_safety_flags: options.skip_default_safety_flags,
-            sandbox_mode: None,
-            approval_mode: None,
-            launch: options.launch.clone(),
+            sandbox_mode: options.sandbox.clone(),
+            approval_mode: options.approval_mode.clone(),
+            launch: launch(),
         }),
         "opencode" => opencode::build_command(&OpencodeBuildOptions {
             prompt: options.prompt.clone(),
@@ -351,6 +360,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
         }),
         "gemini" => {
             let options = GeminiBuildOptions {
+                sandbox: options.sandbox.as_deref() == Some("true"),
                 resume: options.resume.clone(),
                 prompt: options.prompt.clone(),
                 prompt_file: options.prompt_file.clone(),
@@ -384,7 +394,7 @@ pub fn build_base_command(options: &AgentCommandOptions) -> String {
                 unset_env: options.unset_env.clone(),
                 extra_args: options.extra_args.clone(),
                 skip_default_safety_flags: options.skip_default_safety_flags,
-                launch: options.launch.clone(),
+                launch: launch(),
                 json_input: options.stream_input,
                 stream_input: options.stream_input,
                 ..QwenBuildOptions::new()

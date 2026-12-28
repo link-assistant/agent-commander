@@ -3,6 +3,7 @@
  * Processes NDJSON output from CLI tools
  */
 
+import { parseNotation } from '../notation.mjs';
 import { createJsonRecordScanner } from './json-records.mjs';
 
 /**
@@ -18,6 +19,7 @@ export class JsonOutputStream {
    * @param {Function} [options.onRawLine] - Callback for each raw line (before parsing)
    */
   constructor(options = {}) {
+    this.lino = options.format === 'lino';
     this.onMessage = options.onMessage || (() => {});
     this.onError = options.onError || (() => {});
     this.onRawLine = options.onRawLine || (() => {});
@@ -77,14 +79,24 @@ export class JsonOutputStream {
       this.onRawLine({ line, lineNumber: this.lineCount });
     }
 
-    const events = this.scanner.write(text);
+    const events = this.lino
+      ? lines
+          .filter((line) => line.trim())
+          .map((raw) => {
+            try {
+              return { type: 'value', value: parseNotation(raw) };
+            } catch {
+              return { type: 'invalid', raw };
+            }
+          })
+      : this.scanner.write(text);
     if (final) {
       events.push(...this.scanner.flush());
     }
 
     const newMessages = [];
     for (const event of events) {
-      if (event.type === 'json') {
+      if (event.type === 'json' || event.type === 'value') {
         this.messages.push(event.value);
         newMessages.push(event.value);
         this.onMessage({ message: event.value, lineNumber: this.lineCount });

@@ -80,7 +80,12 @@ async fn same_session_controls_and_cli() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains(r#""type":"complete""#));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with("(o:"));
+    assert!(text
+        .lines()
+        .map(|line| agent_commander::notation::parse(line).unwrap())
+        .any(|frame| frame["event"]["type"] == "complete"));
 }
 
 #[tokio::test]
@@ -105,6 +110,7 @@ async fn detach_keeps_server_alive() {
     while first.next_event().await.unwrap()["type"] != "complete" {}
     first.detach().await.unwrap();
     let mut resume = options.clone();
+    resume["json"] = true.into();
     resume["resume"] = "shared".into();
     let mut second = registry.connect(resume).await.unwrap();
     second.send_message("second", "prompt").await.unwrap();

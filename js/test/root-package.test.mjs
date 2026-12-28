@@ -27,6 +27,7 @@ test('root package manifest exposes the JavaScript package for GitHub installs',
   assert.strictEqual(rootPackage.main, './js/src/index.mjs');
   assert.deepStrictEqual(rootPackage.exports, {
     '.': './js/src/index.mjs',
+    './config': './js/src/config/public.mjs',
     './connectors': './js/src/connectors/index.mjs',
   });
   assert.deepStrictEqual(rootPackage.bin, {

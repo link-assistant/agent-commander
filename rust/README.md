@@ -7,6 +7,18 @@ Rust bindings and CLI tools for controlling AI coding agents through their nativ
 
 This crate provides the same core behavior as the JavaScript package: command building, process control, isolation wrappers, JSON streaming helpers, model aliasing, and read-only planning mode.
 
+## Links Notation configuration
+
+Commander reads ordered relations and nested LiNo objects at every configuration layer. Use `--args-lino` for a command argument document. Structured reports default to LiNo. For example, `--result` collects one LiNo response, `--result-json` collects JSON and `--show-config --format json` prints JSON for existing scripts. Native agent protocols retain their own formats.
+
+Use `agent_commander::config::ConfigScope` for grouped calls and per-call overrides, or `check_config` to validate a single file. Inspect the settings and their sources without starting an agent.
+
+```sh
+start-agent --tool claude --no-config --show-config --config-lino 'defaults timeout-ms 1m'
+```
+
+The [configuration guide](https://github.com/link-assistant/agent-commander/blob/main/docs/configuration.md) covers precedence, trust, native settings, supported connectors and examples for every tool.
+
 ## Agent connectors
 
 Use `agent_commander::connectors::ConnectorRegistry` with the npm `agent-connector` host on PATH. The default Rust launch APIs work without this host. Run `start-agent --list-connectors` to compare one-shot, persistent and remote interfaces. The [versioned matrix and examples](https://github.com/link-assistant/agent-commander/blob/main/docs/connectors.md) cover configuration, queueing, steering, replies, runtime requirements and migration.
@@ -61,7 +73,7 @@ Common options:
 - `--reasoning-effort <level>`: native reasoning effort (claude `--effort`, codex `model_reasoning_effort`, opencode `--variant`)
 - `--max-output-tokens <count>` for Claude Code and OpenCode
 - `--temperature <number>` for `@link-assistant/agent`
-- `--mcp-config <path|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)
+- `--mcp-config <path|lino|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)
 - `--add-dir <dir>`: extra directory the agent may access, repeatable (claude, codex, gemini, qwen)
 - `--attach <file>`: attach a file to the prompt, repeatable (codex `--image`, opencode `--file`)
 - `--json-schema <json>`: JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)

@@ -2,10 +2,11 @@
 
 use crate::tools::{agent, claude, codex, gemini, opencode, qwen};
 use command_stream::terminal::{
-    capture_terminal, TerminalCapture, TerminalCaptureError, TerminalCaptureOptions,
-    TerminalInteraction, TerminalKey,
+    capture_terminal, TerminalArtifact, TerminalCapture, TerminalCaptureError,
+    TerminalCaptureOptions, TerminalInteraction, TerminalKey,
 };
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 use thiserror::Error;
@@ -14,6 +15,16 @@ const READ_ONLY_OPENCODE_PERMISSION: &str = r#"{"edit":"deny","bash":"deny","tas
 const SUPPORTED_TOOLS: [&str; 7] = [
     "claude", "codex", "opencode", "agent", "gemini", "qwen", "pi",
 ];
+
+/// Serialization for terminal frame artifacts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FrameFormat {
+    /// Readable LiNo in `frames.lino`.
+    #[default]
+    Lino,
+    /// Legacy `frames.json`.
+    Json,
+}
 
 /// Options for launching and driving an agent's real interactive terminal UI.
 #[derive(Debug, Clone)]
@@ -74,6 +85,8 @@ pub struct AgentTuiOptions {
     pub timeout: Duration,
     /// Directory for transcript, frame, cast, and animation artifacts.
     pub artifact_directory: Option<PathBuf>,
+    /// Select LiNo (default) or JSON for recorded frames.
+    pub frame_format: FrameFormat,
     /// Record a frame after every PTY write instead of after each settle
     /// (command-stream 3.0.0 `frames_on_write`).
     pub frames_on_write: bool,
@@ -111,6 +124,7 @@ impl Default for AgentTuiOptions {
             stop_marker_grace: Duration::from_millis(250),
             timeout: Duration::from_secs(30),
             artifact_directory: None,
+            frame_format: FrameFormat::default(),
             frames_on_write: false,
             recording: true,
         }
@@ -417,9 +431,19 @@ pub fn capture_agent_tui(mut options: AgentTuiOptions) -> Result<AgentTuiCapture
     result
 }
 
+fn private_file() -> std::fs::OpenOptions {
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600);
+    }
+    open
+}
+
 /// Write `content` to a new owner-only file in the temp directory.
 fn write_private_temp_file(content: &str) -> Result<PathBuf, AgentTuiError> {
-    use std::io::Write;
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -429,14 +453,8 @@ fn write_private_temp_file(content: &str) -> Result<PathBuf, AgentTuiError> {
         "agent-commander-tui-{}-{nanos}-{sequence}.txt",
         std::process::id()
     ));
-    let mut open = std::fs::OpenOptions::new();
-    open.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        open.mode(0o600);
-    }
-    let mut file = open
+    let mut file = private_file()
+        .create_new(true)
         .open(&path)
         .and_then(|mut file| file.write_all(content.as_bytes()).map(|()| file))
         .map_err(|e| AgentTuiError::Launch(format!("system prompt file: {e}")))?;
@@ -465,6 +483,11 @@ fn run_agent_tui(options: AgentTuiOptions) -> Result<AgentTuiCapture, AgentTuiEr
         });
     }
     interactions.extend(options.interactions.clone());
+    let frame_path = options
+        .artifact_directory
+        .as_ref()
+        .filter(|_| options.frame_format == FrameFormat::Lino)
+        .map(|dir| dir.join("frames.lino"));
     let terminal = capture_terminal(TerminalCaptureOptions {
         file: launch.file,
         args: launch.args,
@@ -478,10 +501,34 @@ fn run_agent_tui(options: AgentTuiOptions) -> Result<AgentTuiCapture, AgentTuiEr
         stop_marker_grace: options.stop_marker_grace,
         timeout: Some(options.timeout),
         artifact_directory: options.artifact_directory,
+        artifacts: frame_path.as_ref().map(|_| {
+            TerminalArtifact::ALL
+                .into_iter()
+                .filter(|a| *a != TerminalArtifact::Frames)
+                .collect()
+        }),
         frames_on_write: options.frames_on_write,
         recording: options.recording,
         ..TerminalCaptureOptions::default()
-    })?;
+    });
+    if let Some(path) = frame_path {
+        let captured = match &terminal {
+            Ok(capture) => Some(capture),
+            Err(error) => error.partial_capture(),
+        };
+        if let Some(capture) = captured {
+            let frames = serde_json::to_value(&capture.frames)
+                .map_err(|e| AgentTuiError::Launch(e.to_string()))?;
+            let text = crate::notation::stringify(&frames).map_err(AgentTuiError::Launch)?;
+            private_file()
+                .create(true)
+                .truncate(true)
+                .open(path)
+                .and_then(|mut stream| writeln!(stream, "{text}"))
+                .map_err(|e| AgentTuiError::Launch(e.to_string()))?;
+        }
+    }
+    let terminal = terminal?;
     Ok(AgentTuiCapture {
         tool: options.tool,
         events: normalize_tui_transcript(&terminal.transcript),

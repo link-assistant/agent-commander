@@ -1,12 +1,41 @@
 //! Run the same embedded maintenance tool as the npm distribution.
-fn main() -> std::io::Result<std::process::ExitCode> {
-    let result = std::process::Command::new("python3")
-        .args(["-I", "-c", include_str!("../monitor.py")])
-        .args(std::env::args_os().skip(1))
-        .status()?;
-    Ok(if result.success() {
-        std::process::ExitCode::SUCCESS
+use agent_commander::{config::normalize_arguments, notation};
+use serde_json::{json, Value};
+use std::{
+    io::{self, BufRead, BufReader, Write},
+    process::{Command, ExitCode, Stdio},
+};
+
+fn main() -> io::Result<ExitCode> {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let args = normalize_arguments(&args).map_err(io::Error::other)?;
+    let mut child = Command::new("python3")
+        .args(["-I", "-c", include_str!("../monitor.py"), "--host-notation"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    // Keep the worker's watch mode streaming. Only private codec requests are
+    // framed as JSON. Report data, help text and diagnostics pass through.
+    let mut writer = child.stdin.take().expect("piped stdin");
+    let reader = BufReader::new(child.stdout.take().expect("piped stdout"));
+    let mut output = io::stdout().lock();
+    for line in reader.lines() {
+        let line = line?;
+        if let Some(request) = line.strip_prefix("@notation ") {
+            let request: Value = serde_json::from_str(request)?;
+            let reply = match notation::worker_request(&request) {
+                Ok(value) => json!({"value":value}),
+                Err(error) => json!({"error":error}),
+            };
+            writeln!(writer, "{reply}")?;
+        } else {
+            writeln!(output, "{line}")?;
+        }
+    }
+    Ok(if child.wait()?.success() {
+        ExitCode::SUCCESS
     } else {
-        std::process::ExitCode::FAILURE
+        ExitCode::FAILURE
     })
 }

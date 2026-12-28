@@ -11,7 +11,18 @@
  * - gemini: Gemini CLI
  */
 
+import {
+  usesConnectorHost,
+  resolveConfig,
+  inspectConfig,
+  scopedOptions,
+} from './config/index.mjs';
 import { connectorController } from './connectors/controller.mjs';
+export {
+  parseNotation,
+  stringifyNotation,
+  normalizeArguments,
+} from './notation.mjs';
 export * from './connectors/index.mjs';
 import { AgentController } from './agent-controller.mjs';
 import { createOutputStream, createInputStream } from './streaming/index.mjs';
@@ -21,6 +32,17 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @param {Object} options - Agent configuration
  * @param {string} options.tool - CLI tool to use (e.g., 'claude', 'codex', 'opencode', 'agent', 'qwen', 'gemini')
  * @param {string} options.workingDirectory - Working directory for the agent
+ * @param {string|string[]} [options.configLino] - Independent inline Links Notation documents
+ * @param {string|string[]} [options.configFiles] - Explicit LiNo files, in order
+ * @param {boolean} [options.discoverConfig=true] - Discover user and environment configuration
+ * @param {boolean} [options.trustProjectConfig=false] - Also read the working directory's project file
+ * @param {string} [options.profile] - Named configuration profile
+ * @param {'cli'|'app-server'|'rpc'} [options.connector] - Agent connection
+ * @param {'stdio'|'http'|'json-rpc'|'rpc'} [options.protocol] - Connector protocol
+ * @param {'stdio'|'http'} [options.transport] - Connection transport
+ * @param {string} [options.endpoint] - OpenCode server URL
+ * @param {boolean|string} [options.sandbox] - Gemini boolean or Codex mode
+ * @param {string} [options.approvalMode] - Codex approval mode
  * @param {string} [options.prompt] - Prompt for the agent
  * @param {string} [options.promptFile] - File containing prompt input for stdin-based tools
  * @param {string} [options.systemPrompt] - System prompt for the agent
@@ -80,13 +102,14 @@ import { createOutputStream, createInputStream } from './streaming/index.mjs';
  * @returns {Object} Agent controller with start, stop, and utility methods
  */
 export function agent(options) {
-  if (
-    options?.connector !== undefined ||
-    options?.connectorConfig !== undefined
-  ) {
+  if (usesConnectorHost(options)) {
     return connectorController(options);
   }
-  const controller = new AgentController(options);
+  const resolved = resolveConfig(options);
+  if (resolved.useConnectorHost) {
+    return connectorController(options);
+  }
+  const controller = new AgentController(resolved);
   return {
     /**
      * Start the agent (non-blocking)
@@ -164,7 +187,7 @@ export function agent(options) {
  * @returns {JsonInputStream} Input stream
  */
 export function createJsonInputStream(options = {}) {
-  return createInputStream(options);
+  return createInputStream({ ...options, format: 'json' });
 }
 
 /**
@@ -175,7 +198,19 @@ export function createJsonInputStream(options = {}) {
  * @returns {JsonOutputStream} Output stream
  */
 export function createJsonOutputStream(options = {}) {
-  return createOutputStream(options);
+  return createOutputStream({ ...options, format: 'json' });
+}
+
+export { inspectConfig, createInputStream, createOutputStream };
+export { checkConfig } from './config/index.mjs';
+
+/** Create a reusable configuration scope without modifying process state. */
+export function createConfigScope(options = {}) {
+  const scope = scopedOptions({}, options);
+  return {
+    agent: (call = {}) => agent(scopedOptions(scope, call)),
+    inspectConfig: (call = {}) => inspectConfig(scopedOptions(scope, call)),
+  };
 }
 
 // Export other utilities

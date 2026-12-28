@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 /// Builds NDJSON input for streaming to CLI tools
 #[derive(Debug, Clone)]
 pub struct JsonInputStream {
+    pub(super) lino: bool,
     compact: bool,
     messages: Vec<Value>,
 }
@@ -25,6 +26,7 @@ impl JsonInputStream {
     /// * `compact` - Use compact JSON (default: true)
     pub fn new(compact: bool) -> Self {
         Self {
+            lino: false,
             compact,
             messages: Vec::new(),
         }
@@ -89,11 +91,19 @@ impl JsonInputStream {
         self.add(msg)
     }
 
-    /// Convert the stream to NDJSON string
+    /// Encode each message on its own line.
     pub fn to_string(&self) -> String {
         self.messages
             .iter()
-            .map(|msg| stringify_ndjson_line(msg, self.compact))
+            .map(|msg| {
+                if self.lino {
+                    // JSON preserves unsigned integers beyond the codec's i64 range.
+                    return crate::notation::stringify_line(msg)
+                        .map(|s| format!("{s}\n"))
+                        .unwrap_or_else(|_| stringify_ndjson_line(msg, true));
+                }
+                stringify_ndjson_line(msg, self.compact)
+            })
             .collect()
     }
 
@@ -124,7 +134,11 @@ impl JsonInputStream {
     /// * `messages` - Vector of messages
     /// * `compact` - Use compact JSON
     pub fn from_messages(messages: Vec<Value>, compact: bool) -> Self {
-        Self { compact, messages }
+        Self {
+            compact,
+            messages,
+            lino: false,
+        }
     }
 }
 

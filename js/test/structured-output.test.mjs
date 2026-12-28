@@ -23,12 +23,26 @@ const SCHEMA = {
 };
 const SCHEMA_JSON = JSON.stringify(SCHEMA);
 
-test('jsonSchemaArg accepts an object or JSON text and rejects the rest', () => {
+test('jsonSchemaArg accepts an object or LiNo or JSON text and rejects the rest', () => {
   assert.strictEqual(jsonSchemaArg(SCHEMA), SCHEMA_JSON);
+  assert.deepEqual(JSON.parse(jsonSchemaArg('(\n type object\n)')), {
+    type: 'object',
+  });
   assert.strictEqual(jsonSchemaArg(` ${SCHEMA_JSON} `), SCHEMA_JSON);
   assert.throws(() => jsonSchemaArg('{bad'), /jsonSchema is not valid JSON/);
   assert.throws(() => jsonSchemaArg('[1]'), TypeError);
   assert.throws(() => jsonSchemaArg('./schema.json'), /not valid JSON/);
+});
+
+test('Codex structured output accepts a LiNo response', () => {
+  assert.deepEqual(
+    extractStructuredOutput({
+      tool: 'codex',
+      requested: true,
+      plainOutput: '(\n title "hello"\n)',
+    }),
+    { title: 'hello' }
+  );
 });
 
 test('claude and qwen pass the schema as --json-schema', () => {

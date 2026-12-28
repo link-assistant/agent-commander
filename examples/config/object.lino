@@ -1,0 +1,29 @@
+(
+  schema 1
+  defaults (
+    timeout-ms 15m
+    json true
+    close-timeout-ms 0
+  )
+  tool (
+    claude (
+      model sonnet
+      add-dir (
+        "docs and examples"
+        "src"
+      )
+    )
+    codex (
+      reasoning-effort high
+      native (
+        agents.max_concurrent_threads_per_session 256
+      )
+    )
+  )
+  profile (
+    review (
+      read-only true
+      timeout-ms 5m
+    )
+  )
+)

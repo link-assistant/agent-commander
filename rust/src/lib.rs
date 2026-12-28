@@ -20,14 +20,17 @@ mod compact_json_schema;
 pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
 mod completion;
+pub mod config;
 pub mod connectors;
 pub mod context_usage;
 mod conversation;
+pub mod notation;
+mod stdio_connector;
 pub use conversation::{conversation, conversation_with_reader};
 pub mod docker;
 mod isolation;
 mod prompt_files;
-use prompt_files::{create_prompt_temp_dir, write_prompt_file};
+use prompt_files::create_prompt_temp_dir;
 mod input_files;
 mod openai_compatible_gateway;
 mod opencode_web_policy;
@@ -54,7 +57,6 @@ mod web_access;
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use cli_parser::{
     parse_args, parse_start_agent_args, parse_stop_agent_args, show_start_agent_help,
@@ -225,6 +227,16 @@ pub struct AgentOptions {
     /// Approve each mutating command (ask mode), relayed over the tool's native
     /// per-command JSON permission protocol (only `claude` and `agent`)
     pub approve_each: bool,
+    /// Hide the command preview for configurations containing private settings.
+    pub redact_command: bool,
+    /// Default post-result background task allowance for a configured call.
+    pub background_wait: Option<std::time::Duration>,
+    /// Stdio connector. None uses the normal CLI.
+    pub connector: Option<String>,
+    /// Native Codex sandbox and approval settings.
+    pub sandbox: Option<String>,
+    /// Codex approval policy.
+    pub approval_mode: Option<String>,
     /// Override the tool executable path/name
     pub executable: Option<String>,
     /// Extra raw arguments appended after typed tool arguments
@@ -431,96 +443,6 @@ impl Agent {
         )
     }
 
-    async fn ensure_prompt_temp_dir(&mut self) -> Result<PathBuf, String> {
-        if let Some(dir) = &self.prompt_temp_dir {
-            return Ok(dir.clone());
-        }
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_nanos();
-        let dir = create_prompt_temp_dir(&std::env::temp_dir(), nanos).await?;
-        self.prompt_temp_dir = Some(dir.clone());
-        Ok(dir)
-    }
-
-    /// Write system prompts and the JSON Schema to owner-only files so they
-    /// stay out of `ps` / `/proc/<pid>/cmdline` and argv limits (issue #60).
-    async fn move_inline_values_to_files(
-        &mut self,
-        options: &mut AgentCommandOptions,
-        checked_claude_schema: Option<String>,
-    ) -> Result<(), String> {
-        let claude = options.tool == "claude";
-        let schema_tool = matches!(options.tool.as_str(), "claude" | "codex" | "qwen");
-        let mut files: Vec<(&str, String)> = Vec::new();
-        if claude {
-            if let Some(text) = options.system_prompt.clone().filter(|t| !t.is_empty()) {
-                files.push(("system-prompt.txt", text));
-            }
-            if let Some(text) = options
-                .append_system_prompt
-                .clone()
-                .filter(|t| !t.is_empty())
-            {
-                files.push(("append-system-prompt.txt", text));
-            }
-        }
-        if let Some(schema) = checked_claude_schema {
-            files.push(("schema.json", schema));
-        } else if schema_tool && options.launch.json_schema_file.is_none() {
-            if let Some(schema) = options.launch.json_schema.take() {
-                files.push(("schema.json", json_schema_arg(&schema)));
-            }
-        }
-        if files.is_empty() {
-            return Ok(());
-        }
-        let dir = self.ensure_prompt_temp_dir().await?;
-        for (name, content) in files {
-            let path = dir.join(name);
-            write_prompt_file(&path, &content).await?;
-            let path = path.to_string_lossy().into_owned();
-            match name {
-                "system-prompt.txt" => options.launch.system_prompt_file = Some(path),
-                "append-system-prompt.txt" => {
-                    options.launch.append_system_prompt_file = Some(path);
-                }
-                _ => options.launch.json_schema_file = Some(path),
-            }
-        }
-        Ok(())
-    }
-
-    async fn prepare_prompt_file(
-        &mut self,
-        dry_run: bool,
-        prompt: Option<&str>,
-        input_notice: &str,
-    ) -> Result<Option<String>, String> {
-        if !should_create_prompt_file(&self.options, dry_run)
-            && (dry_run || input_notice.is_empty())
-        {
-            return Ok(self.options.prompt_file.clone());
-        }
-
-        let temp_dir = self.ensure_prompt_temp_dir().await?;
-        let prompt_file = temp_dir.join("prompt.txt");
-        if let Some(source) = &self.options.prompt_file {
-            let source = Path::new(&self.options.working_directory).join(source);
-            input_files::append_input_notice(&source, &prompt_file, input_notice).await?;
-        } else {
-            let content = build_prompt_file_content(
-                &self.options.tool,
-                prompt,
-                self.options.system_prompt.as_deref(),
-            );
-            write_prompt_file(&prompt_file, &content).await?;
-        }
-
-        Ok(Some(prompt_file.to_string_lossy().into_owned()))
-    }
-
     /// Start the agent (non-blocking)
     ///
     /// # Arguments
@@ -549,9 +471,21 @@ impl Agent {
             self.options.launch.web_access,
             self.options.resume.as_deref(),
         )?;
+        let launch =
+            notation::native_launch(&self.options.launch, &self.options.working_directory)?;
+        let private_settings = launch.mcp_config != self.options.launch.mcp_config
+            || launch.json_schema_file != self.options.launch.json_schema_file
+            || launch
+                .json_schema
+                .as_deref()
+                .is_some_and(|s| s.trim_start().starts_with('('));
+        if self.options.tool == "codex" {
+            if let Some(document) = &launch.mcp_config {
+                codex_mcp_servers_override(document)?;
+            }
+        }
         let mut checked_claude_schema = None;
         if self.options.tool == "claude" && self.options.tool_overrides.build_command.is_none() {
-            let launch = &self.options.launch;
             if let Some(file) = &launch.json_schema_file {
                 let path = Path::new(&self.options.working_directory).join(file);
                 if start_options.dry_run {
@@ -567,6 +501,7 @@ impl Agent {
         if live && !supports_live_input(&self.options.tool) {
             return Err(live_input_unsupported_error(&self.options.tool));
         }
+        let connector = config::connector_command(&self.options, start_options.detached)?;
         let run_timeout = start_options.timeout.or(self.options.timeout);
         isolation::validate_run_timeout(
             run_timeout,
@@ -612,7 +547,7 @@ impl Agent {
 
         // Create output stream for JSON parsing if in JSON mode
         if self.options.json || live {
-            self.output_stream = Some(create_output_stream());
+            self.output_stream = Some(JsonOutputStream::new());
         }
 
         // Build the command
@@ -630,6 +565,8 @@ impl Agent {
             session_id: self.options.session_id.clone(),
             fork_session: self.options.fork_session,
             read_only: self.options.read_only,
+            sandbox: self.options.sandbox.clone(),
+            approval_mode: self.options.approval_mode.clone(),
             plan_only: self.options.plan_only,
             approve_each: self.options.approve_each,
             stream_input: live,
@@ -657,7 +594,7 @@ impl Agent {
                 .flatten()
                 .map(|(name, _)| name.clone())
                 .collect(),
-            launch: self.options.launch.clone(),
+            launch,
             overrides: self.options.tool_overrides.clone(),
             ..Default::default()
         };
@@ -669,7 +606,7 @@ impl Agent {
                 .stage_input_files(&mut command_options, start_options.dry_run)
                 .await?;
             let prompt = input_files::prompt_with_inputs(self.options.prompt.as_deref(), &notice);
-            if !live {
+            if !live && connector.is_none() {
                 command_options.prompt_file = self
                     .prepare_prompt_file(start_options.dry_run, prompt.as_deref(), &notice)
                     .await?;
@@ -691,7 +628,10 @@ impl Agent {
                 return Err(error);
             }
         };
-        if !start_options.dry_run && self.options.tool_overrides.build_command.is_none() {
+        if connector.is_none()
+            && !start_options.dry_run
+            && self.options.tool_overrides.build_command.is_none()
+        {
             if let Err(error) = self
                 .move_inline_values_to_files(&mut command_options, checked_claude_schema)
                 .await
@@ -700,11 +640,18 @@ impl Agent {
                 return Err(error);
             }
         }
-        let command = build_agent_command(&command_options);
+        let command = connector.unwrap_or_else(|| build_agent_command(&command_options));
 
         if start_options.dry_run {
             println!("Dry run - command that would be executed:");
-            println!("{}", command);
+            println!(
+                "{}",
+                if self.options.redact_command || private_settings {
+                    "[REDACTED]"
+                } else {
+                    &command
+                }
+            );
             return Ok(());
         }
 
@@ -722,7 +669,15 @@ impl Agent {
             }
         } else {
             // For attached mode, start command without waiting
-            let started = if start_options.attached && tools::pi::interactive(&command_options) {
+            let started = if self.options.connector.is_some() {
+                executor::start_connector(
+                    &command,
+                    start_options.attached,
+                    &child_env,
+                    &self.options,
+                )
+                .await
+            } else if start_options.attached && tools::pi::interactive(&command_options) {
                 executor::start_interactive(&command, &child_env)
             } else {
                 start_command_with_env(&command, start_options.attached, live, &child_env).await
@@ -792,6 +747,7 @@ impl Agent {
                     .or_else(|| ResultCloseOptions::default().close_timeout),
                 background_wait: stop_options
                     .background_wait
+                    .or(self.options.background_wait)
                     .or(Some(std::time::Duration::ZERO)),
                 fail_fast_on_auth_error: self.options.fail_fast_on_auth_error.unwrap_or(gateway),
                 ..Default::default()
@@ -877,7 +833,8 @@ impl Agent {
                 usage: usage.clone(),
                 signal: handle.signal().map(String::from),
                 terminated_after_result,
-                structured_output_requested: self.options.launch.json_schema.is_some(),
+                structured_output_requested: self.options.launch.json_schema.is_some()
+                    || self.options.launch.json_schema_file.is_some(),
                 auth_refusal: outcome.auth_refusal,
             });
             if self.options.tool == "codex" && !self.options.pricing.is_empty() {

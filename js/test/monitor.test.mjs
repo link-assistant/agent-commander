@@ -152,3 +152,44 @@ with tempfile.NamedTemporaryFile(mode='w') as records:
     ]);
   }
 );
+
+test(
+  'monitor reads LiNo sessions, streams LiNo snapshots and preserves --json',
+  { skip: process.platform !== 'linux', timeout: 10000 },
+  async (t) => {
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { stringifyNotation, parseNotation } =
+      await import('../src/notation.mjs');
+    const root = await mkdtemp(join(tmpdir(), 'monitor-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const sessions = join(root, 'sessions.lino');
+    await writeFile(sessions, stringifyNotation([{ id: 'task', live: false }]));
+    const cli = fileURLToPath(
+      new URL('../bin/monitor-agent.mjs', import.meta.url)
+    );
+    const run = (...flags) =>
+      execFileSync(
+        'node',
+        [
+          cli,
+          '--sessions',
+          sessions,
+          '--db',
+          join(root, 'unused.db'),
+          '--root',
+          '2147483647',
+          ...flags,
+        ],
+        { encoding: 'utf8' }
+      );
+    const snapshots = run('--watch', '0.01', '--count', '2').trim().split('\n');
+    assert.equal(snapshots.length, 2);
+    for (const line of snapshots) {
+      assert.match(line, /^\(/);
+      assert.deepEqual(parseNotation(line), []);
+    }
+    assert.deepEqual(JSON.parse(run('--json')), []);
+  }
+);

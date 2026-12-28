@@ -193,7 +193,9 @@ pub fn build_args(options: &QwenBuildOptions) -> Vec<String> {
     );
     if let Some(ref mcp_config) = options.launch.mcp_config {
         args.push("--mcp-config".to_string());
-        args.push(mcp_config.clone());
+        args.push(
+            crate::notation::mcp_arg(mcp_config, ".").unwrap_or_else(|error| panic!("{error}")),
+        );
     }
     // A JSON literal; qwen reads a value starting with `@` as a file path. The
     // answer is reported as `structured_result` on the result message.

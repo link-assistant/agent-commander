@@ -107,6 +107,12 @@ const RESULT_SUMMARY_KEYS = [
 ];
 
 function messageSummaryText(message) {
+  if (
+    message.method === 'item/completed' &&
+    message.params?.item?.type === 'agentMessage'
+  ) {
+    return textFromValue(message.params.item.text);
+  }
   for (const key of RESULT_SUMMARY_KEYS) {
     const text = textFromValue(message[key]);
     if (text) {

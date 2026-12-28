@@ -94,8 +94,62 @@ function toolTurnState(tool, event, type) {
   return resultTurnState(event, type);
 }
 
+// Only the acknowledged main turn ends an app-server run. Notifications
+// for subagent threads and completions before the acknowledgement are legal.
+function protocolCompletion(tool, messages) {
+  if (tool === 'codex') {
+    const turnId = messages.find((m) => m?.id === 3 && m.result?.turn)?.result
+      .turn.id;
+    if (turnId) {
+      const threadId = messages.find((m) => m?.id === 2 && m.result?.thread)
+        ?.result.thread.id;
+      const done = messages.find(
+        (m) =>
+          m?.method === 'turn/completed' &&
+          m.params?.threadId === threadId &&
+          m.params?.turn?.id === turnId
+      );
+      return done
+        ? done.params.turn.status === 'completed'
+          ? 'completed'
+          : 'failed'
+        : 'incomplete';
+    }
+  }
+  if (tool === 'pi') {
+    const ack = messages.find(
+      (m) => m?.type === 'response' && m.id === 'prompt'
+    );
+    if (ack) {
+      return piCompletion(ack, messages);
+    }
+  }
+  return null;
+}
+
+function piCompletion(ack, messages) {
+  if (!ack.success) {
+    return 'failed';
+  }
+  if (ack.data?.disposition === 'handled') {
+    return 'completed';
+  }
+  const settled = messages.find((m) => m?.type === 'agent_settled');
+  if (!settled) {
+    return 'incomplete';
+  }
+  const end = messages.findLast((m) => m?.type === 'agent_end');
+  return settled.aborted || piTurnState(end, end?.type) === 'failed'
+    ? 'failed'
+    : 'completed';
+}
+
 /** Track the last native turn; an OS exit code alone cannot prove completion. */
 export function completionState(tool, messages) {
+  const protocol = protocolCompletion(tool, messages);
+  if (protocol) {
+    return protocol;
+  }
   let state = null;
   for (const event of messages) {
     if (event?.parent_tool_use_id) {

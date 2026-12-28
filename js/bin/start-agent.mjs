@@ -6,30 +6,36 @@
  */
 
 import { runResult } from '../src/run-result.mjs';
-import { agent } from '../src/index.mjs';
+import { AgentController } from '../src/agent-controller.mjs';
+import { checkConfig, resolveConfig } from '../src/config/index.mjs';
 import {
   parseStartAgentArgs,
   showStartAgentHelp,
   validateStartAgentOptions,
 } from '../src/cli-parser.mjs';
 import {
-  parseNdjsonLine,
-  stringifyNdjsonLine,
-} from '../src/streaming/ndjson.mjs';
+  normalizeArguments,
+  parseNotation,
+  stringifyNotation,
+} from '../src/notation.mjs';
+
+function report(value, json) {
+  console.log(json ? JSON.stringify(value) : stringifyNotation(value));
+}
 
 /**
  * Build a per-command approval consumer bridge over the process's own stdio.
  *
  * The agent controller normalizes each native permission request and hands it
  * to `onPermissionRequest`. Here we emit that normalized request to stdout as
- * an NDJSON line and wait for the consumer to reply on stdin with a matching
+ * a LiNo line (or NDJSON with --json) and wait for the consumer to reply on stdin with a matching
  * `{ "type": "permission_response", "id": <id>, "decision": "once|always|reject" }`
  * frame. The decision is resolved back to the controller, which forwards it to
  * the native CLI's stdin in the correct wire format.
  *
  * @returns {Function} async (normalizedRequest) => 'once' | 'always' | 'reject'
  */
-function createStdioApprovalBridge() {
+function createStdioApprovalBridge(json) {
   const pending = new Map();
   let buffer = '';
 
@@ -39,7 +45,13 @@ function createStdioApprovalBridge() {
     const lines = buffer.split('\n');
     buffer = lines.pop() || '';
     for (const line of lines) {
-      const message = parseNdjsonLine({ line });
+      let message;
+      try {
+        message = parseNotation(line);
+      } catch {
+        // Ignore unrelated stdin lines, as in the legacy NDJSON bridge.
+        continue;
+      }
       if (
         message &&
         message.type === 'permission_response' &&
@@ -61,14 +73,18 @@ function createStdioApprovalBridge() {
       // event so the consumer sees a clean, tool-agnostic request.
       const relayed = { ...request };
       delete relayed.raw;
-      process.stdout.write(stringifyNdjsonLine({ value: relayed }));
+      report(relayed, json);
     });
 }
 
-function reportResult(result, resultJson) {
-  if (resultJson) {
+function collectingResult({ resultJson, resultLino }) {
+  return resultJson || resultLino;
+}
+
+function reportResult(result, options) {
+  if (collectingResult(options)) {
     const response = runResult(result);
-    console.log(JSON.stringify(response));
+    report(response, options.resultJson);
     if (!response.success) {
       return result.errorType === 'timeout' ? 124 : result.exitCode || 1;
     }
@@ -83,11 +99,13 @@ function reportResult(result, resultJson) {
 }
 
 async function main() {
-  const args = process.argv.slice(2);
+  const args = normalizeArguments(process.argv.slice(2));
   if (
     args.some(
       (arg, index) =>
         !['--tool-arg', '--docker-arg'].includes(args[index - 1]) &&
+        arg !== '--connector=cli' &&
+        !(arg === '--connector' && args[index + 1] === 'cli') &&
         /^--(connector|connector-config|connector-stdio|list-connectors|probe-connector)(=|$)/.test(
           arg
         )
@@ -96,14 +114,30 @@ async function main() {
     const { connectorMain } = await import('../src/connectors/cli.mjs');
     return connectorMain(args);
   }
-  const options = parseStartAgentArgs(args);
+  const parsed = parseStartAgentArgs(args, true);
 
   // Show help if requested
-  if (options.help) {
+  if (parsed.help) {
     showStartAgentHelp();
     process.exit(0);
   }
 
+  if (parsed.checkConfig) {
+    report(checkConfig(parsed.checkConfig), parsed.format === 'json');
+    return;
+  }
+  if (parsed.showConfig) {
+    if (!parsed.tool) {
+      throw new Error('--tool is required');
+    }
+    report(resolveConfig(parsed, 'cli', true), parsed.format === 'json');
+    return;
+  }
+  const options = resolveConfig(parsed, 'cli');
+  if (options.useConnectorHost) {
+    const { connectorMain } = await import('../src/connectors/cli.mjs');
+    return connectorMain(args);
+  }
   // Validate options
   const validation = validateStartAgentOptions(options);
   if (!validation.valid) {
@@ -117,62 +151,21 @@ async function main() {
     // When per-command approval is requested, bridge the relay to this
     // process's stdio so an external consumer can approve/reject each command.
     const onPermissionRequest = options.approveEach
-      ? createStdioApprovalBridge()
+      ? createStdioApprovalBridge(options.format === 'json')
       : undefined;
 
     // Create agent controller
-    const agentController = agent({
-      tool: options.tool,
-      workingDirectory: options.workingDirectory,
-      prompt: options.prompt,
-      promptFile: options.promptFile,
-      systemPrompt: options.systemPrompt,
-      model: options.model,
-      resume: options.resume,
-      readOnly: options.readOnly,
-      planOnly: options.planOnly,
-      approveEach: options.approveEach,
+    const agentController = new AgentController({
+      ...options,
       onPermissionRequest,
-      isolation: options.isolation,
-      screenName: options.screenName,
-      containerName: options.containerName,
-      dockerImage: options.dockerImage,
-      dockerNetwork: options.dockerNetwork,
-      dockerMemory: options.dockerMemory,
-      dockerCpus: options.dockerCpus,
-      dockerArgs: options.dockerArgs,
-      dockerKeepContainer: options.dockerKeepContainer,
-      reasoningEffort: options.reasoningEffort,
-      maxOutputTokens: options.maxOutputTokens,
-      temperature: options.temperature,
-      mcpConfig: options.mcpConfig,
-      strictMcpConfig: options.strictMcpConfig,
-      additionalDirectories: options.additionalDirectories,
-      attachments: options.attachments,
-      inputFiles: options.inputFiles,
-      webAccess: options.webAccess,
-      json: options.json,
-      jsonSchema: options.jsonSchema,
-      gateway: options.gateway,
-      toolOptions: {
-        appendSystemPrompt: options.appendSystemPrompt,
-        fallbackModel: options.fallbackModel,
-        verbose: options.verbose,
-        replayUserMessages: options.replayUserMessages,
-        sessionId: options.sessionId,
-        forkSession: options.forkSession,
-        executable: options.toolExecutable,
-        extraArgs: options.toolArgs,
-        extraEnv: options.toolEnv,
-        skipDefaultSafetyFlags: options.skipDefaultSafetyFlags,
-      },
     });
 
     // Start the agent
     await agentController.start({
       dryRun: options.dryRun,
       detached: options.detached,
-      attached: options.attached && !options.resultJson,
+      attached:
+        (options.attached ?? !options.detached) && !collectingResult(options),
       timeoutMs: options.timeoutMs,
       closeTimeoutMs: options.closeTimeoutMs,
     });
@@ -180,7 +173,7 @@ async function main() {
     // Exit with the agent's exit code
     if (!options.detached && !options.dryRun) {
       const result = await agentController.stop();
-      process.exitCode = reportResult(result, options.resultJson);
+      process.exitCode = reportResult(result, options);
     }
   } catch (error) {
     console.error('Error:', error.message);
@@ -192,4 +185,7 @@ async function main() {
   }
 }
 
-main();
+main().catch((error) => {
+  console.error('Error:', error.message);
+  process.exitCode = 1;
+});

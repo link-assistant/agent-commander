@@ -26,13 +26,17 @@ import {
   setupSignalHandler,
   startCommand,
 } from './executor.mjs';
+import { startConnector } from './stdio-connector.mjs';
 import { isPiInteractive } from './tools/pi.mjs';
 import { isToolSupported, resolveToolConfig, tools } from './tools/index.mjs';
 import { buildChildEnvironment, escapeArg } from './tools/shell.mjs';
 import {
   assertLaunchOptionsSupported,
   definedLaunchOptions,
+  isLinoSetting,
   jsonSchemaArg,
+  mcpConfigArg,
+  readLinoSetting,
   normalizeGateway,
 } from './tools/launch-options.mjs';
 import { createOutputStream } from './streaming/index.mjs';
@@ -256,13 +260,17 @@ function stopCommandResult({ tool, toolConfig, exitCode, stdout }) {
   };
 }
 
+function privateOptions({ mcpConfig, jsonSchema }) {
+  return isLinoSetting(mcpConfig) || isLinoSetting(jsonSchema);
+}
+
 /**
  * Log the dry-run command.
  * @param {string} command - Command that would be executed
  */
-function logDryRun(command) {
+function logDryRun(command, redact = false) {
   console.log('Dry run - command that would be executed:');
-  console.log(command);
+  console.log(redact ? '[REDACTED]' : command);
 }
 
 /**
@@ -283,9 +291,13 @@ export class AgentController {
       strictMcpConfig: false,
       liveInput: false,
       handleSignals: true,
+      dryRun: false,
+      detached: false,
+      attached: true,
       toolOptions: {},
     });
     this.config = config;
+    this.protocolRun = config.connector && config.connector !== 'cli';
     const { tool, toolOptions } = config;
 
     // Get tool configuration if available
@@ -376,6 +388,27 @@ export class AgentController {
     }
   }
 
+  // Keep converted permissions and credentials private to the child. Native
+  // CLIs that require JSON can read the temporary copy until cleanup.
+  async stageLinoFiles(commandOptions) {
+    const { tool, workingDirectory, mcpConfig, jsonSchemaFile } =
+      commandOptions;
+    if (['claude', 'qwen'].includes(tool) && isLinoSetting(mcpConfig)) {
+      commandOptions.stagedMcpFile = await this.writePrivateFile(
+        'mcp.json',
+        mcpConfigArg(mcpConfig, workingDirectory)
+      );
+      commandOptions.mcpConfig = commandOptions.stagedMcpFile;
+    }
+    if (SCHEMA_FILE_TOOLS.has(tool) && isLinoSetting(jsonSchemaFile)) {
+      commandOptions.jsonSchema = readLinoSetting(
+        jsonSchemaFile,
+        workingDirectory
+      );
+      delete commandOptions.jsonSchemaFile;
+    }
+  }
+
   /**
    * Move private or large values off the `bash -c` command line into 0600
    * files in the run's temporary directory (issue #60): the Claude system
@@ -386,9 +419,10 @@ export class AgentController {
    */
   async moveInlineValuesToFiles(commandOptions) {
     const { tool, toolOverrides } = this.config;
-    if (toolOverrides?.buildCommand) {
+    if (this.protocolRun || toolOverrides?.buildCommand) {
       return;
     }
+    await this.stageLinoFiles(commandOptions);
     if (tool === 'claude') {
       if (commandOptions.jsonSchemaFile !== undefined) {
         const compacted = compactClaudeSchemaFile(
@@ -573,6 +607,7 @@ export class AgentController {
       return;
     }
     this.outputStream = createOutputStream({
+      format: 'json',
       onMessage: (data) => {
         if (onMessage) {
           onMessage(data.message);
@@ -603,15 +638,21 @@ export class AgentController {
       : config.prompt;
     // In relay mode the prompt is delivered as the initial NDJSON user frame
     // over stdin, so no temporary prompt file is created or piped.
-    const preparedPromptFile = this.streamingInput
-      ? undefined
-      : await this.preparePromptFile(dryRun, prompt);
+    const preparedPromptFile = this.protocolRun
+      ? config.promptFile
+      : this.streamingInput
+        ? undefined
+        : await this.preparePromptFile(dryRun, prompt);
     const promptHandledByTempFile =
       preparedPromptFile && preparedPromptFile !== config.promptFile;
 
     // Build the command with tool-specific options
     const commandOptions = {
       tool,
+      connector: config.connector,
+      transport: config.transport,
+      protocol: config.protocol,
+      endpoint: config.endpoint,
       workingDirectory: config.workingDirectory,
       prompt: promptHandledByTempFile ? undefined : prompt,
       promptFile: preparedPromptFile,
@@ -700,9 +741,9 @@ export class AgentController {
    */
   async start(startOptions = {}) {
     const run = withDefaults(startOptions, {
-      dryRun: false,
-      detached: false,
-      attached: true,
+      dryRun: this.config.dryRun,
+      detached: this.config.detached,
+      attached: this.config.attached,
       signalHandlers: this.config.handleSignals,
       timeoutMs: this.config.timeoutMs,
       closeTimeoutMs: this.config.closeTimeoutMs,
@@ -750,7 +791,10 @@ export class AgentController {
       }
       this.command = buildAgentCommand(commandOptions);
       if (run.dryRun) {
-        logDryRun(this.command);
+        logDryRun(
+          this.command,
+          this.config.redactCommand || privateOptions(commandOptions)
+        );
         return;
       }
 
@@ -763,9 +807,10 @@ export class AgentController {
           run.attached &&
           commandOptions.tool === 'pi' &&
           isPiInteractive(commandOptions);
-        await this.startAttached(env, { ...run, inheritStdio });
+        await this.startAttached(env, { ...run, inheritStdio }, commandOptions);
       }
     } catch (error) {
+      this.clearSignalHandler();
       await this.cleanupPromptTempDir();
       throw error;
     }
@@ -846,16 +891,25 @@ export class AgentController {
    * @param {Object} env - Child environment
    * @param {Object} run - Start options with defaults applied
    */
-  async startAttached(env, { attached, onOutput, timeoutMs, inheritStdio }) {
+  async startAttached(
+    env,
+    { attached, onOutput, timeoutMs, inheritStdio },
+    commandOptions
+  ) {
     const { tool, prompt, systemPrompt } = this.config;
     this.deadlineFinished = undefined;
-    this.processHandle = await startCommand(this.command, {
-      attached,
-      inheritStdio,
-      pipeStdin: this.streamingInput,
-      env,
-      ...this.outputHandlers(onOutput),
-    });
+    const launch = this.protocolRun ? startConnector : startCommand;
+    this.processHandle = await launch(
+      this.command,
+      {
+        attached,
+        inheritStdio: inheritStdio && !this.protocolRun,
+        pipeStdin: this.streamingInput,
+        env,
+        ...this.outputHandlers(onOutput),
+      },
+      commandOptions
+    );
     if (timeoutMs !== undefined) {
       this.deadlineFinished = watchRunDeadline(
         this.processHandle,
@@ -1078,7 +1132,7 @@ export class AgentController {
    */
   async waitForExit({
     closeTimeoutMs,
-    backgroundWaitMs,
+    backgroundWaitMs = this.config.backgroundWaitMs,
     terminatedAfterResult,
   }) {
     const { processHandle } = this;

@@ -5,128 +5,69 @@
 mod run_result;
 
 use agent_commander::{
-    agent, parse_start_agent_args, show_start_agent_help, validate_start_agent_options,
-    AgentOptions, AgentStartOptions, LaunchOptions,
+    agent,
+    config::{configure_start, StartAction},
+    show_start_agent_help,
 };
 
-fn parse_tool_env(entries: Vec<String>) -> Result<Vec<(String, String)>, String> {
-    entries
-        .into_iter()
-        .map(|entry| {
-            entry
-                .split_once('=')
-                .map(|(key, value)| (key.to_string(), value.to_string()))
-                .ok_or_else(|| format!("Invalid --tool-env value \"{}\". Use KEY=VALUE.", entry))
-        })
-        .collect()
+fn fail(message: String) -> ! {
+    eprintln!("Error: {message}");
+    std::process::exit(1)
+}
+
+fn print_document(value: &serde_json::Value, json: bool) {
+    if json {
+        println!("{value}");
+    } else {
+        let text = agent_commander::notation::stringify_line(value).unwrap_or_else(|e| fail(e));
+        println!("{text}");
+    }
 }
 
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = agent_commander::config::normalize_arguments(&args).unwrap_or_else(|e| fail(e));
     if let Some(code) = agent_commander::connectors::run_connector_cli(&args) {
         std::process::exit(code);
     }
-    let options = parse_start_agent_args(&args);
-
-    // Show help if requested
-    if options.help {
-        show_start_agent_help();
-        std::process::exit(0);
-    }
-
-    // Validate options
-    let validation = validate_start_agent_options(&options);
-    if !validation.valid {
-        eprintln!("Error: Invalid options\n");
-        for error in &validation.errors {
-            eprintln!("  - {}", error);
+    let (options, start_options, result_json, result_lino) = match configure_start(&args) {
+        Ok(StartAction::Help) => return show_start_agent_help(),
+        Ok(StartAction::Connector) => {
+            std::process::exit(agent_commander::connectors::run_configured_connector_cli(
+                &args,
+            ));
         }
-        eprintln!("\nRun \"start-agent --help\" for usage information.");
-        std::process::exit(1);
-    }
-
-    let extra_env = match parse_tool_env(options.tool_env) {
-        Ok(extra_env) => extra_env,
-        Err(error) => {
-            eprintln!("Error: {}", error);
-            std::process::exit(1);
+        Ok(StartAction::Print(value)) => {
+            let parsed = agent_commander::parse_args(&args);
+            let json = parsed
+                .get("format")
+                .map_or_else(|| parsed.get_bool("json"), |v| v == "json");
+            print_document(&value, json);
+            return;
         }
+        Ok(StartAction::Run {
+            options,
+            start,
+            result_json,
+            result_lino,
+        }) => (options, start, result_json, result_lino),
+        Err(error) => fail(error),
     };
-
-    // Create agent controller
-    let agent_options = AgentOptions {
-        tool: options.tool.unwrap_or_default(),
-        working_directory: options.working_directory.unwrap_or_default(),
-        prompt: options.prompt,
-        prompt_file: options.prompt_file,
-        system_prompt: options.system_prompt,
-        append_system_prompt: options.append_system_prompt,
-        model: options.model,
-        fallback_model: options.fallback_model,
-        resume: options.resume,
-        verbose: options.verbose,
-        replay_user_messages: options.replay_user_messages,
-        session_id: options.session_id,
-        fork_session: options.fork_session,
-        json: options.json,
-        read_only: options.read_only,
-        plan_only: options.plan_only,
-        approve_each: options.approve_each,
-        executable: options.tool_executable,
-        extra_args: options.tool_args,
-        extra_env,
-        skip_default_safety_flags: options.skip_default_safety_flags,
-        isolation: options.isolation,
-        screen_name: options.screen_name,
-        container_name: options.container_name,
-        docker: options.docker,
-        launch: LaunchOptions {
-            reasoning_effort: options.reasoning_effort,
-            max_output_tokens: options.max_output_tokens,
-            temperature: options.temperature,
-            mcp_config: options.mcp_config,
-            strict_mcp_config: options.strict_mcp_config,
-            additional_directories: options.additional_directories,
-            attachments: options.attachments,
-            input_files: options.input_files,
-            web_access: options.web_access,
-            json_schema: options.json_schema,
-            gateway: options.gateway,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-
-    let mut controller = match agent(agent_options) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("Error: {}", e);
-            std::process::exit(1);
-        }
-    };
-
-    // Start the agent
-    let start_options = AgentStartOptions {
-        dry_run: options.dry_run,
-        detached: options.detached,
-        attached: options.attached && !options.result_json,
-        timeout: options.timeout,
-        close_timeout: options.close_timeout,
-    };
-
+    let mut controller = agent(*options).unwrap_or_else(|e| fail(e));
+    let wait = !start_options.detached && !start_options.dry_run;
     if let Err(e) = controller.start(start_options).await {
         eprintln!("Error: {}", e);
         std::process::exit(1);
     }
 
     // If not detached, wait for completion
-    if !options.detached && !options.dry_run {
+    if wait {
         match controller.stop(Default::default()).await {
             Ok(result) => {
-                if options.result_json {
+                if result_json || result_lino {
                     let response = run_result::response(&result);
-                    println!("{response}");
+                    print_document(&response, result_json && !result_lino);
                     if response["success"] == false {
                         std::process::exit(result.exit_code.unwrap_or(124).max(1));
                     }
