@@ -50,6 +50,8 @@ Language-specific package documentation:
 
 ## Links Notation configuration
 
+Commander reads ordered relations and nested LiNo objects at every configuration layer. Use `--args-lino` for a command argument document. Structured reports default to LiNo. For example, `--result` collects one LiNo response, `--result-json` collects JSON and `--show-config --format json` prints JSON for existing scripts. Native agent protocols retain their own formats.
+
 Set user defaults, opt into a trusted project file, select a profile or override one invocation. Inspect the settings and their sources without starting an agent.
 
 ```sh
@@ -246,7 +248,7 @@ Use a foreground run without screen isolation or per-command approval. Validatio
 - `--reasoning-effort <level>` - Native reasoning effort (claude `--effort`, codex `model_reasoning_effort`, opencode `--variant`)
 - `--max-output-tokens <count>` - Native output token budget (claude, opencode)
 - `--temperature <number>` - Native sampling temperature (agent)
-- `--mcp-config <path|json>` - MCP servers config (claude, codex, qwen)
+- `--mcp-config <path|lino|json>` - MCP servers config (claude, codex, qwen)
 - `--strict-mcp-config` - Use only the `--mcp-config` servers (claude)
 - `--add-dir <dir>` - Extra directory the agent may access (repeatable; claude, codex, gemini, qwen)
 - `--attach <file>` - Attach a file to the prompt (repeatable; codex `--image`, opencode `--file`)
@@ -810,12 +812,12 @@ Creates an agent controller.
 - `options.reasoningEffort` (string, optional) - Native reasoning effort / variant level
 - `options.maxOutputTokens` (positive safe integer, optional) - Native output token budget (claude, opencode)
 - `options.temperature` (finite non-negative number, optional) - Native sampling temperature (agent)
-- `options.mcpConfig` (string or object, optional) - MCP servers: config path, inline JSON or `{mcpServers}` object
+- `options.mcpConfig` (string or object, optional) - MCP servers: config path, inline LiNo, JSON or `{mcpServers}` object
 - `options.strictMcpConfig` (boolean, optional) - Use only the servers from `mcpConfig`
 - `options.additionalDirectories` (string or string array, optional) - Extra directories the agent may access
 - `options.attachments` (string or string array, optional) - Files attached to the prompt (codex images, opencode files)
 - `options.webAccess` (boolean, optional) - Toggle native web tools. Claude accepts `toolOptions.extraArgs: ['--tools', '']` with `webAccess: false` and merges its web-tool denials with `--disallowedTools`. With `webAccess: true`, an explicit Claude tool list must include both `WebSearch` and `WebFetch` or use `default`.
-- `options.jsonSchema` (object or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen). A top-level `$schema` declaration (zod 4 emits draft 2020-12) is dropped before the schema reaches the tool
+- `options.jsonSchema` (object, LiNo or JSON string, optional) - JSON Schema the final answer must match; the answer is `result.metadata.structuredOutput` (claude, codex, qwen). A top-level `$schema` declaration (zod 4 emits draft 2020-12) is dropped before the schema reaches the tool
 - `options.gateway` (object, optional) - Route Claude, Codex, Agent or OpenCode through an API gateway: `{ baseUrl, tokenEnv }` or `{ router, tokenEnv }` (link-assistant/router preset). The token is read from the `tokenEnv` variable and never placed on the command line. `standaloneWebSearch` (boolean, optional; default `true` with `router`, `false` with `baseUrl`) declares that the gateway serves Codex's standalone web search route, so Codex Responses Lite models get the `web.run` tool
 - `options.failFastOnAuthError` (boolean, optional) - Stop the run on the first Claude `api_retry` event with status 401 or 403 instead of letting it retry until your timeout; the result has `errorType: 'auth_refused'` and `apiErrorStatus`. Defaults to `true` with `gateway`, `false` otherwise
 - `options.liveInput` (boolean, optional) - Keep stdin open as a stream-json channel for `sendMessage()`, `interrupt()` and `endInput()` (Claude, Qwen, Agent and compatible Antigravity versions). Only Claude and Qwen accept interrupts.
@@ -886,6 +888,10 @@ For `isolation: 'screen'` or `'docker'`: Sends stop command to the isolated envi
   metadata: Object         // Normalized result metadata (see above)
 }
 ```
+
+### `createInputStream(options)` and `createOutputStream(options)`
+
+Build or parse one Links Notation value per line. Use `parseNotation(text)` and `stringifyNotation(value)` for individual records. The JSON factories below retain native NDJSON support.
 
 ### `createJsonInputStream(options)`
 
@@ -1053,7 +1059,7 @@ monitor-agent --update agy --update codex
 
 OpenCode lookup uses an exact session ID from launch arguments, the local read-only database and optionally a specified loopback server. A recent event in the last 20,000 rows counts as activity. Use `--details` only in private to include title and message excerpts. Missing evidence stays unknown. `--verbose` reports lookup errors on stderr.
 
-Maintenance previews changes by default. Review the report before adding `--apply`. Use a trusted, current JSON array such as `[{"sessionId":"ses_123","status":"completed","live":false}]` for orphan cleanup. For a fresh run without a resume flag, supply the numeric `pid` and matching `start` ticks from the JSON report alongside `sessionId`. Cleanup sends SIGTERM to a revalidated tree only for a reparented agent with a matching terminal session and no active evidence. Linux pidfd support is required. Narrow the selection with `--pid` and choose a different signal with `--signal`. Snapshot pruning retains stores modified within 15 minutes, existing worktrees and stores with unreadable records. Stop agents before applying maintenance. Claude repair backs up the transcript to a new `.bak` file before removing empty thinking blocks. Explicit updates use the installed Claude or agy updater and Bun global installs for other tools.
+Maintenance previews changes by default. Review the report before adding `--apply`. Use a trusted, current LiNo or JSON array such as `[{"sessionId":"ses_123","status":"completed","live":false}]` for orphan cleanup. For a fresh run without a resume flag, supply the numeric `pid` and matching `start` ticks from the JSON report alongside `sessionId`. Cleanup sends SIGTERM to a revalidated tree only for a reparented agent with a matching terminal session and no active evidence. Linux pidfd support is required. Narrow the selection with `--pid` and choose a different signal with `--signal`. Snapshot pruning retains stores modified within 15 minutes, existing worktrees and stores with unreadable records. Stop agents before applying maintenance. Claude repair backs up the transcript to a new `.bak` file before removing empty thinking blocks. Explicit updates use the installed Claude or agy updater and Bun global installs for other tools.
 
 ### Finding a recurring launcher
 

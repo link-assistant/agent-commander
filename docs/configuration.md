@@ -37,6 +37,52 @@ Later layers win. The order is built-in defaults, global file, trusted project f
 
 Profile rows from all documents, including inline, form one layer in document order. Ordinary inline settings apply after this layer. Within each layer, process common settings first, then matching tool settings. Later assignments to the same key in the same scope replace earlier ones. Unset options keep their previous value. Explicit `false` and `0` count as assignments. For example, use `--no-json` or `--json=false` to disable inherited JSON. `result-json true` requires JSON, and `plan-only true` requests the corresponding native planning restriction. Clear the stronger option as well to disable an implied setting.
 
+## Object documents and command arguments
+
+Every file and inline layer also accepts the [object form](../examples/config/object.lino) of [lino-objects-codec](https://github.com/link-foundation/lino-objects-codec). This is a complete document.
+
+```lino
+(
+  defaults (
+    timeout-ms 15m
+  )
+  tool (
+    claude (
+      model sonnet
+    )
+  )
+  profile (
+    review (
+      timeout-ms 5m
+      read-only true
+    )
+  )
+)
+```
+
+Common settings can also go at the root. Nest a tool inside a profile for a tool-specific policy. Use a list for repeated values, `null` or an empty list to reset, and quotes for strings that look like numbers or booleans. A tool's `native` object accepts `arg`, an `env` map and, for Codex, dotted keys. Use the ordered relation form below for named policies. Documents can use different forms in the same invocation. Legacy JSON objects remain valid.
+
+The CLIs expand a leading LiNo argument document. Pass it as the first argument or after `--args-lino`. The object maps CLI option names to values, with camelCase and snake_case normalized by [lino-arguments](https://github.com/link-foundation/lino-arguments). Use an array of strings for positional subcommands or exact argv ordering. No implicit project environment files are loaded. A prompt or a native argument containing parentheses stays literal.
+
+```sh
+start-agent --args-lino '(o: (tool "claude") (noConfig true) (showConfig true))' \
+  --config examples/config/object.lino --profile review
+```
+
+### Structured input and output
+
+| Interface | Default and compatibility |
+| --- | --- |
+| Inspection | `--show-config` and `--check-config` emit a LiNo record. Use `--format json` to change serialization without changing the agent settings being inspected. |
+| Runs | Ordinary launches keep their native console behavior. `--result` or `--result-lino` collects one LiNo response. `--result-json` selects the JSON response. `--json` requests native JSON events. Approval requests use LiNo lines by default and accept either reply format. |
+| Tool settings | `--mcp-config` reads inline LiNo or a .lino file relative to the tool directory. `--schema`, `--lino-schema` and `--json-schema` accept inline LiNo or JSON. The adapter translates these values before calling the tool. |
+| [Connectors](connectors.md) | Supply a LiNo object or path to `--connector-config`. Inventory, probes and control records use one LiNo value per line. Use `--json` or `--format json` for JSON Lines. |
+| Monitoring | Supply a LiNo or JSON array to `--sessions` inline or by file. Reports use LiNo. Use `--json` for JSON or `--text` for the text table. |
+| [Conversations](conversations.md) | Reports, replay, handoff history and backup manifests use LiNo. Select `--json` for compatibility. Archive file extensions select the archive codec. |
+| TUI and streams | Frame capture writes `frames.lino`. Choose JS `frameFormat: 'json'` or Rust `FrameFormat::Json` for the legacy file. Generic stream factories process LiNo lines. Explicit JSON stream constructors retain their native framing. |
+
+For structured data use JS `parseNotation` and `stringifyNotation(value, true)` or Rust `agent_commander::notation::{parse, stringify}`. Omit the JS pretty flag or call Rust `stringify_line` for a single record. Numeric values must fit the target runtime. Use strings for large identifiers. The native tools' own configuration files, HTTP bodies, JSON-RPC and SDK traffic still use their specified formats.
+
 ## Schema 1
 
 Each statement is an anonymous link with ordered references. An optional single `schema 1` declares the version. Files without a declaration use version 1. Other versions are rejected. Repeated words such as `tool`, model names and option names are ordinary references.
@@ -76,7 +122,7 @@ Keys use the same spelling as launch flags, without the leading dashes. Choose t
 | --- | --- |
 | Generation | `model`, `fallback-model`, `reasoning-effort` are strings. `max-output-tokens` is a positive safe integer. `temperature` is a finite nonnegative number. |
 | Input | `prompt`, `prompt-file`, `system-prompt`, `append-system-prompt`, `mcp-config` are strings. `input-file`, `attach`, `add-dir` are lists. `live-input` and `strict-mcp-config` are booleans. |
-| Output and logging | `json`, `result-json`, `verbose`, `replay-user-messages` are booleans. `json-schema` takes a quoted JSON object. The CLI uses `result-json` for its final response envelope. |
+| Output and logging | `json`, `result-lino`, `result-json`, `verbose`, `replay-user-messages` are booleans. `json-schema` takes a LiNo or JSON object, quoted when used in an ordered relation. |
 | Permissions | `read-only`, `plan-only`, `approve-each`, `web-access`, `skip-default-safety-flags` are booleans. `permission-mode ask` selects `approve-each`. `sandbox` takes a Codex mode or Gemini boolean. Codex `approval-mode` accepts `never`, `on-request`, `on-failure` or `untrusted`. |
 | Timing | `timeout-ms`, `close-timeout-ms`, `background-wait-ms` take unsigned integers in milliseconds or with `ms`, `s`, `m`, `h` suffixes, through 2147483647 ms. The overall timeout must be positive. The other two accept zero. Use milliseconds for numeric CLI flags. |
 | Session | `resume` and `session-id` take identifiers. `fork-session`, `dry-run`, `attached`, `detached`, `fail-fast-on-auth-error` take booleans. The JS host also exposes `handle-signals`. |
@@ -111,11 +157,11 @@ The default connection runs the local CLI with `connector cli`, `protocol stdio`
 
 ### Other connections
 
-Protocol and transport are inferred when omitted. Incompatible combinations fail before launch.
+Use the [connector registry](connectors.md) for explicit non-CLI connector flags and additional scoped connector IDs. The scoped Codex App Server and Pi RPC settings below use dedicated one-turn processes. Protocol and transport are inferred when omitted. Incompatible combinations fail before launch.
 
 - For Codex use `connector app-server`, `protocol json-rpc`, `transport stdio`. Requires [App Server](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md) with `--listen stdio://`, initialization, `thread/start` or `thread/resume` and `turn/start`. Native configuration travels on the private subprocess. Thread parameters carry the working directory, model, developer instructions and requested permissions. The turn carries effort, input and output schema. Requested sandbox and approval must be confirmed.
 - For Pi use `connector rpc`, `protocol rpc`, `transport stdio`. Requires [Pi RPC](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md) supporting `--mode rpc --no-session`, a prompt response, `agent_settled` and orderly shutdown on EOF. Command acceptance alone does not establish turn completion.
-- Both private connections own the child's stdin for one turn. They require foreground execution with `isolation none`. They reject interactive approval, plan-only, live input, staged files, extra directories and gateway overrides. Unexpected server requests fail closed. Supply a prompt or prompt file. Use JSON to consume protocol events or `--result-json` for the final response.
+- Both private connections own the child's stdin for one turn. They require foreground execution with `isolation none`. They reject interactive approval, plan-only, live input, staged files, extra directories and gateway overrides. Unexpected server requests fail closed. Supply a prompt or prompt file. Use `--json` for native protocol events or `--result` for the final response.
 - For a running OpenCode server, set `endpoint 'https://server.example'` with `connector cli`, `protocol http` and `transport http`. This requires [run --attach](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/cli/cmd/run.ts#L191-L207). Supply a trusted HTTP(S) URL without credentials, query or fragment. Only the native client connects. Commander rejects local permission or web restrictions, a gateway override and an output budget on a shared endpoint.
 
 Enforced permissions take priority over native flags. For agent and Antigravity, a separate read-only request cannot be downgraded by selecting plan-only. Read-only conflicts with approval relay, a writable Codex sandbox or a different approval policy. Staging files under read-only requires Docker. Raw arguments, environment overrides, configuration-selected executables and arbitrary Codex keys are rejected with enforced restrictions or a shared endpoint. The typed concurrency limit is safe to combine with these controls. An explicit executable supplied by the caller is trusted. Only use raw settings with trusted inputs.

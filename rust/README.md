@@ -9,6 +9,8 @@ This crate provides the same core behavior as the JavaScript package: command bu
 
 ## Links Notation configuration
 
+Commander reads ordered relations and nested LiNo objects at every configuration layer. Use `--args-lino` for a command argument document. Structured reports default to LiNo. For example, `--result` collects one LiNo response, `--result-json` collects JSON and `--show-config --format json` prints JSON for existing scripts. Native agent protocols retain their own formats.
+
 Use `agent_commander::config::ConfigScope` for grouped calls and per-call overrides, or `check_config` to validate a single file. Inspect the settings and their sources without starting an agent.
 
 ```sh
@@ -71,7 +73,7 @@ Common options:
 - `--reasoning-effort <level>`: native reasoning effort (claude `--effort`, codex `model_reasoning_effort`, opencode `--variant`)
 - `--max-output-tokens <count>` for Claude Code and OpenCode
 - `--temperature <number>` for `@link-assistant/agent`
-- `--mcp-config <path|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)
+- `--mcp-config <path|lino|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)
 - `--add-dir <dir>`: extra directory the agent may access, repeatable (claude, codex, gemini, qwen)
 - `--attach <file>`: attach a file to the prompt, repeatable (codex `--image`, opencode `--file`)
 - `--json-schema <json>`: JSON Schema the final answer must match (claude and qwen `--json-schema`, codex `--output-schema`)
