@@ -1,3 +1,5 @@
+import { readRegistry, registryGet } from "../shared/registry.mjs";
+
 const DEFAULT_TAG_PREFIX = "rust_";
 
 /**
@@ -191,33 +193,38 @@ export function selectRustReleaseVersion({
 /**
  * Fetch published non-yanked versions from crates.io.
  * @param {string} crateName
- * @param {{fetchImpl?: typeof fetch}} [options]
- * @returns {Promise<string[]>}
+ * @param {{fetchImpl?: typeof fetch, pause?: Function}} [options]
  */
 export async function fetchCratesVersions(
   crateName,
-  { fetchImpl = fetch } = {},
+  { fetchImpl = fetch, pause } = {},
 ) {
-  const response = await fetchImpl(
-    `https://crates.io/api/v1/crates/${encodeURIComponent(crateName)}`,
-    {
-      headers: {
-        "User-Agent": "agent-commander-release-check",
+  const url = `https://crates.io/api/v1/crates/${encodeURIComponent(crateName)}`;
+  try {
+    const data = await readRegistry(
+      "rust",
+      async (signal) => {
+        const response = await registryGet(url, fetchImpl, signal);
+        return response.json();
       },
-    },
-  );
-
-  if (response.status === 404) {
-    return [];
-  }
-
-  if (!response.ok) {
-    throw new Error(
-      `crates.io returned HTTP ${response.status} for ${crateName}`,
+      { pause },
     );
+    if (
+      data?.crate?.name !== crateName ||
+      !Array.isArray(data.versions) ||
+      !data.versions.length ||
+      data.versions.some(
+        (v) =>
+          typeof v?.num !== "string" || !v.num || typeof v.yanked !== "boolean",
+      )
+    ) {
+      throw new Error(`Invalid crates.io version list for ${crateName}`);
+    }
+    return extractCratesVersions(data);
+  } catch (error) {
+    if (error.status === 404) return [];
+    throw error;
   }
-
-  return extractCratesVersions(await response.json());
 }
 
 /**

@@ -1,113 +1,71 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
+// Run in js/. Both release jobs must verify the archive after this step,
+// even for a resumed release or a conflict with a staged version.
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { packageMetadata, readRegistry } from '../shared/registry.mjs';
 
-/**
- * Publish to npm using OIDC trusted publishing
- * Usage: node scripts/publish-to-npm.mjs
- *
- * Uses link-foundation libraries:
- * - use-m: Dynamic package loading without package.json dependencies
- * - command-stream: Modern shell command execution with streaming support
- */
-
-import { readFileSync, appendFileSync } from 'fs';
-
-const PACKAGE_NAME = 'agent-commander';
-
-import { checked, exitCodeOf } from '../shared/checked-command.mjs';
-
-// Load use-m dynamically
-const { use } = eval(
-  await (await fetch('https://unpkg.com/use-m/use.js')).text()
-);
-
-// Import link-foundation libraries
-const { $ } = await use('command-stream');
-const MAX_RETRIES = 3;
-const RETRY_DELAY = 10000; // 10 seconds
-
-/**
- * Sleep for specified milliseconds
- * @param {number} ms
- */
-function sleep(ms) {
-  return new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+function upload() {
+  return spawnSync('npm', ['run', 'changeset:publish'], { encoding: 'utf8' });
 }
 
-/**
- * Append to GitHub Actions output file
- * @param {string} key
- * @param {string} value
- */
-function setOutput(key, value) {
-  const outputFile = process.env.GITHUB_OUTPUT;
-  if (outputFile) {
-    appendFileSync(outputFile, `${key}=${value}\n`);
-  }
-}
-
-async function main() {
-  try {
-    // Get current version
-    const packageJson = JSON.parse(readFileSync('./package.json', 'utf8'));
-    const currentVersion = packageJson.version;
-    console.log(`Current version to publish: ${currentVersion}`);
-
-    // Check if this version is already published on npm
-    console.log(
-      `Checking if version ${currentVersion} is already published...`
-    );
-    const checkResult =
-      await $`npm view "${PACKAGE_NAME}@${currentVersion}" version --json --prefer-online`.run(
-        {
-          capture: true,
-        }
+export async function publishToNpm(
+  { name, version },
+  { request = fetch, publish = upload, pause = delay } = {}
+) {
+  const label = name + '@' + version;
+  for (let attempt = 1; ; attempt++) {
+    // An exact version GET avoids printing an expected npm view E404 as a
+    // release error. No other failed lookup authorizes an upload.
+    try {
+      await readRegistry(
+        'js',
+        (signal) => packageMetadata('js', name, version, request, signal),
+        { pause }
       );
+      console.log(label + ' is already listed. Checking the public archive.');
+      return;
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
 
-    if (exitCodeOf(checkResult) === 0) {
-      console.log(`Version ${currentVersion} is already published to npm`);
-      setOutput('published', 'true');
-      setOutput('published_version', currentVersion);
-      setOutput('already_published', 'true');
+    console.log(`Uploading ${label} (attempt ${attempt})`);
+    const { status, error, stdout, stderr } = publish();
+    if (error) throw error;
+    const output = [stdout, stderr].join('\n').trim();
+    if (
+      /\bEPUBLISHCONFLICT\b|cannot publish over (?:the )?previously (?:published|staged) version/i.test(
+        output
+      )
+    ) {
+      console.log('npm reported a duplicate. Checking the public archive.');
       return;
     }
-    if (!/\bE404\b/.test(`${checkResult.stdout}\n${checkResult.stderr}`)) {
-      throw new Error(
-        `Could not determine whether ${PACKAGE_NAME}@${currentVersion} is published: ${checkResult.stderr || checkResult.stdout || 'npm view returned no details'}`
-      );
+    if (
+      status === 0 &&
+      !/npm error code E|packages failed to publish/i.test(output)
+    ) {
+      console.log(output);
+      return;
     }
-    console.log(`Version ${currentVersion} is absent from npm.`);
-
-    // Publish to npm using OIDC trusted publishing with retry logic
-    for (let i = 1; i <= MAX_RETRIES; i++) {
-      console.log(`Publish attempt ${i} of ${MAX_RETRIES}...`);
-      try {
-        await checked(
-          $`npm run changeset:publish`,
-          'npm run changeset:publish'
-        );
-        setOutput('published', 'true');
-        setOutput('published_version', currentVersion);
-        console.log(
-          `\u2705 Published ${PACKAGE_NAME}@${currentVersion} to npm`
-        );
-        return;
-      } catch (error) {
-        if (/\bE413\b/.test(error.message)) throw error;
-        if (i < MAX_RETRIES) {
-          console.log(
-            `Publish failed: ${error.message}, waiting ${RETRY_DELAY / 1000}s before retry...`
-          );
-          await sleep(RETRY_DELAY);
-        }
-      }
+    // Retry connection failures only. A lost response may mean npm already
+    // accepted the write, so do not blindly submit it again.
+    if (
+      attempt >= 3 ||
+      !/\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED)\b/.test(output)
+    ) {
+      throw new Error(`Upload of ${label} failed (exit ${status}): ${output}`);
     }
-
-    console.error(`\u274C Failed to publish after ${MAX_RETRIES} attempts`);
-    process.exit(1);
-  } catch (error) {
-    console.error('Error:', error.message);
-    process.exit(1);
+    console.log('Could not connect to npm. Rechecking the version in 10s.');
+    await pause(10000);
   }
 }
 
-main();
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  await publishToNpm(JSON.parse(readFileSync('package.json', 'utf8')));
+}

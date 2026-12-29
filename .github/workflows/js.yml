@@ -327,7 +327,7 @@ jobs:
 
   js-release:
     name: JS Release
-    timeout-minutes: 20
+    timeout-minutes: 30
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
@@ -391,22 +391,23 @@ jobs:
         working-directory: js
         run: node ../scripts/js/publish-to-npm.mjs
 
-      - name: Create GitHub Release
-        if: steps.publish.outputs.published == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLISHED_VERSION: ${{ steps.publish.outputs.published_version }}
-        working-directory: js
-        run: node ../scripts/js/create-github-release.mjs --release-version "$PUBLISHED_VERSION" --repository "$GITHUB_REPOSITORY"
-
       - name: Verify anonymous package download
-        if: steps.publish.outputs.published == 'true'
+        id: verify
+        if: steps.publish.outcome == 'success'
         working-directory: js
         run: node ../scripts/shared/package-check.mjs verify js
 
+      - name: Create GitHub Release
+        if: steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISHED_VERSION: ${{ steps.version.outputs.new_version }}
+        working-directory: js
+        run: node ../scripts/js/create-github-release.mjs --release-version "$PUBLISHED_VERSION" --repository "$GITHUB_REPOSITORY"
+
   instant-release:
     name: JS Instant Release
-    timeout-minutes: 20
+    timeout-minutes: 30
     concurrency:
       group: main-writer-${{ github.repository }}-main
       cancel-in-progress: false
@@ -462,18 +463,19 @@ jobs:
         working-directory: js
         run: node ../scripts/js/publish-to-npm.mjs
 
-      - name: Create GitHub Release
-        if: steps.publish.outputs.published == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLISHED_VERSION: ${{ steps.publish.outputs.published_version }}
-        working-directory: js
-        run: node ../scripts/js/create-github-release.mjs --release-version "$PUBLISHED_VERSION" --repository "$GITHUB_REPOSITORY"
-
       - name: Verify anonymous package download
-        if: steps.publish.outputs.published == 'true'
+        id: verify
+        if: steps.publish.outcome == 'success'
         working-directory: js
         run: node ../scripts/shared/package-check.mjs verify js
+
+      - name: Create GitHub Release
+        if: steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISHED_VERSION: ${{ steps.version.outputs.new_version }}
+        working-directory: js
+        run: node ../scripts/js/create-github-release.mjs --release-version "$PUBLISHED_VERSION" --repository "$GITHUB_REPOSITORY"
 
   changeset-pr:
     name: Create JS Changeset PR
