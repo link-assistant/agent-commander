@@ -1,5 +1,6 @@
 """Passive same-user process and descriptor observations. Keep raw data private."""
 import ctypes
+import errno
 import hashlib
 import ipaddress
 import re
@@ -16,7 +17,9 @@ import time
 def mac_start(pid):
     # XNU PROC_PIDTBSDINFO. pbi_start_tvsec/usec are the final two uint64s.
     info = ctypes.create_string_buffer(136)
-    if ctypes.CDLL('/usr/lib/libproc.dylib').proc_pidinfo(pid, 3, 1, info, len(info)) != len(info):
+    if ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True).proc_pidinfo(pid, 3, 1, info, len(info)) != len(info):
+        if ctypes.get_errno() == errno.ESRCH:
+            raise ProcessLookupError
         raise PermissionError
     if struct.unpack_from('I', info, 12)[0] != pid or struct.unpack_from('I', info, 20)[0] != os.getuid():
         raise PermissionError
@@ -40,9 +43,13 @@ def linux_stat(pid):
     return (Path('/proc') / str(pid) / 'stat').read_bytes().rsplit(b')', 1)[1].split()
 
 
-def current_start(pid):
+def current_start(pid, *, sampling=False):
     try:
         return mac_start(pid) if sys.platform == 'darwin' else linux_stat(pid)[19].decode()
+    except (ProcessLookupError, FileNotFoundError):
+        if sampling:
+            raise
+        return None
     except (OSError, ValueError, IndexError):
         return None
 
@@ -129,7 +136,7 @@ def process_table(parse):
             row = dict(pid=pid, ppid=parent, cpu=float(cpu), mem=float(mem), state=state,
                        name=Path(name).name, launcher=None, tool=None, session=None,
                        uptime=int(mac_seconds(age) if mac else age), _time=time.monotonic())
-            start = current_start(pid)
+            start = current_start(pid, sampling=True)
             if not start:
                 if mac or (Path('/proc') / str(pid)).exists():
                     rows.counts['denied'] += 1

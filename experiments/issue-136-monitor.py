@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import runpy
+import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -116,7 +118,8 @@ base_url="http://localhost/api/openai/v1"
                 rows = {10:supervisor, 11:daemon}
                 inspect(rows, home_evidence=True)
                 self.assertEqual(daemon['homeEvidence']['ownership'], 'verified')
-                self.assertEqual(daemon['homeEvidence']['integration'], 'unverified' if i else 'formal-ai')
+                verified = not i and sys.version_info >= (3, 11)
+                self.assertEqual(daemon['homeEvidence']['integration'], 'formal-ai' if verified else 'unverified')
                 self.assertEqual(len(daemon['retained']), 2)
                 self.assertFalse(daemon['associations'])
                 self.assertIn('symlinkSkipped',daemon['evidenceWarnings'])
@@ -147,6 +150,8 @@ base_url="http://localhost/api/openai/v1"
         self.assertNotEqual(api.identity(row), api.identity(old))
         self.assertFalse(api.matching(row,[task(hostBoot=old['hostBoot'])]))
         self.assertTrue(api.full_id('opencode', OC))
+        self.assertFalse(api.full_id('opencode', 'ses_' + 'Z'*26))
+        self.assertFalse(api.full_id('opencode', A))
         self.assertTrue(api.full_id('agent', OC))
 
     def test_lifecycle(self):
@@ -155,7 +160,8 @@ base_url="http://localhost/api/openai/v1"
             row = process()
             inspect({10:row}, [task(status=status)])
             self.assertEqual((row['lifecycle'],row['turnActivity']), (life,turn))
-            api.maintenance([row],{10:row},SimpleNamespace(protect_pid=None,max_cpu=.1,min_age=60))
+            with patch.object(sys,'platform','linux'):
+                api.maintenance([row],{10:row},SimpleNamespace(protect_pid=None,max_cpu=.1,min_age=60))
             self.assertIn(reason,row['maintenance']['reason'])
         row = process(10,1,'codex','app-server')
         row['peers'] = [11]
@@ -177,12 +183,19 @@ base_url="http://localhost/api/openai/v1"
                 self.assertEqual(row['session'],sid)
                 self.assertEqual(row['turnActivity'],'unknown')
             rows = {pid:process(pid,1,'opencode') for pid in (10,11)}
+            directory = home/'opencode'
+            directory.mkdir()
+            with contextlib.closing(sqlite3.connect(directory/'opencode.db')) as db:
+                db.execute('CREATE TABLE session(id)')
+                db.execute('INSERT INTO session VALUES (?)', (OC,))
+                db.commit()
             for row in rows.values():
-                row.update(_cwd=home, _files={home/'opencode.db'})
+                row.update(_cwd=home, _files={directory/'opencode.db'}, _env=dict(XDG_DATA_HOME=root))
             inspect(rows,native=True)
             for row in rows.values():
                 self.assertIsNone(row['session'])
-                self.assertIn('registry',row['binding']['native'])
+                self.assertEqual(row['storedSessions'], [OC])
+                self.assertIn('no verified PID binding',row['binding']['native'])
                 self.assertTrue(api.blocked(row))
         for tool in api.TOOLS:
             row = process(10,1,tool)
@@ -207,11 +220,42 @@ base_url="http://localhost/api/openai/v1"
             link = Path(root)/'alias'
             link.symlink_to(path)
             self.assertEqual(process(10,1,'node',str(link),'exec','resume',A)['requestedId'],A)
+            binary = Path(root)/'codex'
+            binary.touch()
+            alias = Path(root)/'native-alias'
+            alias.symlink_to(binary)
+            self.assertEqual(api.identify('native-alias',[str(alias),'resume',A]), ('codex',A))
         for args, role in [(('proxy',),'proxy'),(('daemon','version'),'status'),
                            (('daemon','pid-update-loop'),'supervisor')]:
             self.assertEqual(process(10,1,'codex','app-server',*args)['role'],role)
         self.assertEqual(process(10,1,'qwen','attach','--session='+A)['requestedId'],A)
         self.assertNotIn('requestedId',process(10,1,'opencode','attach','http://localhost','--','--session='+A))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS lsof field comparison')
+    def test_live_mac_unix(self):
+        # Keep all device references and other lsof output private.
+        left, right = socket.socketpair()
+        internal, other = socket.socketpair()
+        with left, right, left.dup() as duplicate, internal, other, subprocess.Popen(
+                [sys.executable, '-I', '-c', 'import sys; sys.stdin.read()'],
+                stdin=subprocess.PIPE, pass_fds=[right.fileno()]) as child:
+            right.close()
+            pid = os.getpid()
+            rows = {k:dict(process(k), start=api.current_start(k)) for k in (pid, child.pid)}
+            def devices(fields):
+                data = subprocess.check_output(['/usr/sbin/lsof','-nP','-a','-p',f'{pid},{child.pid}',
+                                                '-U', fields])
+                return sum(part[:1] in (b'd', b'D') for part in data.split(b'\0'))
+            before = devices('-F0pftDn')
+            after = devices('-F0pftdDn')
+            self.assertGreaterEqual(after, max(1, before))
+            api.observe_files(rows, set(rows))
+            self.assertIn(child.pid, rows[pid]['peers'])
+            self.assertIn(pid, rows[child.pid]['peers'])
+            edges = rows[pid]['_edges']
+            self.assertTrue(any(e['relation']=='self' for e in edges))
+            self.assertTrue(any(e['relation']=='peer' and e['descriptors']==2 for e in edges))
+            self.assertNotEqual(left.fileno(), duplicate.fileno())
 
     def test_mac_unix(self):
         data = (b'p10\0\nf1\0tunix\0d0x001\0n->0x2\0\nf2\0tunix\0D0x1\0n->0x2\0\n'
@@ -274,10 +318,21 @@ base_url="http://localhost/api/openai/v1"
         self.assertEqual(nodes[2]['parent']['pid'],11)
         self.assertEqual(nodes[5]['parent']['pid'],10)
         self.assertEqual(nodes[0]['parentState'],'PID 1 boundary')
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            api.print_graph(dict(nodes=nodes, coverage={}))
+        self.assertIn('      |- name="mcp-helper"', out.getvalue())
+        old = {pid:dict(row) for pid,row in rows.items()}
+        rows[13]['ppid'] = 1
+        node, = api.forest([rows[13]],rows,SimpleNamespace(root=None),old)
+        self.assertTrue(node['reparented'])
+        api.stamp(rows, 'new-boot')
+        node, = api.forest([rows[13]],rows,SimpleNamespace(root=None),old)
+        self.assertNotIn('reparented', node)
 
     def test_coverage(self):
-        with patch.object(subprocess,'check_output',return_value='bad\n10 1 0 0 60 S sh\n'), \
-             patch.dict(namespace,current_start=lambda _:None),patch.object(Path,'exists',return_value=False):
+        with patch.object(sys, 'platform', 'linux'), \
+             patch.object(subprocess,'check_output',return_value='bad\n10 1 0 0 60 S sh\n'), \
+             patch.dict(namespace,current_start=lambda *a,**kw:None),patch.object(Path,'exists',return_value=False):
             table = api.process_table(api.invocation)
             self.assertEqual(table.counts['malformed'],1)
             self.assertEqual(table.counts['exited'],1)
@@ -292,6 +347,28 @@ base_url="http://localhost/api/openai/v1"
                 api.main()
         self.assertFalse(json.loads(out.getvalue())['coverage']['complete'])
         self.assertIn('malformed=1',err.getvalue())
+
+    def test_watch_generations(self):
+        samples = [api.ProcessTable() for _ in range(3)]
+        for index, table in enumerate(samples[:2]):
+            table[10] = dict(process(), _time=index+1, _ticks=index)
+            table[10].pop('recentCpu')
+            table.counts.update(enumerated=1, validated=1)
+        with patch.dict(namespace, processes=unittest.mock.Mock(side_effect=samples),
+                        boot_id=unittest.mock.Mock(side_effect=['first','second','second']),
+                        launches=lambda *_:{}, observe_files=lambda *_:None), \
+             patch.object(sys, 'argv', ['monitor','--watch','0.001','--count','3','--forest','--json']), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            # Stamp each initial sample just as processes() does before measuring CPU.
+            api.stamp(samples[0], 'first')
+            api.stamp(samples[1], 'second')
+            api.main()
+        first, second, empty = map(json.loads, out.getvalue().splitlines())
+        self.assertNotEqual(first['nodes'][0]['hostBoot'], second['nodes'][0]['hostBoot'])
+        self.assertNotIn('recentCpu', second['nodes'][0])
+        self.assertTrue(second['nodes'][0]['new'])
+        self.assertEqual(empty['nodes'], [])
+        self.assertEqual(empty['coverage']['processes']['departed'], 1)
 
 
 if __name__ == '__main__':

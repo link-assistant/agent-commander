@@ -58,14 +58,23 @@ def full_id(tool, value):
     """Recognized native wire formats. Unknown versions remain selectors."""
     if not valid_id(value):
         return False
-    if tool in ('agent', 'opencode') and re.fullmatch(r'ses_[A-Za-z0-9]{26}', value):
-        return True
+    if tool in ('agent', 'opencode'):
+        if re.fullmatch(r'ses_[0-9a-f]{12}[A-Za-z0-9]{14}', value):
+            return True
+        if tool == 'opencode':
+            return False
     return (tool in TOOLS and bool(re.fullmatch(UUID, value)) and
             value.replace('-', '') != '0' * 32)
 
 
 def launcher_info(name, args):
     first = Path(args[0]).name if args else name
+    if args and first not in TOOLS | RUNTIMES and Path(args[0]).is_absolute():
+        try:
+            if Path(args[0]).is_symlink():
+                first = Path(args[0]).resolve(strict=True).name
+        except (OSError, RuntimeError):
+            return None, 0, None, 'inaccessible'
     if first not in RUNTIMES:
         tool = first if first in TOOLS else name if name in TOOLS else None
         return tool, 1, None, 'executable' if tool and args else 'unverified' if tool else None
@@ -94,7 +103,8 @@ def launcher_info(name, args):
         if ('/' + package + '/') in ('/' + resolved.as_posix()) and resolved.stem in (
                 tool, 'cli', 'index', 'main', 'entry', 'agent-cli', 'qwen-code', 'gemini-cli'):
             return tool, i + 1, resolved.name, package
-    candidate = script.stem in TOOLS or any(p in TOOLS for p in script.parts[-4:-1])
+    candidate = any(path.stem in TOOLS or any(p in TOOLS for p in path.parts[-4:-1])
+                    for path in (script, resolved))
     return None, 0, None, 'name-only' if candidate else None
 
 
@@ -229,7 +239,7 @@ def invocation(name, args):
     if isinstance(choice, str) and re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_ .-]{0,127}', choice) and not row.get('sessionFile'):
         row['requestedSelector'] = choice
         row['selectorKind'] = ('full' if full_id(tool, choice) else
-                               'prefix' if re.fullmatch(r'(?:ses_)?[a-fA-F0-9-]{1,35}', choice) else 'alias')
+                               'prefix' if re.fullmatch(r'ses_[a-zA-Z0-9]{1,25}|[a-fA-F0-9-]{1,35}', choice) else 'alias')
     if row.get('attachment') and not fork:
         row['request'] = 'attach'
     return row

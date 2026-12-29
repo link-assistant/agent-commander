@@ -55,7 +55,7 @@ monitor-agent --pid 1234 --native --coverage --verbose --json
 
 Use an owner-verified array with numeric PID, string start, tool, full session ID, status and preferably the snapshot's `hostBoot`. Raw local `boot` or `bootId` is accepted as input only. All supplied generations must agree. Undated records without a boot token assert the current boot. Optional `threadId` and `turnId` use the same full-ID validation. Any explicit provider must agree with the registry tool. Unsupported evidence schemas stay unresolved.
 
-Current formats accept full nonzero UUIDs and the 26-character alphanumeric body after `ses_` for OpenCode and Agent. Named sessions, shortened IDs, paths, indices and latest selectors never establish identity. Safe command selectors appear as `requestedSelector` and `selectorKind`. Paths stay private. An independently verified full ID can disambiguate a request. Conflicting identities prevent cleanup. Explicit `--name` or `--pid` can expose a name-only script, unknown wrapper or unreadable launcher for diagnosis.
+OpenCode sessions use `ses_` followed by 12 lowercase hexadecimal digits and 14 alphanumeric characters. Agent also accepts this format. Other native IDs use full nonzero UUIDs. Named sessions, shortened IDs, paths, indices and latest selectors never establish identity. Safe command selectors appear as `requestedSelector` and `selectorKind`. Paths stay private. An independently verified full ID can disambiguate a request. Conflicting identities prevent cleanup. Explicit `--name` or `--pid` can expose a name-only script, unknown wrapper or unreadable launcher for diagnosis.
 
 ## Cleanup on Linux
 

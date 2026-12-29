@@ -166,9 +166,6 @@ def home_evidence(row, rows):
         except (ImportError, ValueError, TypeError, AttributeError, OSError):
             formal = False
             warning(row, 'missingProvider')
-    except FileNotFoundError:
-        formal = False
-        warning(row, 'missingProvider')
     except (OSError, RuntimeError, ValueError, ImportError, TypeError, AttributeError):
         warning(row, 'unreadableHome')
         return
@@ -191,6 +188,7 @@ def home_evidence(row, rows):
                         daemon=endpoint_identity(pair[1]), proof='executable, parent, PID records and control sockets')
     # Limit directory fanout as well as bytes per file. Do not follow links.
     remaining = 2048
+    headers = 0
     pending = [(home / 'sessions', 0), (home / 'archived_sessions', 0)]
     evidence['history'] = 'complete'
     while pending:
@@ -201,7 +199,7 @@ def home_evidence(row, rows):
             with os.scandir(directory) as entries:
                 for entry in entries:
                     remaining -= 1
-                    if remaining < 0 or len(row['retained']) >= 128:
+                    if remaining < 0 or headers >= 128:
                         evidence['history'] = 'bounded'
                         warning(row, 'historyLimit')
                         pending.clear()
@@ -209,10 +207,17 @@ def home_evidence(row, rows):
                     if entry.is_symlink():
                         warning(row, 'symlinkSkipped')
                         evidence['history'] = 'partial'
-                    elif entry.is_dir(follow_symlinks=False) and depth < 5:
-                        pending.append((Path(entry.path), depth + 1))
+                    elif entry.is_dir(follow_symlinks=False):
+                        if depth < 5:
+                            pending.append((Path(entry.path), depth + 1))
+                        else:
+                            warning(row, 'historyLimit')
+                            evidence['history'] = 'bounded'
                     elif rollout_path(Path(entry.name)) and entry.is_file(follow_symlinks=False):
+                        headers += 1
                         rollout(row, Path(entry.path), retained=True, formal=formal)
+                        if len(row['retained']) < headers:
+                            evidence['history'] = 'partial'
         except FileNotFoundError:
             continue
         except OSError:
@@ -252,6 +257,7 @@ def native_binding(row):
         if record.get('pid') != row['pid'] or not full_id(tool, sid):
             raise ValueError
         if not generation_matches(row, record, require_start=False):
+            warning(row, 'stale')
             return 'stale PID registry'
         if 'start' not in record:
             # Reject entries created by an earlier occupant of this PID.
@@ -261,6 +267,7 @@ def native_binding(row):
             if started > 1e11:
                 started /= 1000
             if not row['_created'] <= started <= min(time.time()+1, when+1):
+                warning(row, 'stale')
                 return 'stale PID registry'
         associate(row, sid, 'native-registry', 'observed', when)
         return 'observed'
@@ -395,7 +402,8 @@ def prepare(row, records, sessions, boot, details):
     row.update(observedAt=now, associations=[], role=row.get('role', 'process'))
     env = row.get('_env', {})
     tool = row['tool']
-    if env.get('HOME') or env.get('CODEX_HOME'):
+    if env.get('HOME') or (tool == 'codex' and env.get('CODEX_HOME')) or (
+            tool == 'claude' and env.get('CLAUDE_CONFIG_DIR')):
         home = Path(env.get('HOME', '/'))
         if tool == 'claude':
             home = Path(env.get('CLAUDE_CONFIG_DIR') or home / '.claude')
@@ -403,8 +411,13 @@ def prepare(row, records, sessions, boot, details):
             home = Path(env.get('XDG_DATA_HOME') or home / '.local/share')
         if tool == 'codex':
             home = Path(env.get('CODEX_HOME') or home / '.codex')
+            if not home.is_absolute() and row.get('_cwd'):
+                home = row['_cwd'] / home
+            home = Path(os.path.normpath(home))
             if row['role'] in ('server', 'daemon', 'supervisor'):
-                row['daemonMetadata'] = daemon_record(row, home, boot)
+                row['daemonMetadata'] = daemon_record(row, home, boot) if home.is_absolute() else 'unavailable'
+                if row['daemonMetadata'] == 'stale':
+                    warning(row, 'stale')
             row['controlSocket'] = control_socket(row, home)
         row['_home'] = Path(os.path.normpath(home))
         row['instance'] = hashlib.sha256(os.fsencode(row['_home'])).hexdigest()[:16]
@@ -438,7 +451,10 @@ def prepare(row, records, sessions, boot, details):
             row['ambiguous'] = True
             continue
         state = data.get('activity')
-        if state not in ('active', 'idle') or not -1 <= now - when <= 300:
+        if not -1 <= now - when <= 300:
+            warning(row, 'stale')
+            state = 'observed'
+        elif state not in ('active', 'idle'):
             state = 'observed'
         associate(row, sid, 'launcher', state, when, **metadata)
     matches = matching(row, sessions)

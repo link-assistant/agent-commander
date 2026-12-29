@@ -195,7 +195,7 @@ def graph_report(args, rows, report, sources, previous):
     for row in observed:
         row['_reported'] = True
     edges = [edge for row in observed for edge in row.get('_edges', [])]
-    summary = coverage(rows, report, edges)
+    summary = coverage(rows, observed, edges)
     missing = len(set(getattr(args, 'pid', None) or ()) - rows.keys())
     if missing:
         summary['processes']['missingPid'] = missing
@@ -228,10 +228,30 @@ def graph_report(args, rows, report, sources, previous):
 
 def print_graph(graph):
     print('coverage=' + json.dumps(graph['coverage']))
-    for row in graph.get('nodes', graph.get('rows', [])):
-        print(' '.join(f'{key}={json.dumps(value)}' for key, value in row.items()))
+    nodes = graph.get('nodes', graph.get('rows', []))
+    children = defaultdict(list)
+    for row in nodes:
+        if row.get('parentState') == 'visible':
+            children[row['ppid']].append(row)
+        else:
+            children[None].append(row)
+    seen = set()
+    # Also render disconnected cycles from an inconsistent process sample.
+    for root in children[None] + nodes:
+        pending = [(root, 0)]
+        while pending:
+            row, depth = pending.pop()
+            if row['pid'] in seen:
+                continue
+            seen.add(row['pid'])
+            prefix = '  ' * depth + ('|- ' if depth else '')
+            keys = ('name', 'pid', 'start', 'ppid', 'role', 'session', 'threadId', 'turnId')
+            fields = [k for k in keys if k in row] + [k for k in row if k not in keys]
+            print(prefix + ' '.join(f'{key}={json.dumps(row[key])}' for key in fields))
+            pending.extend((child, depth+1) for child in reversed(children[row['pid']]))
     for source in graph.get('sources', []):
         print('source=' + json.dumps(source))
     for edge in graph.get('edges', []) + graph.get('changes', []):
         target = (edge['peer'] or {}).get('pid', edge['relation'])
-        print(f"{edge['node']['pid']} --{edge['transport']}--> {target} " + json.dumps(edge))
+        arrow = {'inbound': '<--', 'outbound': '-->'}.get(edge['direction'], '---')
+        print(f"{edge['node']['pid']} {arrow} {target} {edge['transport']} " + json.dumps(edge))

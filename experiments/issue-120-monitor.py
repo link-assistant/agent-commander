@@ -167,7 +167,7 @@ class Monitor(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             for tool, filename in [('claude','projects/project/12345678-1234-4234-9234-123456789abc.jsonl'),
                                    ('agent','session/project/12345678-1234-4234-9234-123456789abc.lino'),
-                                   ('opencode','session/project/12345678-1234-4234-9234-123456789abc.json'),
+                                   ('opencode','session/project/ses_123456789abcABCDEFGHIJKLMN.json'),
                                    ('gemini','chats/session-short.jsonl'),
                                    ('qwen','chats/12345678-1234-4234-9234-123456789abc.jsonl'),
                                    ('antigravity','conversations/12345678-1234-4234-9234-123456789abc.pb'),
@@ -264,7 +264,7 @@ class Monitor(unittest.TestCase):
         leaf = dict(process(args=['sleep']), health='unknown', role='process')
         api.idle_actions(args, [leaf], {3456:leaf}, set())
         self.assertEqual(leaf['action'], 'would signal')
-        for change in (dict(peers=[7]), dict(unavailable='denied'), dict(health='active'),
+        for change in (dict(peers=[7]), dict(unavailable='denied'), dict(health='active'), dict(hostBoot='new'),
                        dict(start='101'), dict(_ticks=1), dict(unresolvedSockets=True)):
             fresh = {3456:dict(leaf, **change)}
             with patch.dict(globals_, processes=lambda:fresh), patch.object(os, 'pidfd_open', create=True, return_value=55), \
@@ -290,7 +290,7 @@ class Monitor(unittest.TestCase):
                  '13 12 0.1 0.2 00:06 0:00.20 S /bin/claude\n')
         namespace = api.process_table.__globals__
         with patch.object(sys, 'platform', 'darwin'), patch.object(subprocess, 'check_output', return_value=lines), \
-                patch.dict(namespace, current_start=lambda pid: 'macos:123.000001' if pid == 12 else None,
+                patch.dict(namespace, current_start=lambda pid, **_: 'macos:123.000001' if pid == 12 else None,
                            mac_args=lambda pid: (['codex','exec'], [])):
             rows = api.processes()
             self.assertIsNone(rows[13]['start'])
