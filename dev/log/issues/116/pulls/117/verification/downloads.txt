@@ -1,0 +1,8 @@
+[registry] GET https://registry.npmjs.org/agent-commander/0.24.0 HTTP 200
+[registry] GET https://registry.npmjs.org/agent-commander/-/agent-commander-0.24.0.tgz HTTP 200
+Archive contains 220830 bytes (limit 164626432)
+Anonymous download verified for https://registry.npmjs.org/agent-commander/-/agent-commander-0.24.0.tgz
+[registry] GET https://crates.io/api/v1/crates/agent-commander/0.15.2 HTTP 200
+[registry] GET https://static.crates.io/crates/agent-commander/agent-commander-0.15.2.crate HTTP 200
+Archive contains 290120 bytes (limit 10485760)
+Anonymous download verified for https://static.crates.io/crates/agent-commander/agent-commander-0.15.2.crate
