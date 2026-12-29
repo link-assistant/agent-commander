@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
@@ -221,65 +222,120 @@ test('inspection, parser errors and dry runs exclude sensitive values', () => {
       configLino,
       '--dry-run',
     ],
-    { encoding: 'utf8' }
+    { encoding: 'utf8', timeout: 15000 }
   );
   assert(!output.includes(secret));
   assert(output.includes('[REDACTED]'));
 });
 
-test('discovery honors trust, XDG, overlay, repeated files, inline text and explicit CLI flags', (t) => {
-  const dir = directory(t);
-  const global = join(dir, 'agent-commander');
-  const project = join(dir, '.agent-commander');
-  mkdirSync(global);
-  mkdirSync(project);
-  file(global, 'config.lino', 'defaults model global\ndefaults json true');
-  file(project, 'config.lino', 'defaults model project');
-  const env = { ...process.env, XDG_CONFIG_HOME: dir };
-  delete env.AGENT_COMMANDER_CONFIG;
-  const show = (...args) =>
-    JSON.parse(
-      execFileSync(
-        'node',
-        [
-          cli,
-          '--show-config',
-          '--format',
-          'json',
-          '--tool',
-          'claude',
-          '--working-directory',
-          dir,
-          ...args,
-        ],
-        { env, encoding: 'utf8' }
-      )
+// Each case gets a fresh environment and a separate test deadline. Six cold
+// Node starts used to share Bun's five-second default on hosted Macs.
+for (const { scenario, model, trust, overlay, disable, files, inline } of [
+  { scenario: 'XDG without project trust', model: 'global' },
+  { scenario: 'project trust', trust: true, model: 'project' },
+  {
+    scenario: 'environment overlay',
+    trust: true,
+    overlay: true,
+    model: 'overlay',
+  },
+  {
+    scenario: '--no-config',
+    trust: true,
+    overlay: true,
+    disable: true,
+    model: undefined,
+  },
+  {
+    scenario: 'repeated files',
+    trust: true,
+    overlay: true,
+    files: true,
+    model: 'b',
+  },
+  {
+    scenario: 'inline text and explicit flags',
+    trust: true,
+    overlay: true,
+    files: true,
+    inline: true,
+    model: 'inline',
+  },
+]) {
+  test(`discovery honors ${scenario}`, (t) => {
+    const dir = directory(t);
+    const global = join(dir, 'agent-commander');
+    const project = join(dir, '.agent-commander');
+    mkdirSync(global);
+    mkdirSync(project);
+    file(global, 'config.lino', 'defaults model global\ndefaults json true');
+    file(project, 'config.lino', 'defaults model project');
+    const env = { ...process.env, XDG_CONFIG_HOME: dir };
+    delete env.AGENT_COMMANDER_CONFIG;
+    if (overlay) {
+      env.AGENT_COMMANDER_CONFIG = file(
+        dir,
+        'env.lino',
+        'defaults model overlay'
+      );
+    }
+    const args = [
+      cli,
+      '--show-config',
+      '--format',
+      'json',
+      '--tool',
+      'claude',
+      '--working-directory',
+      dir,
+    ];
+    if (trust) {
+      args.push('--trust-project-config');
+    }
+    if (disable) {
+      args.push('--no-config');
+    }
+    if (files) {
+      for (const name of ['a', 'b']) {
+        args.push(
+          '--config',
+          file(dir, `${name}.lino`, `defaults model ${name}`)
+        );
+      }
+    }
+    if (inline) {
+      args.push(
+        '--config-lino',
+        'defaults model inline',
+        '--no-json',
+        '--close-timeout-ms',
+        '0'
+      );
+    }
+    const started = performance.now();
+    const { values } = JSON.parse(
+      execFileSync('node', args, { env, encoding: 'utf8', timeout: 15000 })
     );
-  const trust = '--trust-project-config';
-  assert.equal(show().values.model, 'global');
-  assert.equal(show(trust).values.model, 'project');
-  env.AGENT_COMMANDER_CONFIG = file(dir, 'env.lino', 'defaults model overlay');
-  assert.equal(show(trust).values.model, 'overlay');
-  assert.equal(show(trust, '--no-config').values.model, undefined);
-  const first = file(dir, 'a.lino', 'defaults model a');
-  const second = file(dir, 'b.lino', 'defaults model b');
-  const args = [trust, '--config', first, '--config', second];
-  assert.equal(show(...args).values.model, 'b');
-  const report = show(
-    ...args,
-    '--config-lino',
-    'defaults model inline',
-    '--no-json',
-    '--close-timeout-ms',
-    '0'
-  );
-  assert.equal(report.values.model, 'inline');
-  assert.equal(report.values.json, false);
-  assert.equal(report.values['close-timeout-ms'], 0);
-  assert.equal(
-    readFileSync(env.AGENT_COMMANDER_CONFIG, 'utf8'),
-    'defaults model overlay'
-  );
+    if (process.env.CLI_TEST_DEBUG === '1') {
+      console.error(
+        `[show-config] ${scenario} took ${Math.round(performance.now() - started)}ms`
+      );
+    }
+    assert.equal(values.model, model);
+    if (inline) {
+      assert.equal(values.json, false);
+      assert.equal(values['close-timeout-ms'], 0);
+    }
+    if (overlay) {
+      assert.equal(
+        readFileSync(env.AGENT_COMMANDER_CONFIG, 'utf8'),
+        'defaults model overlay'
+      );
+    }
+  });
+}
+
+test('repeated config flags still require a value', () => {
   for (const key of ['--config', '--config-lino']) {
     assert.throws(
       () => parseStartAgentArgs([key, 'first', key]),

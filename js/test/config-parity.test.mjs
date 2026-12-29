@@ -48,7 +48,7 @@ test('check the exact issue examples, including the inline shell argument', () =
       '--json',
       ...files,
     ],
-    { encoding: 'utf8' }
+    { encoding: 'utf8', timeout: 15000 }
   );
   assert.deepEqual(
     JSON.parse(output).map((item) => item.diagnostics),
@@ -88,29 +88,34 @@ test('both uses resolve to the same policy by identity', () => {
   );
 });
 
-test(
-  'every adapter receives the inspected settings and only its own overrides',
-  {
-    skip: process.platform === 'win32',
-    timeout: 30000,
-  },
-  (t) => {
-    const cwd = mkdtempSync(join(tmpdir(), 'ac-config-'));
-    t.after(() => rmSync(cwd, { recursive: true, force: true }));
-    const executable = join(cwd, 'probe');
-    writeFileSync(
-      executable,
-      read(path('../../rust/tests/fixtures/config-probe.sh')),
-      { mode: 0o700 }
-    );
-    const cli = path('../bin/start-agent.mjs');
-    const env = { ...process.env };
-    delete env.AC_CONFIG_PROBE;
-    const run = (args) =>
-      execFileSync('node', [cli, ...args], { cwd, env, encoding: 'utf8' });
-    for (const [tool, spec] of Object.entries(
-      JSON.parse(read(config('adapters.json')))
-    )) {
+for (const [tool, spec] of Object.entries(
+  JSON.parse(read(config('adapters.json')))
+)) {
+  test(
+    `${tool} receives the inspected settings and only its own overrides`,
+    {
+      skip: process.platform === 'win32',
+      timeout: 30000,
+    },
+    (t) => {
+      const cwd = mkdtempSync(join(tmpdir(), 'ac-config-'));
+      t.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const executable = join(cwd, 'probe');
+      writeFileSync(
+        executable,
+        read(path('../../rust/tests/fixtures/config-probe.sh')),
+        { mode: 0o700 }
+      );
+      const cli = path('../bin/start-agent.mjs');
+      const env = { ...process.env };
+      delete env.AC_CONFIG_PROBE;
+      const run = (args) =>
+        execFileSync('node', [cli, ...args], {
+          cwd,
+          env,
+          encoding: 'utf8',
+          timeout: 15000,
+        });
       const args = [
         '--no-config',
         '--tool',
@@ -164,13 +169,13 @@ test(
         assert.ok(!argv.includes('--dangerously-skip-permissions'));
       }
     }
-  }
-);
+  );
+}
 
-test(
-  'global, trusted project, temporary and single invocation examples',
-  { timeout: 20000 },
-  (t) => {
+for (const [index, { args, overlay, values }] of JSON.parse(
+  read(config('scenarios.json'))
+).entries()) {
+  test(`configuration layers example ${index + 1}`, { timeout: 20000 }, (t) => {
     const cwd = mkdtempSync(join(tmpdir(), 'ac-layers-'));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
     for (const folder of ['agent-commander', '.agent-commander']) {
@@ -185,36 +190,32 @@ test(
     for (const name of ['global', 'trial', 'shared']) {
       writeFileSync(join(cwd, `${name}.lino`), document(name));
     }
-    for (const { args, overlay, values } of JSON.parse(
-      read(config('scenarios.json'))
-    )) {
-      const env = {
-        ...process.env,
-        XDG_CONFIG_HOME: cwd,
-        AGENT_COMMANDER_CONFIG: overlay ? 'trial.lino' : '',
-      };
-      const result = parseNotation(
-        execFileSync(
-          'node',
-          [
-            path('../bin/start-agent.mjs'),
-            '--show-config',
-            '--working-directory',
-            '.',
-            ...args,
-          ],
-          { cwd, env, encoding: 'utf8' }
-        )
-      );
-      for (const [name, value] of Object.entries(values)) {
-        assert.equal(result.values[name], value, `${name}: ${args}`);
-        assert.ok(result.sources[name]?.source);
-      }
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: cwd,
+      AGENT_COMMANDER_CONFIG: overlay ? 'trial.lino' : '',
+    };
+    const result = parseNotation(
+      execFileSync(
+        'node',
+        [
+          path('../bin/start-agent.mjs'),
+          '--show-config',
+          '--working-directory',
+          '.',
+          ...args,
+        ],
+        { cwd, env, encoding: 'utf8', timeout: 15000 }
+      )
+    );
+    for (const [name, value] of Object.entries(values)) {
+      assert.equal(result.values[name], value, `${name}: ${args}`);
+      assert.ok(result.sources[name]?.source);
     }
     assert.equal(read(global), document('global'));
     assert.equal(read(join(cwd, 'trial.lino')), document('trial'));
-  }
-);
+  });
+}
 
 test('nested codec settings use the same schema, scope, source lines and resets', () => {
   const options = {
@@ -277,7 +278,7 @@ test('argument objects preserve prompt boundaries and default to LiNo with expli
     execFileSync(
       'node',
       [path('../bin/start-agent.mjs'), '--args-lino', args, ...flags],
-      { encoding: 'utf8' }
+      { encoding: 'utf8', timeout: 15000 }
     );
   const output = run();
   assert.ok(output.startsWith('('));
