@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.26.0
+
+### Minor Changes
+
+- 25ebc8c: Add passive process forests, socket edges, coverage and native evidence. Validate provider and process identity before resolving sessions or recommending maintenance. Track Codex thread and turn IDs separately.
+
 ## 0.25.0
 
 ### Minor Changes
