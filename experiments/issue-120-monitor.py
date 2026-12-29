@@ -110,7 +110,8 @@ class Monitor(unittest.TestCase):
                 api.main()
 
     def test_daemon(self):
-        server = process(args=['codex', 'app-server', '--listen', 'unix://', '--managed-daemon'])
+        server = process(args=['codex', 'app-server', '--remote-control', '--listen',
+                               'unix://', '--analytics-default-enabled', '--managed-daemon'])
         updater = process(3457, args=['codex', 'app-server', 'daemon', 'pid-update-loop'])
         other = process(3458, args=['codex', 'app-server', '--managed-daemon'])
         rows = {r['pid']:r for r in (server, updater, other)}
@@ -120,13 +121,16 @@ class Monitor(unittest.TestCase):
                 row['_env'] = dict(CODEX_HOME=str(home))
                 directory = home / 'app-server-daemon'
                 directory.mkdir(parents=True, exist_ok=True)
-                path = directory / ('app-server-updater.pid' if row is updater else 'app-server.pid')
+                path = directory / ('daemon-updater.pid' if row is updater else
+                                    'app-server.pid' if row is other else 'daemon.pid')
                 path.write_text(json.dumps(dict(pid=row['pid'], processIdentity=dict(
                     bootId='boot', startTicks=99 if row is other else 100))))
             for pid in (50, 51):
                 rows[pid] = process(pid, 12, ['codex', 'exec', '--remote', 'unix://'])
             server['peers'] = [50, 51]
-            server['_socketNames'] = {'/private/example.sock'}
+            control = Path(root) / 'one/app-server-control/app-server-control.sock'
+            server['_socketNames'] = {'/private/' + api.hashlib.sha256(os.fsencode(control.resolve())).hexdigest()}
+            other['_socketNames'] = {'/private/unrelated.sock'}
             snapshot(rows, [task(pid=50, status='running'), task(pid=51, status='idle', sessionId='thread456')])
             self.assertEqual(server['role'], 'daemon')
             self.assertEqual(server['daemonMetadata'], 'verified')
@@ -140,6 +144,7 @@ class Monitor(unittest.TestCase):
             self.assertNotEqual(other['instance'], server['instance'])
             self.assertEqual(server['relatedServices'], [3457])
             self.assertEqual(other['daemonMetadata'], 'stale')
+            self.assertEqual(other['controlSocket'], 'not observed')
             self.assertEqual(other['activity'], 'unavailable')
             self.assertEqual(server['controlSocket'], 'observed')
             with patch.dict(globals_, read_metadata=unittest.mock.Mock(side_effect=PermissionError)):
@@ -191,6 +196,41 @@ class Monitor(unittest.TestCase):
             self.assertEqual(links[os.fstat(left.fileno()).st_ino][0],
                              os.fstat(right.fileno()).st_ino)
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux peer ownership')
+    def test_live_peers(self):
+        try:
+            api.unix_sockets()
+        except OSError:
+            self.skipTest('socket diagnostics unavailable on this kernel')
+        with tempfile.TemporaryDirectory() as root, contextlib.ExitStack() as stack:
+            home = Path(root)
+            path = home / 'app-server-control/app-server-control.sock'
+            path.parent.mkdir()
+            def spawn(args, *files):
+                child = stack.enter_context(subprocess.Popen(
+                    ['codex', '-c', 'import sys; sys.stdin.read()', *args],
+                    env=dict(os.environ, CODEX_HOME=root), executable=sys.executable,
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    pass_fds=[f.fileno() for f in files]))
+                return child.pid
+            with socket.socket(socket.AF_UNIX) as listener, socket.socket(socket.AF_UNIX) as client:
+                listener.bind(str(path))
+                listener.listen()
+                client.connect(str(path))
+                with listener.accept()[0] as accepted:
+                    server = spawn(['app-server', '--listen', 'unix://', '--managed-daemon'], listener, accepted)
+                    peer = spawn(['exec', '--remote', 'unix://'], client)
+            record = task(pid=peer, start=api.current_start(peer), status='running')
+            result = subprocess.check_output([sys.executable, '-I', str(worker), '--tool', 'codex',
+                '--pid', str(server), '--sessions', json.dumps([record]), '--json'], text=True)
+            self.assertNotIn(root, result)
+            self.assertNotIn('private', result)
+            row, = json.loads(result)
+            self.assertEqual(row['controlSocket'], 'observed')
+            self.assertEqual(row['peers'], [peer])
+            self.assertEqual(row['activity'], 'active')
+            self.assertEqual(row['associations'][0]['peerPid'], peer)
+
     def test_mac_peers(self):
         rows = {12: process(12), 13:process(13)}
         output = (b'p12\0\nf1\0tunix\0D0x123\0n->0x456\0\n'
@@ -208,6 +248,12 @@ class Monitor(unittest.TestCase):
             api.idle_actions(args, [row], {3456:row}, set())
             self.assertEqual(row['action'], 'protected')
             self.assertTrue(row['reason'])
+        for record in (None, dict(sessionId='alias', pid=3456, start='100', status='completed')):
+            agent = dict(process(), session='alias', health='unknown')
+            if record:
+                snapshot({3456:agent}, [record])
+            api.idle_actions(args, [agent], {3456:agent}, set())
+            self.assertEqual(agent['action'], 'protected')
         leaf = dict(process(args=['sleep']), health='unknown', role='process')
         api.idle_actions(args, [leaf], {3456:leaf}, set())
         self.assertEqual(leaf['action'], 'would signal')
@@ -218,6 +264,19 @@ class Monitor(unittest.TestCase):
                     patch.object(signal, 'pidfd_send_signal', create=True) as send, patch.object(os,'close'):
                 self.assertFalse(api.signal_tree(leaf, [leaf], 15, lambda _:None, idle=True))
                 send.assert_not_called()
+
+    def test_task_recheck(self):
+        row = process()
+        snapshot({3456: row}, [task()])
+        self.assertEqual(row['health'], 'orphan')
+        fresh = {3456:process()}
+        def refresh(observed):
+            snapshot(observed, [task(status='running')])
+        with patch.dict(globals_, processes=lambda:fresh), patch.object(os, 'pidfd_open', create=True, return_value=55), \
+                patch.object(signal, 'pidfd_send_signal', create=True) as send, patch.object(os,'close'):
+            self.assertFalse(api.signal_tree(row, [row], 15, refresh))
+            self.assertEqual(fresh[3456]['health'], 'active')
+            send.assert_not_called()
 
     def test_mac(self):
         lines = ('12 1 0.1 0.2 01:05 0:01.20 S /bin/codex\n'

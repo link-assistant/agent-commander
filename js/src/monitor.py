@@ -155,10 +155,31 @@ def boot_id():
 
 def daemon_record(row, home, boot):
     updater = row['role'] == 'supervisor'
-    path = home / 'app-server-daemon' / ('app-server-updater.pid' if updater else 'app-server.pid')
+    directory = home / 'app-server-daemon'
+    suffix = '-updater.pid' if updater else '.pid'
     try:
-        meta, when = read_metadata(path)
-        row['metadataAt'] = when
+        # Codex keeps the old names for standalone releases. A leftover
+        # record from the other installation must not hide the current PID.
+        results = []
+        for prefix in ('daemon', 'app-server'):
+            try:
+                meta, when = read_metadata(directory / (prefix + suffix))
+            except FileNotFoundError:
+                continue
+            results.append((verify_daemon(row, meta, boot), when, prefix))
+        if not results:
+            return 'unavailable'
+        verified = [item for item in results if item[0] == 'verified']
+        status, row['metadataAt'], prefix = (verified or results)[0]
+        if verified:
+            row['_daemonPrefix'] = prefix
+        return status
+    except (OSError, ValueError, TypeError):
+        return 'unavailable'
+
+
+def verify_daemon(row, meta, boot):
+    try:
         native = meta.get('processIdentity') or meta.get('linuxProcessIdentity') or {}
         if not isinstance(native, dict):
             raise ValueError
@@ -180,6 +201,28 @@ def daemon_record(row, home, boot):
         return 'verified'
     except (OSError, KeyError, ValueError, TypeError):
         return 'unavailable'
+
+
+def control_socket(row, home):
+    names = row.get('_socketNames', set())
+    if row.get('role') == 'supervisor':
+        path = home / 'app-server-daemon' / (row.get('_daemonPrefix', 'daemon') + '-updater.sock')
+    elif row.get('_endpoint'):
+        path = Path(row['_endpoint'])
+        if not path.is_absolute() and row.get('_cwd'):
+            path = row['_cwd'] / path
+    else:
+        path = home / 'app-server-control/app-server-control.sock'
+    if names and path.is_absolute():
+        # Codex can bind a private socket using a hash of the canonical
+        # rendezvous path. Neither the path nor the socket name is reported.
+        canonical_path = os.path.realpath(path.parent) + '/' + path.name
+        digest = hashlib.sha256(os.fsencode(canonical_path)).hexdigest()
+        if str(path) in names or canonical_path in names or any(Path(n).name == digest for n in names):
+            return 'observed'
+    if row.get('unavailable') or row.get('unresolvedSockets'):
+        return 'unavailable'
+    return 'not observed'
 
 
 def native_files(row):
@@ -257,6 +300,7 @@ def matching(row, sessions):
                 unbound.add(key)
             continue
         if (record.get('sessionId') != key or
+                (row.get('tool') and terminal(record) and not record.get('tool')) or
                 ('tool' in record and canonical(record['tool']) != canonical(row['tool'])) or
                 ('instance' in record and record['instance'] != row.get('instance')) or
                 key == row.get('sourceId') or record.get('inferred') or record.get('ambiguous') or
@@ -272,7 +316,7 @@ def matching(row, sessions):
         matches.append((key, record))
     if unbound.intersection({sid, *(key for key, _ in matches)}):
         row['ambiguous'] = True
-    if len(matches) > 1 and row.get('role') not in SERVICES:
+    if len(matches) > 1 and (row.get('role') not in SERVICES or len({k for k, _ in matches}) != len(matches)):
         row['ambiguous'] = True
     return matches
 
@@ -290,14 +334,14 @@ def classify(row, sessions):
         return 'active'
     if row['ppid'] == 1 and not row.get('inferred') and row.get('role') not in SERVICES:
         confirmed = (len(matches) == 1 and matches[0][0] == row.get('session') and
-                     matches[0][1].get('tool') and not blocked(row))
+                     matches[0][1].get('tool') and not blocked(row, confirmed_task=True))
         return 'orphan' if confirmed else 'suspect'
     if row['state'].startswith(('D', 'T')) or row.get('stop') not in (None, 'ok', 'stop', 'length'):
         return 'suspect'
     return 'unknown'
 
 
-def blocked(row):
+def blocked(row, confirmed_task=False):
     if row.get('role') in SERVICES:
         return 'service or attached client'
     if row.get('listening') or row.get('peers'):
@@ -306,10 +350,10 @@ def blocked(row):
         return 'incomplete process or socket evidence'
     if row.get('ambiguous') or row.get('inferred') or row.get('activity') == 'active':
         return 'ambiguous, inferred or active session'
-    if row.get('tool') and row.get('associations') and not any(
+    if row.get('tool') and not confirmed_task and not any(
             (a['source'] == 'sessions' and a['activity'] in ('historical', 'idle')) or
             (a['source'] == 'launcher' and a['activity'] == 'idle')
-            for a in row['associations']):
+            for a in row.get('associations', [])):
         return 'no confirmed idle or terminal evidence'
     if row.get('tool') and (not row.get('session') or row.get('session') == row.get('sourceId')):
         return 'unresolved agent session'
@@ -349,13 +393,12 @@ def prepare(row, records, sessions, boot, details):
             home = Path(env.get('CODEX_HOME') or home / '.codex')
             if row['role'] in ('server', 'daemon', 'supervisor'):
                 row['daemonMetadata'] = daemon_record(row, home, boot)
+            row['controlSocket'] = control_socket(row, home)
         row['instance'] = hashlib.sha256(os.fsencode(home)).hexdigest()[:16]
     if row['tool'] == 'codex':
-        names = row.get('_socketNames', set())
-        endpoint = row.get('_endpoint')
-        row['controlSocket'] = ('observed' if names and (not endpoint or endpoint in names) else
-                                'unavailable' if row.get('unavailable') or row.get('unresolvedSockets')
-                                else 'not observed')
+        row.setdefault('controlSocket', 'unavailable')
+        if row['role'] in ('server', 'daemon', 'supervisor'):
+            row.setdefault('daemonMetadata', 'unavailable')
     native_files(row)
     if row.get('requestedId'):
         associate(row, row['requestedId'], 'session-header' if row.get('sessionFile') else 'argv',
@@ -367,7 +410,7 @@ def prepare(row, records, sessions, boot, details):
             row['ambiguous'] = True
             continue
         state = data.get('activity')
-        if state not in ('active', 'idle') or now - when > 300:
+        if state not in ('active', 'idle') or not -1 <= now - when <= 300:
             state = 'observed'
         associate(row, data['sessionId'], 'launcher', state, when)
     matches = matching(row, sessions)

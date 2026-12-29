@@ -26,6 +26,7 @@ assert m['classify'](row,[])=='suspect'
 assert m['classify'](row,[session])=='orphan'
 for status in ('executed','error'):
     assert m['classify'](row,[dict(session,status=status)])=='orphan'
+row['associations']=[dict(source='sessions',activity='historical',sessionId='ses_123')]
 child=dict(row,pid=456,ppid=123,health='active')
 tree={123:row,456:child}
 assert not m['safe_tree'](row,tree)

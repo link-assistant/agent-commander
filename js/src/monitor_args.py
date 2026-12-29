@@ -26,6 +26,7 @@ SWITCHES = {
     '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '--full-auto',
     '--dangerously-skip-permissions', '--include-partial-messages', '--standalone',
     '--no-server', '--replay-user-messages', '--strict-mcp-config', '--use-existing-claude-oauth',
+    '--remote-control', '--analytics-default-enabled',
     '--checkpointing', '--all-files', '--yolo', '-y', '--ephemeral', '--all', '--oss',
 }
 
