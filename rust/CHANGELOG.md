@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.16.0] - 2026-12-29
+
+### Added
+
+- Add read-only macOS diagnostics, Pi discovery, and process-bound session and turn evidence to monitor-agent. Protect shared services and unresolved agents during Linux cleanup.
+
 ## [0.15.4] - 2026-12-29
 
 ### Fixed
