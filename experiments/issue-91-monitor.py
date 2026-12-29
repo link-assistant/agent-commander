@@ -33,10 +33,13 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(('127.0.0.1', 0), Handler
         with subprocess.Popen(['opencode', '-c', 'import time; time.sleep(10)',
                                '--session', 'ses_91'], executable=sys.executable) as child:
             try:
+                start = Path(f'/proc/{child.pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+                sessions = json.dumps([dict(tool='opencode', pid=child.pid, start=start,
+                                            sessionId='ses_91', status='running')])
                 for command in (['node', 'js/bin/monitor-agent.mjs'], ['rust/target/debug/monitor-agent']):
                     rows = json.loads(subprocess.check_output([
                         *command, '--pid', str(child.pid), '--db', str(db),
-                        '--port', str(server.server_port), '--json']))
+                        '--sessions', sessions, '--port', str(server.server_port), '--json']))
                     row, = rows
                     assert row['tool'] == 'opencode' and row['session'] == 'ses_91'
                     assert row['health'] == 'active' and row['api'] == 'busy'

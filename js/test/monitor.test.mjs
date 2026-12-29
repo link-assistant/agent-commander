@@ -18,10 +18,10 @@ import os,runpy,sqlite3,sys,tempfile,time
 from pathlib import Path
 m=runpy.run_path(sys.argv[1])
 for tool in m['TOOLS']:
-    assert m['identify']('node',['node','/bin/'+tool,'--resume','ses_123'])==(tool,'ses_123')
+    assert m['identify']('node',['node','/bin/'+tool])==(tool,None)
 assert m['identify']('bash',['bash','-c','echo claude'])==(None,None)
-row=dict(pid=123,ppid=1,state='S',session='ses_123',tool='opencode')
-session=dict(id='ses_123',status='completed')
+row=dict(pid=123,start='22',ppid=1,state='S',session='ses_123',tool='opencode')
+session=dict(sessionId='ses_123',status='completed',tool='opencode',pid=123,start='22')
 assert m['classify'](row,[])=='suspect'
 assert m['classify'](row,[session])=='orphan'
 for status in ('executed','error'):
@@ -52,7 +52,7 @@ with sqlite3.connect(':memory:') as db:
     assert 'prompt' not in row
     m['enrich'](db,row,True)
     assert row['prompt']=='input'
-    assert m['classify'](row,[session])=='active'
+    assert row['db']=='historical' and m['classify'](row,[session])!='active'
 with tempfile.TemporaryDirectory() as temp:
     home=Path(temp)
     transcript=home/'test.jsonl'
@@ -124,7 +124,7 @@ report=[rows[3],rows[5]]
 m['idle_actions'](args,report,rows,{4})
 assert all(r['action']=='protected' for r in report)
 m['idle_actions'](args,report,rows,set())
-assert rows[5]['action']=='would signal'
+assert rows[5]['action']=='protected'
 rows[3]['health']='active'
 m['idle_actions'](args,report,rows,set())
 assert rows[5]['action']=='protected'
@@ -155,7 +155,7 @@ with tempfile.NamedTemporaryFile(mode='w') as records:
 
 test(
   'monitor reads LiNo sessions, streams LiNo snapshots and preserves --json',
-  { skip: process.platform !== 'linux', timeout: 10000 },
+  { skip: process.platform === 'win32', timeout: 30000 },
   async (t) => {
     const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
     const { join } = await import('node:path');
@@ -193,3 +193,137 @@ test(
     assert.deepEqual(JSON.parse(run('--json')), []);
   }
 );
+
+const unix = {
+  skip: !['linux', 'darwin'].includes(process.platform),
+  timeout: 30000,
+};
+const worker = fileURLToPath(new URL('../src/monitor.py', import.meta.url));
+
+test('monitor protects services and verifies platform identities', unix, () => {
+  const fixtures = fileURLToPath(
+    new URL('../../experiments/issue-120-monitor.py', import.meta.url)
+  );
+  execFileSync('python3', ['-I', fixtures]);
+});
+
+test(
+  'monitor understands real launch arguments without returning prompts',
+  unix,
+  async () => {
+    const { launchArgs, allTools } =
+      await import('../src/connectors/native-args.mjs');
+    const { buildArgs: claude } = await import('../src/tools/claude.mjs');
+    const { buildArgs: qwen } = await import('../src/tools/qwen.mjs');
+    const prompt = '--resume=private';
+    const resume = 'thread123';
+    const cases = [
+      ['claude', ...claude({ prompt, resume })],
+      ['qwen', ...qwen({ prompt, resume })],
+      ...allTools.map((tool) => [
+        tool,
+        ...launchArgs({ tool, connector: 'print', resume }, 'json', prompt, []),
+      ]),
+    ];
+    const result = execFileSync(
+      'python3',
+      [
+        '-I',
+        '-c',
+        `
+import json,runpy,sys
+m=runpy.run_path(sys.argv[1])
+print(json.dumps([m['invocation'](args[0],args) for args in json.load(sys.stdin)]))
+`,
+        worker,
+      ],
+      { input: JSON.stringify(cases), encoding: 'utf8' }
+    );
+    assert.ok(!result.includes('private'));
+    for (const row of JSON.parse(result)) {
+      assert.equal(row.requestedId, resume, row.tool);
+      assert.equal(row.session, null);
+    }
+  }
+);
+
+test(
+  'launcher captures fresh sessions in the same directory and releases the records',
+  unix,
+  async () => {
+    const { startCommand } = await import('../src/executor.mjs');
+    const { parseNotation } = await import('../src/notation.mjs');
+    const cli = fileURLToPath(
+      new URL('../bin/monitor-agent.mjs', import.meta.url)
+    );
+    const children = [];
+    try {
+      for (const id of ['one', 'two']) {
+        let ready;
+        const output = new Promise((resolve) => {
+          ready = resolve;
+        });
+        const child = await startCommand(
+          `echo '{"type":"thread.started","thread_id":"${id}","prompt":"private"}{"type":"turn.started"}'; read -t 20 line`,
+          {
+            monitorTool: 'codex',
+            attached: false,
+            pipeStdin: true,
+            onStdout: ready,
+          }
+        );
+        children.push(child);
+        await output;
+      }
+      const flags = children.flatMap((child) => [
+        '--pid',
+        String(child.process.pid),
+      ]);
+      for (const format of [[], ['--json']]) {
+        const text = execFileSync(
+          'node',
+          [cli, ...flags, '--tree', '--sample', '0.01', ...format],
+          { encoding: 'utf8' }
+        );
+        assert.ok(!text.includes('private'));
+        const rows = parseNotation(text);
+        assert.deepEqual(rows.map((r) => r.session).sort(), ['one', 'two']);
+        for (const row of rows) {
+          assert.equal(row.activity, 'active');
+          assert.equal(row.associations[0].source, 'launcher');
+          assert.ok(row.start);
+        }
+      }
+    } finally {
+      for (const child of children) {
+        child.endStdin();
+        await child.waitForExit();
+      }
+    }
+  }
+);
+
+test('monitor recognizes session events from each native CLI', async () => {
+  const { emitted } = await import('../src/monitor-record.mjs');
+  const frames = [
+    { type: 'thread.started', thread_id: 'codex' },
+    { type: 'system', session_id: 'claude' },
+    { type: 'init', session_id: 'gemini' },
+    { type: 'result', session_id: 'qwen' },
+    { type: 'step_start', sessionID: 'opencode' },
+    { type: 'session_start', sessionId: 'agent' },
+    { event: 'result', result: { conversation_id: 'agy' } },
+    { type: 'session', id: 'pi' },
+  ];
+  assert.deepEqual(frames.map(emitted), [
+    'codex',
+    'claude',
+    'gemini',
+    'qwen',
+    'opencode',
+    'agent',
+    'agy',
+    'pi',
+  ]);
+  assert.equal(emitted({ type: 'message', id: 'private' }), undefined);
+});

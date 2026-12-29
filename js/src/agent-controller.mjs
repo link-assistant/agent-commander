@@ -903,6 +903,7 @@ export class AgentController {
       this.command,
       {
         attached,
+        monitorTool: tool,
         inheritStdio: inheritStdio && !this.protocolRun,
         pipeStdin: this.streamingInput,
         env,

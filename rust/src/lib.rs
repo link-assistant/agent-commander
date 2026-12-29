@@ -29,6 +29,7 @@ mod stdio_connector;
 pub use conversation::{conversation, conversation_with_reader};
 pub mod docker;
 mod isolation;
+mod monitor_record;
 mod prompt_files;
 use prompt_files::create_prompt_temp_dir;
 mod input_files;
@@ -680,7 +681,13 @@ impl Agent {
             } else if start_options.attached && tools::pi::interactive(&command_options) {
                 executor::start_interactive(&command, &child_env)
             } else {
-                start_command_with_env(&command, start_options.attached, live, &child_env).await
+                executor::start_monitored(
+                    &command,
+                    start_options.attached,
+                    live,
+                    &child_env,
+                    &self.options.tool,
+                )
             };
             let mut handle = match started.map_err(|e| e.to_string()) {
                 Ok(handle) => handle,

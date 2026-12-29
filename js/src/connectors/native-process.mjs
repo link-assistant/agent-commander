@@ -56,6 +56,7 @@ export async function openProcess(options, args, handlers) {
     stdio: 'pipe',
   });
 
+  options.observeProcess?.(child.pid);
   let closing = false;
   let closed = false;
   let stderr = '';

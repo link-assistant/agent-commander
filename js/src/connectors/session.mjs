@@ -1,3 +1,4 @@
+import { monitorRecord } from '../monitor-record.mjs';
 import { ConnectorError, deadline, diagnostic } from './diagnostics.mjs';
 import { requireFeatures, selectConnector } from './registry.mjs';
 
@@ -7,6 +8,7 @@ const unsupported = (message) => new ConnectorError('unsupported', message);
 /** A connection does not retain a transcript. Supply onEvent for streaming or recording. */
 class Session {
   #driver;
+  #monitor;
   #options;
   #abort;
   #closing;
@@ -24,6 +26,12 @@ class Session {
     this.#abort = abort;
     this.info = info;
     this.sessionId = options.resume;
+    // In-process SDKs and shared transports belong to the client host. An
+    // owned native adapter replaces that identity before receiving events.
+    options.observeProcess = (pid) => {
+      this.#monitor?.close();
+      this.#monitor = monitorRecord(options.tool, pid);
+    };
   }
 
   #emit = (event) => {
@@ -31,6 +39,10 @@ class Session {
       return;
     }
     this.sessionId = event.sessionId ?? this.sessionId;
+    if (this.info.id !== 'queue') {
+      this.#monitor ??= monitorRecord(this.#options.tool, process.pid);
+      this.#monitor?.publish(event);
+    }
     this.turnId = event.turnId ?? this.turnId;
     if (event.type === 'complete' && !event.queued) {
       this.#complete = event;
@@ -75,6 +87,10 @@ class Session {
         throw this.#failure;
       }
       this.sessionId = this.#driver.sessionId ?? this.sessionId;
+      if (this.#driver.sessionId && this.#driver.sessionId !== options.resume) {
+        this.#monitor ??= monitorRecord(options.tool, process.pid);
+        this.#monitor?.publish({ sessionId: this.#driver.sessionId });
+      }
       this.info = {
         ...this.info,
         version: this.#driver.version ?? this.info.version,
@@ -241,6 +257,7 @@ class Session {
   close() {
     if (!this.#closing) {
       clearTimeout(this.#timer);
+      this.#monitor?.close();
       this.#reject?.(this.#failure ?? closed());
       this.#closing = Promise.resolve().then(async () => {
         this.#abort.abort();

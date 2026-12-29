@@ -1,0 +1,166 @@
+//! Publish only process identity and native session/turn metadata while a pipe is open.
+use crate::streaming::{JsonRecordEvent, JsonRecordScanner};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+#[cfg(target_os = "linux")]
+fn identity(pid: u32) -> Option<Value> {
+    let fields = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let start = fields.rsplit_once(')')?.1.split_whitespace().nth(19)?;
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(json!({"start":start, "boot":boot.trim()}))
+}
+
+#[cfg(target_os = "macos")]
+fn identity(pid: u32) -> Option<Value> {
+    let output = std::process::Command::new("python3")
+        .args(["-I", "-c", include_str!("monitor_os.py"), &pid.to_string()])
+        .output()
+        .ok()?;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+const fn identity(_: u32) -> Option<Value> {
+    None
+}
+
+pub struct Record {
+    path: PathBuf,
+    data: Value,
+    scanner: JsonRecordScanner,
+}
+
+impl Record {
+    pub(crate) fn new(pid: Option<u32>, tool: Option<&str>) -> Option<Self> {
+        let tool = tool?;
+        let pid = pid?;
+        let mut data = identity(pid)?;
+        data["tool"] = json!(tool);
+        data["pid"] = json!(pid);
+        let dir = PathBuf::from(std::env::var_os("HOME")?).join(".agent-commander/monitor");
+        let path = dir.join(format!("{pid}-{}-rust.json", std::process::id()));
+        Some(Self {
+            path,
+            data,
+            scanner: JsonRecordScanner::new(),
+        })
+    }
+
+    pub(crate) fn write(&mut self, bytes: &[u8]) {
+        for event in self.scanner.write(&String::from_utf8_lossy(bytes)) {
+            if let JsonRecordEvent::Json { value, .. } = event {
+                self.observe(&value);
+            }
+        }
+    }
+
+    fn observe(&mut self, frame: &Value) {
+        let id = [
+            "/thread_id",
+            "/session_id",
+            "/sessionID",
+            "/sessionId",
+            "/conversation_id",
+            "/result/conversation_id",
+            "/data/session_id",
+            "/result/thread/id",
+            "/params/threadId",
+        ]
+        .iter()
+        .find_map(|key| frame.pointer(key).and_then(Value::as_str))
+        .or_else(|| {
+            (frame["type"] == "session")
+                .then(|| frame["id"].as_str())
+                .flatten()
+        })
+        .or_else(|| self.data["sessionId"].as_str());
+        let Some(id) = id.filter(|s| {
+            !s.is_empty()
+                && s.len() <= 128
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        }) else {
+            return;
+        };
+        let kind = frame["method"]
+            .as_str()
+            .or_else(|| frame["type"].as_str())
+            .or_else(|| frame["event"].as_str());
+        let activity = match kind {
+            Some(
+                "turn/started" | "turn.started" | "turn_start" | "agent_start" | "message_start"
+                | "turn" | "tool" | "partial" | "step_start",
+            ) => "active",
+            Some(
+                "turn/completed" | "turn.completed" | "turn.failed" | "agent_end" | "complete"
+                | "idle" | "session_idle",
+            ) => "idle",
+            Some("result")
+                if frame["parent_tool_use_id"].is_null() && self.data["tool"] != "agent" =>
+            {
+                "idle"
+            }
+            _ if self.data["sessionId"] == id => return,
+            _ => "observed",
+        };
+        if self.data["sessionId"] == id && self.data["activity"] == activity {
+            return;
+        }
+        self.data["sessionId"] = json!(id);
+        self.data["activity"] = json!(activity);
+        #[cfg(unix)]
+        let _ = self.publish();
+    }
+
+    #[cfg(unix)]
+    fn publish(&self) -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        if let Some(dir) = self.path.parent() {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)?;
+        }
+        let tmp = self.path.with_extension("tmp");
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        file.write_all(&serde_json::to_vec(&self.data)?)?;
+        std::fs::rename(tmp, &self.path)
+    }
+}
+
+impl Drop for Record {
+    fn drop(&mut self) {
+        if self.data["sessionId"].is_string() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publish_only_emitted_metadata_until_pipe_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("entry.json");
+        let mut record = Record::new(Some(std::process::id()), Some("codex")).unwrap();
+        record.path = path.clone();
+        record.write(br#"{"type":"thread.started","thread_"#);
+        record.write(br#"id":"thread123","prompt":"private"}{"type":"turn.started"}"#);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("private"));
+        let data: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(data["sessionId"], "thread123");
+        assert_eq!(data["activity"], "active");
+        assert!(data["start"].is_string());
+        drop(record);
+        assert!(!path.exists());
+    }
+}

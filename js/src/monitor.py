@@ -1,5 +1,8 @@
-"""Linux process diagnostics shared by both monitor-agent entry points."""
+"""Read-only Linux and macOS process diagnostics and Linux maintenance shared by both monitor-agent entry points."""
 import argparse
+import hashlib
+import runpy
+import stat
 import http.client
 import json
 import os
@@ -14,65 +17,23 @@ import time
 import tempfile
 import fcntl
 
-TOOLS = {'claude', 'codex', 'agent', 'gemini', 'qwen', 'opencode', 'agy', 'antigravity'}
+# Cargo embeds these modules before this file. The npm worker runs under
+# python -I, so load only the two siblings of this installed script.
+if 'process_table' not in globals():
+    for module in ('monitor_args', 'monitor_os'):
+        namespace = runpy.run_path(str(Path(__file__).with_name(module + '.py')))
+        globals().update({k: v for k, v in namespace.items() if not k.startswith('_')})
+
 DATA = Path(os.getenv('XDG_DATA_HOME') or Path.home() / '.local/share')
 TERMINAL = {'executed', 'error', 'completed', 'failed', 'cancelled', 'canceled', 'stopped', 'finished'}
 
 
-def identify(name, args):
-    candidates = [name]
-    if args:
-        candidates.append(Path(args[0]).name)
-        if candidates[-1] in ('node', 'bun', 'deno') and len(args) > 1:
-            script = Path(args[1])
-            candidates.append(script.stem)
-            if script.stem in ('cli', 'index'):
-                candidates.extend(part.removesuffix('-code').removesuffix('-cli')
-                                  for part in script.parts[-4:-1])
-    tool = next((c for c in candidates if c in TOOLS), None)
-    if not tool:
-        return None, None
-    for i, arg in enumerate(args):
-        if arg in ('--','--print','-p') or arg.startswith('--print='):
-            break
-        key, _, value = arg.partition('=')
-        if key in ('--resume', '--session', '--session-id', '--conversation') or (
-                tool in ('opencode', 'agent') and key == '-s') or (
-                tool == 'codex' and key == 'resume'):
-            value = value or (args[i + 1] if i + 1 < len(args) else '')
-            if re.fullmatch(r'\w[\w-]{3,127}', value):
-                return tool, value
-    return tool, None
-
-
 def processes():
-    # Never report full command lines or environment variables.
-    lines = subprocess.check_output(
-        ['ps', '-u', str(os.getuid()), '-o', 'pid=,ppid=,pcpu=,pmem=,etimes=,stat=,comm='],
-        env={**os.environ, 'LC_ALL': 'C'}, text=True, errors='replace')
-    rows = {}
-    for line in lines.splitlines():
-        pid, parent, cpu, mem, age, state, name = line.split(None, 6)
-        root = Path('/proc') / pid
-        try:
-            args = (root / 'cmdline').read_bytes().decode(errors='replace').split('\0')
-            stat = (root / 'stat').read_bytes().rsplit(b')', 1)[1].split()
-            start = stat[19].decode()
-            if int(stat[1]) != int(parent):
-                continue
-        except (OSError, UnicodeError, IndexError):
-            continue
-        tool, session = identify(name, args)
-        if (args and Path(args[0]).name in ('node', 'bun', 'deno') and len(args) > 1
-                and args[1].startswith('/')):
-            launcher = Path(args[1]).name
-        else:
-            launcher = None
-        rows[int(pid)] = dict(pid=int(pid), ppid=int(parent), cpu=float(cpu),
-                              mem=float(mem), uptime=int(age), state=state,
-                              tool=tool, session=session, start=start, name=name, launcher=launcher,
-                              _ticks=int(stat[11])+int(stat[12]), _time=time.monotonic())
-    return rows
+    return process_table(invocation)
+
+
+def born(row):
+    return str(row.get('start') or '0').split(':')[-1]
 
 
 def ancestors(row, rows):
@@ -81,28 +42,30 @@ def ancestors(row, rows):
         seen.add(row['pid'])
         yield row
         parent = rows.get(row['ppid'])
-        if parent and int(parent.get('start', 0)) > int(row.get('start', 0)):
+        if parent and float(born(parent)) > float(born(row)):
             break
         row = parent
 
 
 def enrich(db, row, details):
     """Only trust an exact session ID. Never attribute a nearby run by time."""
-    sid = row['session']
+    sid = row['session'] or row.get('requestedId')
     if not sid:
         return
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     for table in ('session_v2', 'session'):
         if table in tables:
-            entry = db.execute(f'SELECT title FROM {table} WHERE id=?', (sid,)).fetchone()
+            field = 'title' if details else '1'
+            entry = db.execute(f'SELECT {field} FROM {table} WHERE id=?', (sid,)).fetchone()
             if entry and details:
                 row['title'] = str(entry[0])[:80]
             if entry:
+                row['storage'] = 'historical'
                 break
     if 'event' in tables:
         active = db.execute('SELECT 1 FROM event WHERE aggregate_id=? AND rowid>'
                             '(SELECT max(rowid)-20000 FROM event) LIMIT 1', (sid,)).fetchone()
-        row['db'] = 'active' if active else 'quiet'
+        row['db'] = 'historical' if active else 'quiet'
     for table in ('session_message', 'message'):
         if table not in tables:
             continue
@@ -123,7 +86,11 @@ def enrich(db, row, details):
                     if text:
                         row['prompt'] = str(text)[:160]
                     break
-        for mid, raw in db.execute(f'SELECT id,data FROM {table} WHERE {col}=? ORDER BY rowid DESC LIMIT 10', (sid,)):
+        # Select only assistant status fields by default, never fetch message bodies.
+        fields = 'data' if details else (
+            "json_object('role',json_extract(data,'$.role'),'finish',json_extract(data,'$.finish'),"
+            "'error',json_extract(data,'$.error'))")
+        for mid, raw in db.execute(f'SELECT id,{fields} FROM {table} WHERE {col}=? AND json_valid(data) ORDER BY rowid DESC LIMIT 10', (sid,)):
             try:
                 msg = json.loads(raw)
             except (ValueError, TypeError):
@@ -132,7 +99,9 @@ def enrich(db, row, details):
                 continue
             error = msg.get('error')
             row['stop'] = (error.get('name') if isinstance(error, dict) else None) or (
-                'error' if error else msg.get('finish', 'ok'))
+                'error' if error else msg.get('finish') or 'ok')
+            if not details and not re.fullmatch('[A-Za-z_-]{1,40}', str(row['stop'])):
+                row['stop'] = 'error'
             if details:
                 parts = msg.get('parts') or []
                 if not parts and 'part' in tables:
@@ -157,25 +126,295 @@ def status(port):
     return None
 
 
+SERVICES = {'server', 'daemon', 'supervisor', 'client', 'connector'}
+
+
+def read_metadata(path, header=False, limit=16384):
+    # Refuse devices, FIFOs and symlinks, including user-supplied Pi paths.
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as file:
+        info = os.fstat(file.fileno())
+        if info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode):
+            raise PermissionError
+        data = json.loads(file.readline(limit) if header else file.read(limit))
+        if not isinstance(data, dict):
+            raise ValueError
+        return data, info.st_mtime
+
+
+def boot_id():
+    try:
+        if sys.platform == 'darwin':
+            return subprocess.check_output(['/usr/sbin/sysctl', '-n', 'kern.bootsessionuuid'],
+                                           text=True).strip()
+        return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def daemon_record(row, home, boot):
+    updater = row['role'] == 'supervisor'
+    path = home / 'app-server-daemon' / ('app-server-updater.pid' if updater else 'app-server.pid')
+    try:
+        meta, when = read_metadata(path)
+        row['metadataAt'] = when
+        native = meta.get('processIdentity') or meta.get('linuxProcessIdentity') or {}
+        if not isinstance(native, dict):
+            raise ValueError
+        if 'startSeconds' in native:
+            start = f"macos:{native['startSeconds']}.{int(native['startMicroseconds']):06}"
+        else:
+            start = str(native.get('startTicks', meta.get('start')))
+        if meta.get('pid') != row['pid'] or start != row['start']:
+            return 'unverified' if start == 'None' else 'stale'
+        if 'bootId' in native and (not boot or native['bootId'] != boot):
+            return 'stale'
+        if 'uniqueId' in native:
+            info = ctypes.create_string_buffer(56)
+            if sys.platform != 'darwin' or ctypes.CDLL('/usr/lib/libproc.dylib').proc_pidinfo(
+                    row['pid'], 17, 1, info, len(info)) != len(info):
+                return 'unverified'
+            if struct.unpack_from('Q', info, 16)[0] != native['uniqueId']:
+                return 'stale'
+        return 'verified'
+    except (OSError, KeyError, ValueError, TypeError):
+        return 'unavailable'
+
+
+def native_files(row):
+    """An open transcript is historical context, never proof of a turn."""
+    tool = row['tool']
+    files = row.get('_files', set())
+    requested = None
+    if tool == 'pi' and row.get('_sessionFile'):
+        path = Path(row['_sessionFile'])
+        if not path.is_absolute() and row.get('_cwd'):
+            path = row['_cwd'] / path
+        if path.is_absolute():
+            requested = Path(os.path.normpath(path))
+            files = files | {requested}
+        else:
+            row['storage'] = 'unavailable'
+    for path in files:
+        sid = None
+        try:
+            if tool == 'pi' and (path == requested or (path.suffix == '.jsonl' and 'sessions' in path.parts)):
+                header, when = read_metadata(path, header=True)
+                if header.get('type') != 'session':
+                    continue
+                sid = header.get('id')
+                if path == requested:
+                    if valid_id(sid):
+                        row['sourceId' if row['request'] == 'fork' else 'requestedId'] = sid
+            elif tool == 'gemini' and 'chats' in path.parts and path.suffix == '.jsonl':
+                header, when = read_metadata(path, header=True)
+                sid = header.get('sessionId')
+            else:
+                if tool == 'codex' and path.name.startswith('rollout-') and path.suffix == '.jsonl':
+                    match = re.search(r'([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$', path.stem)
+                    sid = match and match[1]
+                elif tool == 'claude' and 'projects' in path.parts and path.suffix == '.jsonl':
+                    sid = path.stem
+                elif tool in ('gemini', 'qwen') and 'chats' in path.parts:
+                    sid = path.stem if not path.stem.startswith('session-') else None
+                elif tool in ('agent', 'opencode') and 'session' in path.parts and path.suffix in ('.json', '.lino'):
+                    sid = path.stem
+                elif tool in ('agy', 'antigravity') and 'conversations' in path.parts and path.suffix == '.pb':
+                    sid = path.stem
+                if not sid:
+                    continue
+                when = path.stat().st_mtime
+            if valid_id(sid):
+                associate(row, sid, 'session-file', 'historical', when)
+        except (OSError, ValueError, TypeError):
+            row['storage'] = 'unavailable'
+
+
+def associate(row, sid, source, activity, when, peer=None):
+    item = dict(sessionId=sid, source=source, activity=activity, observedAt=when)
+    if peer:
+        item['peerPid'] = peer
+    if item not in row['associations']:
+        row['associations'].append(item)
+
+
+def canonical(tool):
+    return 'agy' if tool == 'antigravity' else tool
+
+
+def matching(row, sessions):
+    """Single trust boundary for resolution, private excerpts and both cleanup paths."""
+    matches = []
+    sid = row.get('session')
+    unbound = set()
+    for record in sessions:
+        key = record.get('sessionId') or record.get('id') or record.get('uuid')
+        if not valid_id(key) or not row.get('start'):
+            continue
+        if record.get('pid') != row['pid'] or str(record.get('start')) != row['start']:
+            if record.get('pid') == row['pid'] or 'pid' not in record:
+                unbound.add(key)
+            continue
+        if (record.get('sessionId') != key or
+                ('tool' in record and canonical(record['tool']) != canonical(row['tool'])) or
+                ('instance' in record and record['instance'] != row.get('instance')) or
+                key == row.get('sourceId') or record.get('inferred') or record.get('ambiguous') or
+                record.get('source') in ('fork', 'fork-source', 'argv', 'alias', 'parent') or
+                (sid and key != sid and row.get('role') not in SERVICES)):
+            row['ambiguous'] = True
+            continue
+        if 'observedAt' in record:
+            when = record['observedAt']
+            if not isinstance(when, (int, float)) or not -1 <= time.time() - when <= 300:
+                row['ambiguous'] = True
+                continue
+        matches.append((key, record))
+    if unbound.intersection({sid, *(key for key, _ in matches)}):
+        row['ambiguous'] = True
+    if len(matches) > 1 and row.get('role') not in SERVICES:
+        row['ambiguous'] = True
+    return matches
+
+
+def terminal(record):
+    return not record.get('live') and isinstance(record.get('status'), str) and record['status'] in TERMINAL
+
+
 def classify(row, sessions):
-    matches = [s for s in sessions if row['session'] and
-               row['session'] == (s.get('sessionId') or s.get('id') or s.get('uuid'))]
+    matches = matching(row, sessions)
     if row['state'].startswith('Z'):
         return 'zombie'
-    if row.get('api') in ('busy', 'retry') or row.get('db') == 'active' or any(
-            s.get('live') or s.get('status') not in TERMINAL for s in matches):
+    if (row.get('api') in ('busy', 'retry') or row.get('activity') == 'active' or
+            any(not terminal(s) for _, s in matches)):
         return 'active'
-    if row['ppid'] == 1 and not row.get('inferred'):
-        return 'orphan' if matches else 'suspect'
+    if row['ppid'] == 1 and not row.get('inferred') and row.get('role') not in SERVICES:
+        confirmed = (len(matches) == 1 and matches[0][0] == row.get('session') and
+                     matches[0][1].get('tool') and not blocked(row))
+        return 'orphan' if confirmed else 'suspect'
     if row['state'].startswith(('D', 'T')) or row.get('stop') not in (None, 'ok', 'stop', 'length'):
         return 'suspect'
     return 'unknown'
 
 
+def blocked(row):
+    if row.get('role') in SERVICES:
+        return 'service or attached client'
+    if row.get('listening') or row.get('peers'):
+        return 'listener or connected peer'
+    if row.get('unavailable') or row.get('unresolvedSockets'):
+        return 'incomplete process or socket evidence'
+    if row.get('ambiguous') or row.get('inferred') or row.get('activity') == 'active':
+        return 'ambiguous, inferred or active session'
+    if row.get('tool') and row.get('associations') and not any(
+            (a['source'] == 'sessions' and a['activity'] in ('historical', 'idle')) or
+            (a['source'] == 'launcher' and a['activity'] == 'idle')
+            for a in row['associations']):
+        return 'no confirmed idle or terminal evidence'
+    if row.get('tool') and (not row.get('session') or row.get('session') == row.get('sourceId')):
+        return 'unresolved agent session'
+
+
+def launches(rows, boot):
+    records = {}
+    try:
+        for path in (Path.home() / '.agent-commander/monitor').glob('*.json'):
+            try:
+                pid = int(path.name.split('-', 1)[0])
+                if pid not in rows or not rows[pid].get('start'):
+                    continue
+                data, when = read_metadata(path)
+                if (boot and data.get('pid') == pid and data.get('start') == rows[pid]['start'] and
+                        data.get('boot') == boot and data.get('tool') in TOOLS and
+                        valid_id(data.get('sessionId'))):
+                    records.setdefault(pid, []).append((data, when))
+            except (ValueError, TypeError, OSError):
+                continue
+    except OSError:
+        pass
+    return records
+
+
+def prepare(row, records, sessions, boot, details):
+    now = time.time()
+    row.update(observedAt=now, associations=[], role=row.get('role', 'process'))
+    env = row.get('_env', {})
+    if env.get('HOME') or env.get('CODEX_HOME'):
+        home = Path(env.get('HOME', '/'))
+        if row['tool'] == 'claude':
+            home = Path(env.get('CLAUDE_CONFIG_DIR') or home / '.claude')
+        if row['tool'] in ('opencode', 'agent'):
+            home = Path(env.get('XDG_DATA_HOME') or home / '.local/share')
+        if row['tool'] == 'codex':
+            home = Path(env.get('CODEX_HOME') or home / '.codex')
+            if row['role'] in ('server', 'daemon', 'supervisor'):
+                row['daemonMetadata'] = daemon_record(row, home, boot)
+        row['instance'] = hashlib.sha256(os.fsencode(home)).hexdigest()[:16]
+    if row['tool'] == 'codex':
+        names = row.get('_socketNames', set())
+        endpoint = row.get('_endpoint')
+        row['controlSocket'] = ('observed' if names and (not endpoint or endpoint in names) else
+                                'unavailable' if row.get('unavailable') or row.get('unresolvedSockets')
+                                else 'not observed')
+    native_files(row)
+    if row.get('requestedId'):
+        associate(row, row['requestedId'], 'session-header' if row.get('sessionFile') else 'argv',
+                  'requested', now)
+    if row.get('sourceId'):
+        associate(row, row['sourceId'], 'fork-source', 'historical', now)
+    for data, when in records:
+        if canonical(data['tool']) != canonical(row['tool']):
+            row['ambiguous'] = True
+            continue
+        state = data.get('activity')
+        if state not in ('active', 'idle') or now - when > 300:
+            state = 'observed'
+        associate(row, data['sessionId'], 'launcher', state, when)
+    matches = matching(row, sessions)
+    for key, record in matches:
+        if terminal(record):
+            state = 'historical'
+        elif record.get('status') == 'idle':
+            state = 'idle'
+        elif record.get('live') or record.get('status') in ('active', 'busy', 'running', 'retry'):
+            state = 'active'
+        else:
+            state = 'observed'
+        associate(row, key, 'sessions', state, record.get('observedAt', now))
+    ids = {a['sessionId'] for a in row['associations'] if a['source'] in ('launcher', 'sessions')}
+    if row.get('session'):
+        ids.add(row['session'])
+    if row.get('request') == 'fork' and not row.get('sourceId') and not records and ids:
+        row['ambiguous'] = True
+    if row.get('request') == 'fork' and row.get('sourceId') in ids:
+        row['ambiguous'] = True
+    if len(ids) > 1 and row['role'] not in SERVICES:
+        row['ambiguous'] = True
+    if len(ids) == 1 and not row.get('ambiguous'):
+        row['session'] = ids.pop()
+        if details and not row.get('inferred') and len(matches) == 1 and isinstance(matches[0][1].get('prompt'), str):
+            row['prompt'] = matches[0][1]['prompt'][:160]
+    elif row.get('ambiguous'):
+        row['session'] = None
+
+
+def activity(row):
+    states = {a['activity'] for a in row['associations']}
+    if row.get('ambiguous'):
+        return 'ambiguous'
+    if 'active' in states or row.get('api') in ('busy', 'retry'):
+        return 'active'
+    if row.get('api') == 'idle' or 'idle' in states:
+        return 'connected-idle' if row.get('peers') or row['role'] in SERVICES else 'idle'
+    if 'historical' in states or row.get('storage') == 'historical' or row.get('db') == 'historical':
+        return 'historical'
+    return 'unavailable'
+
+
 def safe_tree(row, rows):
     targets = [p for p in rows.values() if row in ancestors(p, rows)]
     for target in targets:
-        if target['pid'] in (1, os.getpid()):
+        if target['pid'] in (1, os.getpid()) or blocked(target):
             return []
         if target is not row:
             if target.get('health') == 'active' or (target['tool'] and target['session'] != row['session']):
@@ -183,7 +422,7 @@ def safe_tree(row, rows):
     return targets
 
 
-def signal_tree(row, targets, sig, idle=False):
+def signal_tree(row, targets, sig, refresh, idle=False, excluded=()):
     # Pin process identity across the final check and signal. Never kill a
     # whole shared shell group or use an unverified PID fallback.
     handles = {}
@@ -191,9 +430,16 @@ def signal_tree(row, targets, sig, idle=False):
         for target in targets:
             handles[target['pid']] = os.pidfd_open(target['pid'])
         fresh = processes()
+        if not refresh:
+            return []
+        refresh(fresh)
+        root = fresh.get(row['pid'])
+        if not root or any(p.get('health') == 'active' or p.get('role') in SERVICES
+                           for p in ancestors(root, fresh)):
+            return []
         if not idle:
             current_root = fresh.get(row['pid'])
-            if not current_root or current_root['ppid'] != 1:
+            if not current_root or current_root['ppid'] != 1 or current_root.get('health') != 'orphan':
                 return []
             current_tree = {p['pid'] for p in fresh.values() if current_root in ancestors(p, fresh)}
             if current_tree != set(handles):
@@ -203,9 +449,10 @@ def signal_tree(row, targets, sig, idle=False):
             return []
         for target in targets:
             current = fresh.get(target['pid'])
-            if not current or any(current[k] != target[k] for k in ('start','ppid','tool','name','launcher')):
+            if not current or protected(current, fresh, excluded) or any(current[k] != target[k] for k in ('start','ppid','tool','name','launcher')):
                 return []
-            if current['session'] != target.get('native_session', target['session']):
+            if blocked(current) or any(current.get(k) != target.get(k) for k in
+                                       ('session', 'role', 'instance', 'requestedId', 'sourceId', 'health')):
                 return []
         for fd in handles.values():
             signal.pidfd_send_signal(fd, sig)
@@ -325,17 +572,18 @@ def identity(row):
 def measure(rows, previous):
     for pid, row in rows.items():
         old = previous.get(pid)
-        if old and identity(old) == identity(row) and all(
+        if row['start'] and old and identity(old) == identity(row) and all(
                 old.get(k) == row.get(k) for k in ('ppid', 'name', 'launcher', 'tool')):
             elapsed = row['_time'] - old['_time']
             ticks = row['_ticks'] - old['_ticks']
             if elapsed > 0 and ticks >= 0:
-                row['recentCpu'] = ticks * 100 / os.sysconf('SC_CLK_TCK') / elapsed
+                row['recentCpu'] = ticks * 100 / (1 if sys.platform == 'darwin' else os.sysconf('SC_CLK_TCK')) / elapsed
 
 
 def node(row):
     return {k: row[k] for k in ('pid', 'start', 'ppid', 'name', 'launcher', 'tool', 'session',
-                                'prompt', 'title', 'message', 'health', 'inferred') if k in row}
+                                'prompt', 'title', 'message', 'health', 'inferred', 'role', 'activity',
+                                'associations', 'observedAt', 'ambiguous', 'unavailable', 'missing', 'instance') if k in row}
 
 
 def trace(report, rows, history):
@@ -348,12 +596,16 @@ def trace(report, rows, history):
         path = list(ancestors(row, rows))[1:]
         path.reverse()
         row['ancestors'] = list(map(node, path))
+        if not row['start']:
+            continue
         record = history.setdefault(identity(row), {})
         row['new'] = 'origin' not in record
         origin = record.setdefault('origin', row['ancestors'])
         if list(map(identity, origin)) != list(map(identity, row['ancestors'])):
             row['firstAncestors'] = origin
         for parent in path:
+            if not parent['start']:
+                continue
             key = identity(parent)
             counter = history.setdefault(key, {})
             counter['observed'] = counter.get('observed', 0) + int(row['new'])
@@ -377,20 +629,33 @@ def protected(row, rows, excluded):
     return any(p['pid'] in excluded for p in ancestors(row, rows))
 
 
-def idle_actions(args, report, rows, excluded):
-    parents = {r['ppid'] for r in rows.values()} | {os.getpid()}
+def idle_actions(args, report, rows, excluded, refresh=None):
+    parents = {r['ppid'] for r in rows.values()} | {os.getpid(), 1}
     remaining = args.kill_idle
-    excluded.update(p['pid'] for p in rows.values() if p.get('health') == 'active')
+    excluded.update(p['pid'] for p in rows.values() if p.get('health') == 'active' or p.get('role') in SERVICES)
     for row in sorted(report, key=deadness):
-        if row.get('recentCpu', float('inf')) > args.max_cpu or row['uptime'] < args.min_age:
+        reason = blocked(row)
+        if protected(row, rows, excluded):
+            reason = reason or 'active, service or explicitly protected subtree'
+        elif row['pid'] in parents:
+            reason = 'parent or monitor process'
+        elif row['health'] in ('active', 'zombie'):
+            reason = row['health']
+        elif not reason and row.get('recentCpu', float('inf')) > args.max_cpu:
+            reason = 'unsampled or above CPU limit'
+        elif not reason and row['uptime'] < args.min_age:
+            reason = 'below minimum age'
+        elif not reason and not remaining:
+            reason = 'selection limit reached'
+        if reason:
+            row.update(action='protected', reason=reason)
             continue
-        if (row['health'] in ('active', 'zombie') or row['pid'] in parents or
-                row['pid'] == 1 or protected(row, rows, excluded)):
-            row['action'] = 'protected'
-        elif remaining:
-            row['action'] = (signal_tree(row, [row], getattr(signal, args.signal), idle=True)
-                             if args.apply else 'would signal') or 'changed'
-            remaining -= 1
+        row.update(action='would signal', reason='idle leaf within CPU and age limits')
+        if args.apply:
+            row['action'] = signal_tree(row, [row], getattr(signal, args.signal), refresh, idle=True, excluded=excluded)
+            if not row['action']:
+                row.update(action='changed', reason='identity, task, peers or process tree changed')
+        remaining -= 1
 
 
 def positive(value):
@@ -422,18 +687,21 @@ def main():
     parser.add_argument('--verbose', action='store_true')
     parser.add_argument('--pid', action='append', type=int)
     parser.add_argument('--sessions', help='Hive Mind session array in LiNo or JSON, inline or file')
-    parser.add_argument('--db', type=Path, default=DATA/'opencode/opencode.db')
+    parser.add_argument('--db', type=Path)
     parser.add_argument('--details', action='store_true', help='include private title, prompt and message excerpts')
     parser.add_argument('--port', type=int, help='local OpenCode server port')
     parser.add_argument('--kill-orphaned-agents', action='store_true')
     parser.add_argument('--signal', choices=['SIGTERM','SIGINT','SIGKILL'], default='SIGTERM')
     parser.add_argument('--prune-snapshots', action='store_true')
     parser.add_argument('--repair-claude', type=Path, metavar='TRANSCRIPT.jsonl')
-    parser.add_argument('--update', choices=sorted(TOOLS), action='append')
+    parser.add_argument('--update', choices=sorted(TOOLS - {'pi'}), action='append')
     parser.add_argument('--apply', action='store_true', help='execute requested maintenance (default dry run)')
     args = parser.parse_args()
-    if not Path('/proc/self/stat').exists():
-        parser.error('requires Linux procfs and procps')
+    if sys.platform == 'darwin':
+        if args.kill_idle or args.kill_orphaned_agents or args.update or args.prune_snapshots or args.repair_claude or args.apply:
+            parser.error('macOS supports read-only diagnostics only')
+    elif not sys.platform.startswith('linux') or not Path('/proc/self/stat').exists():
+        parser.error('requires macOS or Linux procfs and procps')
     if args.kill_orphaned_agents and not args.sessions:
         parser.error('orphan cleanup requires --sessions')
     if args.port is not None and not 1 <= args.port <= 65535:
@@ -477,80 +745,132 @@ def notation(op, data):
     return reply['value']
 
 
-def snapshot(args, parser, rows, history):
+def inspect_rows(args, parser, rows):
     sessions = []
     if args.sessions:
         text = args.sessions if args.sessions.lstrip().startswith(('(', '[')) else Path(args.sessions).read_text(encoding='utf-8')
         sessions = notation('parse', text) if args.host_notation else json.loads(text)
-    if not isinstance(sessions,list) or not all(isinstance(s,dict) for s in sessions):
+    if not isinstance(sessions, list) or not all(isinstance(s, dict) for s in sessions):
         parser.error('expected a LiNo or JSON array of task records')
-    report = []
-    db = api = None
-    def warn(exc):
-        if args.verbose:
-            print(type(exc).__name__, str(exc), file=sys.stderr)
-    try:
-        if args.port:
-            try:
-                api = status(args.port)
-            except (OSError, ValueError, http.client.HTTPException) as exc:
-                warn(exc)
-        for row in rows.values():
-            if (not row['tool'] and row['pid'] not in (args.pid or [])
-                    and row['name'] not in (args.name or []) and not sessions):
-                continue
-            if not row['session']:
-                # A trusted process snapshot can identify fresh runs without
-                # --resume. Bind both PID and /proc start ticks to avoid reuse.
-                ids = {s['sessionId'] for s in sessions
-                       if s.get('pid') == row['pid'] and str(s.get('start')) == row['start']
-                       and isinstance(s.get('sessionId'), str) and s['sessionId']}
-                if len(ids) == 1:
-                    row.update(session=ids.pop(), native_session=None)
-                # Inherit only through a matching native launcher, never by
-                # nearest timestamp. Inferred identities cannot authorize signals.
-                parent = rows.get(row['ppid'])
-                if (row['tool'] and not row['session'] and parent and parent['tool'] == row['tool']
-                        and parent['session'] and not parent.get('inferred')):
-                    row.update(session=parent['session'], inferred=True, native_session=None)
-            if args.details and row['session']:
-                prompts = {s['prompt'] for s in sessions if s.get('sessionId') == row['session']
-                           and isinstance(s.get('prompt'), str)}
-                if len(prompts) == 1:
-                    row['prompt'] = prompts.pop()[:160]
-            if row['tool'] == 'opencode':
-                if api is not None and row['session']:
-                    entry = api.get(row['session'], {'type':'idle'})
-                    if isinstance(entry, dict):
-                        row['api'] = entry.get('type')
+    boot = boot_id()
+    records = launches(rows, boot)
+    for pid, entries in records.items():
+        row = rows[pid]
+        if not row['tool']:
+            row.update(tool=entries[0][0]['tool'], role='connector')
+    selected = {pid for pid, row in rows.items() if row['tool'] or pid in (args.pid or [])
+                or row['name'] in (args.name or [])}
+    selected.update(s['pid'] for s in sessions if isinstance(s.get('pid'), int) and s['pid'] in rows)
+    if args.kill_orphaned_agents:
+        selected.update(rows)
+    if selected:
+        observe_files(rows, selected)
+    api = None
+    if args.port:
+        try:
+            api = status(args.port)
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            if args.verbose:
+                print('status unavailable', type(exc).__name__, file=sys.stderr)
+    for pid in selected:
+        row = rows[pid]
+        prepare(row, records.get(pid, []), sessions, boot, args.details)
+        if row['tool'] == 'opencode' and not row.get('ambiguous'):
+            key = row['session'] or row.get('requestedId')
+            if args.port and api is None:
+                row['unavailable'] = 'status lookup failed'
+            if api is not None and key:
+                entry = api.get(key)
+                if isinstance(entry, dict) and entry.get('type') in ('busy', 'retry', 'idle'):
+                    row['api'] = entry['type']
+                    associate(row, key, 'opencode-api', 'idle' if entry['type'] == 'idle' else 'active',
+                              row['observedAt'])
+            if key:
+                env = row.get('_env', {})
+                root = env.get('XDG_DATA_HOME') or (Path(env['HOME']) / '.local/share' if env.get('HOME') else DATA)
+                path = args.db or Path(root) / 'opencode/opencode.db'
                 try:
-                    if db is None:
-                        db = sqlite3.connect(args.db.absolute().as_uri()+'?mode=ro', uri=True, timeout=1)
-                    enrich(db, row, args.details)
+                    db = sqlite3.connect(path.absolute().as_uri()+'?mode=ro', uri=True, timeout=1)
+                    try:
+                        enrich(db, row, args.details and bool(row['session']))
+                    finally:
+                        db.close()
                 except (sqlite3.Error, ValueError, TypeError) as exc:
-                    warn(exc)
-            row['health'] = classify(row, sessions)
-            selected = ((not (args.tool or args.name) and (row['tool'] or args.pid))
-                        or row['tool'] in (args.tool or [])
-                        or row['name'] in (args.name or []))
-            if (selected and (not args.pid or row['pid'] in args.pid) and
-                    (args.root is None or any(p['pid'] == args.root for p in ancestors(row, rows)))):
-                report.append(row)
-        excluded = set(args.protect_pid or [])
-        if args.kill_idle:
-            idle_actions(args, report, rows, excluded)
-        for row in report:
-            if args.kill_orphaned_agents and row['tool'] and row['health'] == 'orphan':
-                targets = safe_tree(row, rows)
-                if not targets or any(protected(p, rows, excluded) for p in targets):
-                    row['action'] = 'protected'
-                elif args.apply:
-                    row['action'] = signal_tree(row, targets, getattr(signal, args.signal))
-                else:
-                    row['action'] = 'would signal'
-    finally:
-        if db:
-            db.close()
+                    row['storage'] = 'unavailable'
+                    if args.verbose:
+                        print('database unavailable', type(exc).__name__, file=sys.stderr)
+    # A single host can have clients on several servers. A PID alone then
+    # cannot tell which connection carried a particular thread.
+    servers = {}
+    for pid in selected:
+        row = rows[pid]
+        if row['role'] in ('daemon', 'server'):
+            for peer in row.get('peers', []):
+                if canonical(rows[peer]['tool']) == canonical(row['tool']):
+                    servers.setdefault(peer, set()).add(pid)
+    for pid in selected:
+        row = rows[pid]
+        parent = rows.get(row['ppid'])
+        if (row['tool'] and parent and parent.get('tool') == row['tool'] and
+                parent.get('session') and not parent.get('inferred') and
+                not row['session'] and not row.get('ambiguous') and
+                row.get('request', 'fresh') == 'fresh' and parent.get('launcher') and
+                parent.get('instance') == row.get('instance') and parent.get('role') == 'cli'):
+            row['inferred'] = True
+            associate(row, parent['session'], 'parent', 'inferred', row['observedAt'])
+        if row['role'] in ('daemon', 'server'):
+            for peer in row.get('peers', []):
+                client = rows[peer]
+                if canonical(client['tool']) != canonical(row['tool']):
+                    continue
+                if client.get('ambiguous') or len(servers[peer]) != 1:
+                    row['ambiguous'] = True
+                    continue
+                for item in client.get('associations', []):
+                    if item['source'] in ('launcher', 'sessions') and item['activity'] != 'historical':
+                        associate(row, item['sessionId'], 'socket-peer', item['activity'],
+                                  item['observedAt'], peer)
+            if row.get('ambiguous') or any(a['source'] == 'socket-peer' and a['sessionId'] != row['session']
+                                           for a in row['associations']):
+                row['session'] = None
+                row.pop('prompt', None)
+        if row['role'] == 'cli' and pid in servers:
+            row['role'] = 'client'
+        if row['tool'] == 'codex':
+            if row.get('daemonMetadata') == 'verified':
+                row['relatedServices'] = sorted(p for p in selected if p != pid and
+                    rows[p].get('daemonMetadata') == 'verified' and rows[p].get('instance') == row['instance'])
+        row['activity'] = activity(row)
+        if not row['session'] and not any(a['source'] in ('sessions', 'launcher', 'socket-peer') for a in row['associations']):
+            row['missing'] = row.get('unavailable', 'no identity-bound session evidence')
+        row['health'] = classify(row, sessions)
+    return sessions
+
+
+def snapshot(args, parser, rows, history):
+    sessions = inspect_rows(args, parser, rows)
+    report = []
+    for row in rows.values():
+        selected = ((not (args.tool or args.name) and (row['tool'] or args.pid))
+                    or row['tool'] in (args.tool or [])
+                    or row['name'] in (args.name or []))
+        if (selected and (not args.pid or row['pid'] in args.pid) and
+                (args.root is None or any(p['pid'] == args.root for p in ancestors(row, rows)))):
+            report.append(row)
+    excluded = set(args.protect_pid or [])
+    def refresh(fresh):
+        inspect_rows(args, parser, fresh)
+    if args.kill_idle:
+        idle_actions(args, report, rows, excluded, refresh)
+    for row in report:
+        if args.kill_orphaned_agents and row['tool'] and row['health'] == 'orphan':
+            targets = safe_tree(row, rows)
+            if not targets or any(protected(p, rows, excluded) for p in targets):
+                row['action'] = 'protected'
+            elif args.apply:
+                row['action'] = signal_tree(row, targets, getattr(signal, args.signal), refresh, excluded=excluded) or 'changed'
+            else:
+                row['action'] = 'would signal'
     report.sort(key=lambda r: (['zombie','orphan','suspect','active','unknown'].index(r['health']), -r['uptime']))
     if args.sort in ('deadest', 'liveliest'):
         report.sort(key=deadness, reverse=args.sort == 'liveliest')
@@ -566,7 +886,7 @@ def snapshot(args, parser, rows, history):
     if args.verbose:
         for row in report:
             print(f"pid={row['pid']} start={row['start']} ppid={row['ppid']} "
-                  f"health={row['health']} recentCpu={row.get('recentCpu')} "
+                  f"role={row['role']} activity={row['activity']} health={row['health']} recentCpu={row.get('recentCpu')} "
                   f"action={row.get('action')}", file=sys.stderr)
         print(f'scanned={len(rows)} selected={len(report)} sources={len(sources)}', file=sys.stderr)
     report = [{k:v for k,v in r.items() if not k.startswith('_')} for r in report]
@@ -577,7 +897,7 @@ def snapshot(args, parser, rows, history):
             p['tool']=='agent' for p in rows.values())))
     if args.update or args.repair_claude:
         if args.apply and (any(p['tool'] for p in rows.values()) or
-                           any(s.get('live') or s.get('status') not in TERMINAL for s in sessions)):
+                           any(not terminal(s) for s in sessions)):
             parser.error('updates and transcript repair require idle agents')
         lock = os.open(Path.home(), os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -606,4 +926,4 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         sys.exit(130)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        sys.exit(str(error))
+        sys.exit(f'monitor failed ({type(error).__name__})')

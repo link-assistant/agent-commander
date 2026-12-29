@@ -1,3 +1,4 @@
+import { emitted as sessionId } from '../monitor-record.mjs';
 import {
   buildPermissionResponse,
   normalizePermissionRequest,
@@ -8,19 +9,6 @@ import { unsupported } from './native-args.mjs';
 
 export function protocol(message) {
   return Object.assign(new Error(message), { code: 'protocol' });
-}
-
-function sessionId(record) {
-  return (
-    record.thread_id ??
-    record.session_id ??
-    record.sessionID ??
-    record.sessionId ??
-    record.conversation_id ??
-    record.result?.conversation_id ??
-    record.data?.session_id ??
-    (record.type === 'session' ? record.id : undefined)
-  );
 }
 
 function blocksText(content) {

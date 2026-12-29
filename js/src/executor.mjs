@@ -1,3 +1,4 @@
+import { monitorRecord } from './monitor-record.mjs';
 /**
  * Execute commands using the runtime's Node-compatible child_process API.
  */
@@ -169,18 +170,18 @@ export async function startCommand(command, options = {}) {
     ...(env ? { env } : {}),
   });
 
+  const monitor = monitorRecord(options.monitorTool, child.pid);
   // A write after the tool exited fails with EPIPE; it must not crash the host.
   child.stdin?.on('error', () => {});
 
   child.stdout?.setEncoding('utf8').on('data', (chunk) => {
     const data = chunk.toString();
     stdout += data;
+    monitor?.write(data);
     if (attached) {
       process.stdout.write(data);
     }
-    if (onStdout) {
-      onStdout(data);
-    }
+    onStdout?.(data);
   });
 
   child.stderr?.setEncoding('utf8').on('data', (chunk) => {
@@ -189,9 +190,7 @@ export async function startCommand(command, options = {}) {
     if (attached) {
       process.stderr.write(data);
     }
-    if (onStderr) {
-      onStderr(data);
-    }
+    onStderr?.(data);
   });
 
   const finish = (exit) => {
@@ -250,6 +249,7 @@ export async function startCommand(command, options = {}) {
   });
 
   child.on('close', async (code, exitSignal) => {
+    monitor?.close();
     if (!hasExited) {
       await closeDescendants(child.pid, signalGroup);
     }
