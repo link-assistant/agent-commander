@@ -154,7 +154,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||
         needs.detect-changes.outputs.any-js-code-changed == 'true' ||
         needs.detect-changes.outputs.shared-changed == 'true' ||
-        (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true')
+        needs.detect-changes.outputs.js-release-changed == 'true'
       )
     steps:
       - uses: actions/checkout@v7
@@ -500,6 +500,10 @@ jobs:
         with:
           node-version: "24.x"
 
+      - name: Install the locked formatter
+        working-directory: js
+        run: npm ci --ignore-scripts
+
       - name: Create changeset file
         working-directory: js
         env:
@@ -512,7 +516,7 @@ jobs:
           mkdir -p .changeset
           cat > "$FRAGMENT_FILE" << EOF
           ---
-          "agent-commander": $BUMP_TYPE
+          'agent-commander': $BUMP_TYPE
           ---
 
           EOF
@@ -523,6 +527,7 @@ jobs:
             echo "Manual ${BUMP_TYPE} release" >> "$FRAGMENT_FILE"
           fi
 
+          node_modules/.bin/prettier --write "$FRAGMENT_FILE"
           echo "Created changeset fragment: $FRAGMENT_FILE"
 
       - name: Create Pull Request

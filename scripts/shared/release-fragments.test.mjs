@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -101,3 +107,24 @@ for (const [lang, dir, key, manifest, source] of [
     },
   );
 }
+
+test("generated JS fragments are formatted and changeset-only PRs run Prettier", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/js.yml", import.meta.url),
+    "utf8",
+  );
+  const lint = workflow.split("  js-lint:")[1].split("  js-package-docs:")[0];
+  assert.match(
+    lint,
+    /^ +needs\.detect-changes\.outputs\.js-release-changed == 'true'\s*$/m,
+  );
+  assert.match(lint, /npm run format:check/);
+  const manual = workflow
+    .split("  changeset-pr:")[1]
+    .split("      - name: Create Pull Request")[0];
+  assert.match(manual, /npm ci --ignore-scripts/);
+  assert.match(
+    manual,
+    /node_modules\/\.bin\/prettier --write "\$FRAGMENT_FILE"/,
+  );
+});
