@@ -18,15 +18,15 @@ import os,runpy,sqlite3,sys,tempfile,time
 from pathlib import Path
 m=runpy.run_path(sys.argv[1])
 for tool in m['TOOLS']:
-    assert m['identify']('node',['node','/bin/'+tool])==(tool,None)
+    assert m['identify'](tool,['/bin/'+tool])==(tool,None)
 assert m['identify']('bash',['bash','-c','echo claude'])==(None,None)
-row=dict(pid=123,start='22',ppid=1,state='S',session='ses_123',tool='opencode')
-session=dict(sessionId='ses_123',status='completed',tool='opencode',pid=123,start='22')
+row=dict(pid=123,start='22',ppid=1,state='S',session='ses_123456789abcABCDEFGHIJKLMN',tool='opencode')
+session=dict(sessionId='ses_123456789abcABCDEFGHIJKLMN',status='completed',tool='opencode',pid=123,start='22')
 assert m['classify'](row,[])=='suspect'
 assert m['classify'](row,[session])=='orphan'
 for status in ('executed','error'):
     assert m['classify'](row,[dict(session,status=status)])=='orphan'
-row['associations']=[dict(source='sessions',activity='historical',sessionId='ses_123')]
+row['associations']=[dict(source='sessions',activity='historical',sessionId='ses_123456789abcABCDEFGHIJKLMN')]
 child=dict(row,pid=456,ppid=123,health='active')
 tree={123:row,456:child}
 assert not m['safe_tree'](row,tree)
@@ -41,12 +41,12 @@ assert m['classify'](dict(row,state='Z'),[session])=='zombie'
 with sqlite3.connect(':memory:') as db:
     db.executescript("""
     CREATE TABLE session(id,title);
-    INSERT INTO session VALUES('ses_123','private');
+    INSERT INTO session VALUES('ses_123456789abcABCDEFGHIJKLMN','private');
     CREATE TABLE message(id,sessionId,data);
-    INSERT INTO message VALUES('u','ses_123','{"role":"user","parts":[{"type":"text","text":"input"}]}');
-    INSERT INTO message VALUES('m','ses_123','{"role":"assistant","error":{"name":"Abort"}}');
+    INSERT INTO message VALUES('u','ses_123456789abcABCDEFGHIJKLMN','{"role":"user","parts":[{"type":"text","text":"input"}]}');
+    INSERT INTO message VALUES('m','ses_123456789abcABCDEFGHIJKLMN','{"role":"assistant","error":{"name":"Abort"}}');
     CREATE TABLE event(aggregate_id);
-    INSERT INTO event VALUES('ses_123');
+    INSERT INTO event VALUES('ses_123456789abcABCDEFGHIJKLMN');
     """)
     m['enrich'](db,row,False)
     assert 'title' not in row and row['stop']=='Abort'
@@ -217,8 +217,27 @@ test(
     const { buildArgs: claude } = await import('../src/tools/claude.mjs');
     const { buildArgs: qwen } = await import('../src/tools/qwen.mjs');
     const prompt = '--resume=private';
-    const resume = 'thread123';
+    const resume = '12345678-1234-4234-9234-123456789abc';
+    const { terminalArgs } = await import('../src/connectors/pty.mjs');
+    const attached = [
+      'claude',
+      'qwen',
+      'opencode',
+      'codex',
+      'agy',
+      'antigravity',
+    ].map((tool) => [
+      tool,
+      ...terminalArgs({
+        tool,
+        terminalMode: 'attach',
+        help: tool === 'opencode' ? 'attach' : 'attach --remote --server',
+        endpoint: { opencode: 'http://localhost:9876', codex: 'unix://' }[tool],
+        resume,
+      }),
+    ]);
     const cases = [
+      ...attached,
       ['claude', ...claude({ prompt, resume })],
       ['qwen', ...qwen({ prompt, resume })],
       ...allTools.map((tool) => [
@@ -241,7 +260,11 @@ print(json.dumps([m['invocation'](args[0],args) for args in json.load(sys.stdin)
       { input: JSON.stringify(cases), encoding: 'utf8' }
     );
     assert.ok(!result.includes('private'));
-    for (const row of JSON.parse(result)) {
+    for (const [index, row] of JSON.parse(result).entries()) {
+      if (index < attached.length) {
+        assert.equal(row.request, 'attach');
+        assert.equal(row.role, 'client');
+      }
       assert.equal(row.requestedId, resume, row.tool);
       assert.equal(row.session, null);
     }
@@ -259,12 +282,16 @@ test(
     );
     const children = [];
     try {
-      for (const id of ['one', 'two']) {
+      const ids = [
+        '12345678-1234-4234-9234-123456789abc',
+        '12345678-1234-4234-9234-123456789abd',
+      ];
+      for (const id of ids) {
         let ready;
         const output = new Promise((resolve) => {
           ready = resolve;
         });
-        const pending = id === 'two' ? '{"type":"complete","queued":1}' : '';
+        const pending = id === ids[1] ? '{"type":"complete","queued":1}' : '';
         const child = await startCommand(
           `echo '{"type":"thread.started","thread_id":"${id}","prompt":"private"}{"type":"turn.started"}${pending}'; read -t 20 line`,
           {
@@ -289,12 +316,13 @@ test(
         );
         assert.ok(!text.includes('private'));
         const rows = parseNotation(text);
-        assert.deepEqual(rows.map((r) => r.session).sort(), ['one', 'two']);
+        assert.deepEqual(rows.map((r) => r.threadId).sort(), ids);
         for (const row of rows) {
           assert.equal(
             row.activity,
-            row.session === 'one' ? 'active' : 'unavailable'
+            row.threadId === ids[0] ? 'active' : 'unavailable'
           );
+          assert.equal(row.session, null);
           assert.equal(row.associations[0].source, 'launcher');
           assert.ok(row.start);
         }
@@ -332,3 +360,37 @@ test('monitor recognizes session events from each native CLI', async () => {
   ]);
   assert.equal(emitted({ type: 'message', id: 'private' }), undefined);
 });
+
+test('monitor validates passive evidence and topology', unix, () => {
+  const fixtures = fileURLToPath(
+    new URL('../../experiments/issue-136-monitor.py', import.meta.url)
+  );
+  execFileSync('python3', ['-I', fixtures]);
+});
+
+test(
+  'forest and coverage round-trip in both codecs and text includes generation',
+  unix,
+  async () => {
+    const { parseNotation } = await import('../src/notation.mjs');
+    const cli = fileURLToPath(
+      new URL('../bin/monitor-agent.mjs', import.meta.url)
+    );
+    const run = (...args) =>
+      execFileSync('node', [cli, '--pid', String(process.pid), ...args], {
+        encoding: 'utf8',
+      });
+    for (const flags of [[], ['--json']]) {
+      const graph = parseNotation(
+        run('--forest', '--sources', '--sockets', '--native', ...flags)
+      );
+      assert.equal(
+        graph.nodes.filter((row) => row.pid === process.pid).length,
+        1
+      );
+      assert.ok(graph.coverage.processes.enumerated > 0);
+      assert.ok(Array.isArray(graph.edges));
+    }
+    assert.match(run('--text'), /\bstart=/);
+  }
+);

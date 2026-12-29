@@ -18,6 +18,10 @@ fn main() -> io::Result<ExitCode> {
                 "\n",
                 include_str!("../monitor_os.py"),
                 "\n",
+                include_str!("../monitor_evidence.py"),
+                "\n",
+                include_str!("../monitor_report.py"),
+                "\n",
                 include_str!("../monitor.py")
             ),
             "--host-notation",

@@ -4,7 +4,7 @@ import re
 
 TOOLS = {'claude', 'codex', 'agent', 'gemini', 'qwen', 'opencode', 'agy', 'antigravity', 'pi'}
 RESUME = {
-    'claude': {'--resume', '-r'}, 'qwen': {'--resume', '-r'},
+    'claude': {'--resume', '-r'}, 'qwen': {'--resume', '-r', '--session'},
     'gemini': {'--resume', '-r'}, 'agent': {'--resume', '--session', '-s'},
     'opencode': {'--session', '-s'}, 'pi': {'--session'},
     'agy': {'--conversation'}, 'antigravity': {'--conversation'}, 'codex': set(),
@@ -16,7 +16,7 @@ VALUES = {
     '--permission-mode', '--permission', '--approval-mode', '--mcp-config', '--json-schema',
     '--json-standard', '--variant', '--format', '--mode', '--provider', '--project',
     '--temperature', '--fallback-model', '--permission-prompts', '--session-dir',
-    '--remote', '--attach', '--listen', '--env', '--remote-auth-token-env', '--message',
+    '--port', '--workspace', '--remote', '--attach', '--listen', '--env', '--remote-auth-token-env', '--message',
 }
 CODEX_VALUES = {'-p', '--profile', '-c', '--config', '-C', '--cd', '--ask-for-approval',
                 '-a', '-s', '--sandbox', '-i', '--output-schema', '-o', '--output-last-message',
@@ -36,28 +36,81 @@ def valid_id(value):
             and value.lower() not in ('latest', 'last', 'current', 'most-recent'))
 
 
-def executable(name, args):
+UUID = r'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}'
+LAUNCH_PACKAGES = {
+    '@openai/codex': 'codex', '@anthropic-ai/claude-code': 'claude',
+    '@link-assistant/agent': 'agent', '@google/gemini-cli': 'gemini',
+    '@qwen-code/qwen-code': 'qwen', 'opencode-ai': 'opencode', '@opencode/cli': 'opencode',
+    '@mariozechner/pi-coding-agent': 'pi', '@earendil-works/pi-coding-agent': 'pi',
+}
+RUNTIMES = {'node', 'nodejs', 'bun', 'deno'}
+RUNTIME_VALUES = {'-r', '--require', '--import', '--loader', '--experimental-loader',
+                  '--env-file', '--conditions', '-C', '--config', '--cwd', '--preload',
+                  '--import-map', '--cert', '--v8-flags', '--max-old-space-size'}
+RUNTIME_SWITCHES = {'run', '--enable-source-maps', '--no-warnings', '--no-deprecation',
+                    '--experimental-strip-types', '--experimental-modules', '--bun',
+                    '--allow-all', '-A', '--quiet', '--no-check', '--cached-only', '--watch',
+                    '--allow-read', '--allow-write', '--allow-run', '--allow-net', '--allow-env',
+                    '--allow-sys', '--unstable', '--inspect', '--inspect-brk'}
+
+
+def full_id(tool, value):
+    """Recognized native wire formats. Unknown versions remain selectors."""
+    if not valid_id(value):
+        return False
+    if tool in ('agent', 'opencode') and re.fullmatch(r'ses_[A-Za-z0-9]{26}', value):
+        return True
+    return (tool in TOOLS and bool(re.fullmatch(UUID, value)) and
+            value.replace('-', '') != '0' * 32)
+
+
+def launcher_info(name, args):
     first = Path(args[0]).name if args else name
-    if first in ('node', 'bun', 'deno', 'nodejs'):
-        index = 1
-        while index < len(args) and args[index] in ('run', '--enable-source-maps', '--no-warnings'):
-            index += 1
-        if index == len(args):
-            return None, 0, None
-        script = Path(args[index])
-        tool = script.stem
-        if tool in ('index', 'cli', 'main', 'entry'):
-            packages = {'claude-code': 'claude', 'gemini-cli': 'gemini', 'qwen-code': 'qwen',
-                        'pi-coding-agent': 'pi', 'opencode-ai': 'opencode'}
-            tool = next((packages.get(part, part) for part in reversed(script.parts[-5:-1])
-                         if part in packages or part in TOOLS - {'pi'}), None)
-        return (tool if tool in TOOLS else None), index + 1, script.name if script.is_absolute() else None
-    return (first if first in TOOLS else name if name in TOOLS else None), 1, None
+    if first not in RUNTIMES:
+        tool = first if first in TOOLS else name if name in TOOLS else None
+        return tool, 1, None, 'executable' if tool and args else 'unverified' if tool else None
+    i = 1
+    while i < len(args):
+        key, sep, value = args[i].partition('=')
+        if key == '--':
+            i += 1
+            break
+        if key in RUNTIME_VALUES:
+            i += 1 if sep else 2
+        elif key in RUNTIME_SWITCHES:
+            i += 1
+        elif key.startswith('-'):
+            return None, 0, None, 'unknown-wrapper'
+        else:
+            break
+    if i >= len(args):
+        return None, 0, None, 'unknown-wrapper'
+    script = Path(args[i])
+    try:
+        resolved = script.resolve() if script.is_absolute() else script
+    except (RuntimeError, OSError):
+        return None, 0, None, 'inaccessible'
+    for package, tool in LAUNCH_PACKAGES.items():
+        if ('/' + package + '/') in ('/' + resolved.as_posix()) and resolved.stem in (
+                tool, 'cli', 'index', 'main', 'entry', 'agent-cli', 'qwen-code', 'gemini-cli'):
+            return tool, i + 1, resolved.name, package
+    candidate = script.stem in TOOLS or any(p in TOOLS for p in script.parts[-4:-1])
+    return None, 0, None, 'name-only' if candidate else None
+
+
+def executable(name, args):
+    return launcher_info(name, args)[:3]
 
 
 def invocation(name, args):
-    tool, i, launcher = executable(name, args)
+    tool, i, launcher, confidence = launcher_info(name, args)
     row = dict(tool=tool, session=None, launcher=launcher)
+    if confidence in LAUNCH_PACKAGES:
+        row['_scriptIndex'] = i - 1
+        row['_package'] = confidence
+        confidence = 'package'
+    if confidence:
+        row['executableEvidence'] = confidence
     if not tool:
         return row
     row.update(role='cli', request='fresh')
@@ -80,11 +133,20 @@ def invocation(name, args):
         if arg == '--':
             break
         key, sep, value = arg.partition('=')
-        if key in ('--remote', '--attach', '--remote-agent', '--cloud', '--bg', '--server'):
+        if key in ('--remote', '--attach', '--remote-agent', '--cloud', '--teleport', '--bg', '--server'):
+            row['attachment'] = True
             row['role'] = 'client'
         if key in ('--managed-daemon', '--listen'):
             row['role'] = 'daemon' if key == '--managed-daemon' or row['role'] == 'daemon' else 'server'
-        if key in RESUME[tool] or (tool == 'pi' and key == '--fork') or (
+        if (command == 'attach' and not arg.startswith('-') and requested is None):
+            if tool == 'claude':
+                requested = arg
+                break
+            if tool == 'opencode' and arg.startswith(('http://', 'https://')):
+                command = 'attached'
+                continue
+            break
+        if key in RESUME[tool] or (tool == 'claude' and key in ('--teleport', '--cloud')) or (tool == 'pi' and key == '--fork') or (
                 key == '--session-id' and tool in ('claude', 'qwen', 'gemini', 'pi')):
             if not sep and i < len(args) and not args[i].startswith('-'):
                 value = args[i]
@@ -96,6 +158,7 @@ def invocation(name, args):
                 fork |= key == '--fork'
         elif key in ('--continue', '--last') or (key == '-c' and tool != 'codex'):
             selector = True
+            row.update(requestedSelector=key, selectorKind='alias')
             requested = ''
         elif key in ('--fork-session', '--fork'):
             fork = True
@@ -111,7 +174,7 @@ def invocation(name, args):
                 row['_endpoint'] = value[7:]
             if key == '--mode' and value == 'rpc':
                 row['role'] = 'server'
-        elif key in ('--acp', '--serve', '--headless-server'):
+        elif key in ('--acp', '--serve', '--headless-server', '--remote-control', '--hub'):
             row['role'] = 'server'
         elif key in SWITCHES or key in ('--managed-daemon', '--remote-agent', '--cloud', '--bg',
                                          '--server', '--sandbox') or (key == '-p' and tool == 'pi'):
@@ -128,11 +191,19 @@ def invocation(name, args):
                                          'attach', 'acp', 'mcp-server', 'mcp', 'remote-control'):
             command = arg
             if arg == 'attach':
+                row['attachment'] = True
                 row['role'] = 'client'
             elif arg not in ('run', 'exec'):
                 row['role'] = 'server'
+        elif command == 'app-server' and arg == 'proxy':
+            row['role'] = 'proxy'
+            break
+        elif command in ('daemon', 'app-server') and arg in ('version', 'status', 'stop', 'start', 'restart'):
+            row['role'] = 'status' if arg in ('status', 'version') else 'control'
+            break
         elif command in ('app-server', 'daemon') and arg == 'daemon':
             command = 'daemon'
+            row['role'] = 'control'
         elif command == 'daemon' and arg in ('pid-update-loop', 'update-loop'):
             row['role'] = 'supervisor'
             break
@@ -154,6 +225,13 @@ def invocation(name, args):
         row['requestedId'] = explicit
     if fork:
         row['request'] = 'fork'
+    choice = explicit or requested
+    if isinstance(choice, str) and re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_ .-]{0,127}', choice) and not row.get('sessionFile'):
+        row['requestedSelector'] = choice
+        row['selectorKind'] = ('full' if full_id(tool, choice) else
+                               'prefix' if re.fullmatch(r'(?:ses_)?[a-fA-F0-9-]{1,35}', choice) else 'alias')
+    if row.get('attachment') and not fork:
+        row['request'] = 'attach'
     return row
 
 

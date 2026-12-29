@@ -90,8 +90,49 @@ function activity(event, previous, tool) {
   return previous;
 }
 
-function eventId(event) {
-  return emitted(event) ?? event.result?.thread?.id ?? event.params?.threadId;
+function codexIds(native, event) {
+  const thread = native.result?.thread ?? native.params?.thread;
+  return {
+    threadId:
+      native.thread_id ??
+      native.threadId ??
+      thread?.id ??
+      native.params?.threadId ??
+      event.threadId,
+    sessionId:
+      native.session_id ??
+      thread?.sessionId ??
+      native.params?.sessionId ??
+      native.sessionId,
+  };
+}
+
+function turnOf(event, native) {
+  return (
+    event.turnId ??
+    native.turn_id ??
+    native.params?.turnId ??
+    native.params?.turn?.id ??
+    native.result?.turn?.id
+  );
+}
+
+function identifiers(event, tool, previous) {
+  const native = event.native ?? event;
+  const { sessionId, threadId } =
+    tool === 'codex' ? codexIds(native, event) : { sessionId: emitted(event) };
+  const turnId = turnOf(event, native);
+  const changed =
+    (threadId && threadId !== previous.threadId) ||
+    (sessionId && previous.sessionId && sessionId !== previous.sessionId);
+  const base = changed ? {} : previous;
+  const next = activity(event, base.activity ?? 'observed', tool);
+  return {
+    sessionId: sessionId ?? base.sessionId,
+    threadId: threadId ?? base.threadId,
+    turnId: next === 'active' ? (turnId ?? base.turnId) : undefined,
+    activity: next,
+  };
 }
 
 export function monitorRecord(tool, pid) {
@@ -106,18 +147,23 @@ export function monitorRecord(tool, pid) {
   } catch {
     return;
   }
-  let sessionId, state, closed;
+  let previous = {},
+    closed;
   const scanner = createJsonRecordScanner();
   function publish(event) {
     if (closed || !event || typeof event !== 'object') {
       return;
     }
-    const id = eventId(event) ?? sessionId;
-    const next = activity(event, id === sessionId ? state : 'observed', tool);
+    const next = identifiers(event, tool, previous);
     if (
-      typeof id !== 'string' ||
-      !/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(id) ||
-      (id === sessionId && next === state)
+      (!next.sessionId && !next.threadId) ||
+      [next.sessionId, next.threadId, next.turnId].some(
+        (id) =>
+          id !== undefined &&
+          (typeof id !== 'string' ||
+            !/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(id))
+      ) ||
+      Object.keys(next).every((key) => next[key] === previous[key])
     ) {
       return;
     }
@@ -125,12 +171,11 @@ export function monitorRecord(tool, pid) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       writeFileSync(
         `${path}.tmp`,
-        JSON.stringify({ ...base, sessionId: id, activity: next }),
+        JSON.stringify({ ...base, ...next, schema: 2 }),
         { mode: 0o600, flag: 'wx' }
       );
       renameSync(`${path}.tmp`, path);
-      sessionId = id;
-      state = next;
+      previous = next;
     } catch {
       // A read-only home disables this evidence source.
       closed = true;
@@ -147,7 +192,7 @@ export function monitorRecord(tool, pid) {
     },
     close() {
       closed = true;
-      if (sessionId) {
+      if (previous.threadId || previous.sessionId) {
         try {
           unlinkSync(path);
         } catch {

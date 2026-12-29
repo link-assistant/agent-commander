@@ -1,5 +1,9 @@
 """Passive same-user process and descriptor observations. Keep raw data private."""
 import ctypes
+import hashlib
+import ipaddress
+import re
+from collections import Counter, defaultdict
 import os
 from pathlib import Path
 import socket
@@ -51,14 +55,74 @@ def mac_seconds(value):
     return total
 
 
+class ProcessTable(dict):
+    """Keep sampling failures even when there are no visible rows."""
+    def __init__(self):
+        super().__init__()
+        self.counts = Counter(enumerated=0, validated=0, denied=0, exited=0, malformed=0,
+                              unknownWrapper=0, changed=0, failed=0)
+
+
+def check_executable(row, args, mac, root):
+    evidence = row.get('executableEvidence')
+    if evidence not in ('package', 'executable'):
+        return
+    try:
+        if mac:
+            path = ctypes.create_string_buffer(4096)
+            if ctypes.CDLL('/usr/lib/libproc.dylib').proc_pidpath(row['pid'], path, len(path)) <= 0:
+                raise PermissionError
+            target = Path(os.fsdecode(path.value))
+        else:
+            target = Path(os.readlink(root / 'exe'))
+        if evidence == 'package':
+            if target.name not in ('node', 'nodejs', 'bun', 'deno'):
+                raise ValueError
+            # A recognized path is only a candidate until its package is readable.
+            import json
+            script = Path(args[row.pop('_scriptIndex')])
+            if not script.is_absolute():
+                if mac:
+                    raise ValueError
+                script = root / 'cwd' / script
+            script = script.resolve(strict=True)
+            for directory in list(script.parents)[:5]:
+                manifest = directory / 'package.json'
+                if manifest.is_file() and not manifest.is_symlink():
+                    with manifest.open('rb') as f:
+                        package = json.loads(f.read(65536))
+                    if isinstance(package, dict) and package.get('name') == row.get('_package'):
+                        return
+                    break
+            raise ValueError
+        if target.name != row['tool'] and not (
+                row['tool'] == 'claude' and 'claude/versions' in str(target)):
+            raise ValueError
+        row['_executable'] = target
+    except (ValueError, OSError, RuntimeError, KeyError, IndexError, RecursionError):
+        row.update(executableEvidence='unverified', unavailable='launcher identity unavailable')
+
+
 def process_table(parse):
     mac = sys.platform == 'darwin'
     fields = 'pid=,ppid=,pcpu=,pmem=,' + ('etime=,time=,' if mac else 'etimes=,') + 'stat=,comm='
-    lines = subprocess.check_output(
-        ['ps', '-ww', '-U' if mac else '-u', str(os.getuid()), '-o', fields],
-        env={**os.environ, 'LC_ALL': 'C'}, text=True, errors='replace')
-    rows = {}
+    rows = ProcessTable()
+    try:
+        lines = subprocess.check_output(
+            ['ps', '-ww', '-U' if mac else '-u', str(os.getuid()), '-o', fields],
+            env={**os.environ, 'LC_ALL': 'C'}, text=True, errors='replace', stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        rows.counts['failed'] += 1
+        return rows
+    epoch = None
+    if not mac:
+        try:
+            with open('/proc/stat') as info:
+                epoch = next(int(x.split()[1]) for x in info if x.startswith('btime '))
+        except (OSError, StopIteration, ValueError, IndexError):
+            pass
     for line in lines.splitlines():
+        rows.counts['enumerated'] += 1
         try:
             pid, parent, cpu, mem, age, *sample, state, name = line.split(None, 7 if mac else 6)
             pid, parent = int(pid), int(parent)
@@ -67,18 +131,25 @@ def process_table(parse):
                        uptime=int(mac_seconds(age) if mac else age), _time=time.monotonic())
             start = current_start(pid)
             if not start:
-                if mac:
+                if mac or (Path('/proc') / str(pid)).exists():
+                    rows.counts['denied'] += 1
                     # Keep protected processes visible without inventing an identity.
                     row.update(parse(row['name'], []), start=None, unavailable='process identity denied')
                     rows[pid] = row
+                else:
+                    rows.counts['exited'] += 1
                 continue
             row['start'] = start
             root = Path('/proc') / str(pid)
             if mac:
+                row['_created'] = float(start.split(':')[-1])
                 row['_ticks'] = mac_seconds(sample[0])
             else:
+                if epoch:
+                    row['_created'] = epoch + int(start) / os.sysconf('SC_CLK_TCK')
                 stat = linux_stat(pid)
                 if int(stat[1]) != parent or root.stat().st_uid != os.getuid():
+                    rows.counts['changed'] += 1
                     continue
                 row['_ticks'] = int(stat[11]) + int(stat[12])
             try:
@@ -88,6 +159,9 @@ def process_table(parse):
                     args = (root / 'cmdline').read_bytes().decode(errors='replace').rstrip('\0').split('\0')
                     env = []
                 row.update(parse(row['name'], args))
+                check_executable(row, args, mac, root)
+                if row.get('executableEvidence') in ('unknown-wrapper', 'name-only', 'inaccessible', 'unverified'):
+                    rows.counts['unknownWrapper'] += 1
                 if not mac and row['tool']:
                     env = (root / 'environ').read_bytes().split(b'\0')
                 row['_env'] = {os.fsdecode(k): os.fsdecode(v) for k, _, v in
@@ -96,11 +170,19 @@ def process_table(parse):
             except (OSError, IndexError):
                 if not row['tool']:
                     row.update(parse(row['name'], []))
+                rows.counts['denied'] += 1
                 row['unavailable'] = 'arguments or environment denied'
             if current_start(pid) == start:
                 rows[pid] = row
-        except (OSError, ValueError, IndexError):
-            continue
+                rows.counts['validated'] += 1
+            else:
+                rows.counts['exited'] += 1
+        except (FileNotFoundError, ProcessLookupError):
+            rows.counts['exited'] += 1
+        except OSError:
+            rows.counts['denied'] += 1
+        except (ValueError, IndexError):
+            rows.counts['malformed'] += 1
     return rows
 
 
@@ -141,8 +223,33 @@ def unix_sockets():
                 result[inode] = peer, name, payload[2] == 10
 
 
+def opaque(value):
+    return hashlib.sha256(os.fsencode(str(value))).hexdigest()[:20]
+
+
+def observation(row, transport, key, state='unknown', peer=None, name='', local=None, remote=None):
+    row['_observations'].append((transport, key, state, peer, name, local, remote))
+    if name:
+        row['_socketNames'].add(name)
+
+
+def inet_address(value, linux=False):
+    host, port = value.rsplit(':', 1)
+    if linux:
+        raw = bytes.fromhex(host)
+        host = b''.join(struct.pack('=I', int.from_bytes(raw[i:i+4], 'big'))
+                        for i in range(0, len(raw), 4))
+    elif host == '*':
+        host = '0.0.0.0'
+    else:
+        host = host.strip('[]').split('%')[0]
+    addr = ipaddress.ip_address(host)
+    return (str(getattr(addr, 'ipv4_mapped', None) or addr),
+            0 if port == '*' else int(port, 16 if linux else 10))
+
+
 def linux_files(rows, selected):
-    owners, sockets = {}, {}
+    sockets = defaultdict(list)
     for pid, row in rows.items():
         root = Path('/proc') / str(pid)
         try:
@@ -152,13 +259,13 @@ def linux_files(rows, selected):
                 except FileNotFoundError:
                     continue
                 if value.startswith('socket:['):
-                    inode = int(value[8:-1])
-                    owners.setdefault(inode, set()).add(pid)
-                    sockets.setdefault(pid, []).append(inode)
+                    sockets[pid].append(int(value[8:-1]))
                 elif pid in selected and value.startswith('/'):
                     row['_files'].add(Path(value))
             if pid in selected:
                 row['_cwd'] = Path(os.readlink(root / 'cwd'))
+        except FileNotFoundError:
+            row['unavailable'] = 'process or cwd disappeared'
         except (OSError, ValueError):
             row['unavailable'] = 'descriptors or working directory denied'
     if not sockets:
@@ -167,93 +274,187 @@ def linux_files(rows, selected):
         links = unix_sockets()
     except (OSError, struct.error):
         links = {}
-    # Reverse an established TCP tuple only if the other endpoint is local.
-    tcp = {}
-    for table in ('tcp', 'tcp6'):
+        for pid in sockets:
+            rows[pid]['_warnings'].add('unixDumpFailed')
+    inet = {}
+    for table in ('tcp', 'tcp6', 'udp', 'udp6'):
         try:
             with open('/proc/net/' + table) as data:
                 next(data, None)
                 for line in data:
                     parts = line.split()
-                    if parts[3] in ('01', '0A'):
-                        tcp[parts[1], parts[2]] = int(parts[9])
+                    proto = table[:3]
+                    state = ('datagram' if proto == 'udp' else
+                             {'01': 'established', '0A': 'listener'}.get(parts[3], 'other'))
+                    inet[int(parts[9])] = (proto, state, inet_address(parts[1], True),
+                                           inet_address(parts[2], True))
         except (OSError, IndexError, ValueError):
-            continue
-    for (src, dst), inode in tcp.items():
-        links[inode] = tcp.get((dst, src)), '', dst.endswith(':0000')
+            for pid in sockets:
+                rows[pid]['_warnings'].add('inetDumpFailed')
     for pid, inodes in sockets.items():
-        row = rows[pid]
         for inode in inodes:
-            peer, name, listener = links.get(inode, (None, '', False))
-            if listener:
-                row['listening'] = True
-            if name:
-                row['_socketNames'].add(name)
-            peers = owners.get(peer, set())
-            if len(peers) == 1:
-                row['_peers'].update(peers - {pid})
-            elif not listener:
-                row['unresolvedSockets'] = True
+            row = rows[pid]
+            if inode in links:
+                peer, name, listener = links[inode]
+                observation(row, 'unix', inode, 'listener' if listener else
+                            'established' if peer else 'unknown', peer or None, name)
+            elif inode in inet:
+                proto, state, src, dst = inet[inode]
+                observation(row, proto, inode, state, local=src, remote=dst)
+            else:
+                observation(row, 'unknown', inode)
+
+
+def device(value):
+    if re.fullmatch(r'0[xX][0-9a-fA-F]+', value) and int(value, 16):
+        return hex(int(value, 16))
+    return None
 
 
 def mac_files(rows, selected):
-    # lsof's device and ->device fields identify the two ends of a Unix socket.
     result = subprocess.run(['/usr/sbin/lsof', '-nP', '-a', '-u', str(os.getuid()),
-                             '-F0pftDn'], capture_output=True)
-    owners, connections = {}, []
+                             '-F0pftdDnPT'], capture_output=True)
     pid = None
+    partial = bool(result.returncode or getattr(result, 'stderr', None))
     for line in result.stdout.split(b'\n'):
         fields = {part[:1]: os.fsdecode(part[1:]) for part in line.split(b'\0') if part}
         if b'p' in fields:
-            pid = int(fields[b'p'])
+            pid = int(fields[b'p']) if fields[b'p'].isdecimal() else None
+            partial |= pid is None
         if pid not in rows or b'f' not in fields:
             continue
         row = rows[pid]
         name, kind = fields.get(b'n', ''), fields.get(b't')
-        if fields[b'f'] == 'cwd':
+        if fields[b'f'] == 'cwd' and name:
             row['_cwd'] = Path(name)
         if kind == 'REG' and pid in selected:
             row['_files'].add(Path(name))
+        key = device(fields.get(b'd', '')) or device(fields.get(b'D', ''))
+        state = re.search(rb'(?:^|\x00)TST=([A-Z_]+)', line)
+        status = state[1].decode() if state else ''
         if kind == 'unix':
-            owners.setdefault(fields.get(b'D'), set()).add(pid)
-            if name.startswith('->'):
-                connections.append((pid, name[2:]))
-            elif name:
-                row['_socketNames'].add(name)
-                row['listening'] = True
-            else:
-                row['unresolvedSockets'] = True
-        if kind in ('IPv4', 'IPv6'):
-            address = name.split(' ')[0]
-            owners.setdefault(address, set()).add(pid)
-            connections.append((pid, '->'.join(reversed(address.split('->')))))
-    for pid, address in connections:
-        peers = owners.get(address, set()) - {pid}
-        if len(peers) == 1:
-            rows[pid]['_peers'].update(peers)
-        else:
-            rows[pid]['unresolvedSockets'] = True
+            path, _, ref = name.partition('->')
+            peer = device(ref.strip().split(' ')[0])
+            observation(row, 'unix', key or ('fd', pid, fields[b'f']),
+                        'listener' if status == 'LISTEN' else 'established' if peer else 'unknown',
+                        peer, path.strip())
+        elif kind in ('IPv4', 'IPv6'):
+            proto = fields.get(b'P', '').lower()
+            if proto not in ('tcp', 'udp'):
+                proto = 'unknown'
+            try:
+                src, _, dst = name.split(' ')[0].partition('->')
+                local = inet_address(src)
+                remote = inet_address(dst) if dst else None
+                mode = ('datagram' if proto == 'udp' else
+                        {'LISTEN': 'listener', 'ESTABLISHED': 'established'}.get(status, 'unknown'))
+                observation(row, proto, key or (local, remote), mode, local=local, remote=remote)
+            except (IndexError, ValueError):
+                row['_warnings'].add('malformedSocket')
+                observation(row, 'unknown', ('fd', pid, fields[b'f']))
+        elif not kind or kind in ('sock', 'unknown'):
+            row['_warnings'].add('missingType')
+            observation(row, 'unknown', ('fd', pid, fields[b'f']))
     for pid in selected:
-        if result.returncode or '_cwd' not in rows[pid]:
+        if partial or '_cwd' not in rows[pid]:
             rows[pid]['unavailable'] = 'partial or denied lsof observation'
+            rows[pid]['_warnings'].add('partialLsof')
+
+
+def endpoint_identity(row):
+    return {k: row.get(k) for k in ('pid', 'start', 'hostBoot')}
+
+
+def socket_edges(rows, selected):
+    owners = defaultdict(set)
+    reverse = defaultdict(set)
+    incoming = defaultdict(set)
+    listeners = set()
+    now = time.time()
+    for pid, row in rows.items():
+        for proto, key, state, peer, name, src, dst in row['_observations']:
+            owners[proto, key].add(pid)
+            if proto == 'unix' and peer:
+                incoming[peer].add(key)
+            if proto == 'tcp' and state == 'established' and dst:
+                reverse[proto, src, dst].add(key)
+            if state == 'listener':
+                listeners.add((pid, proto, src or name))
+    valid = {pid for pid, row in rows.items() if (pid in selected or row['_observations'])
+             and row['start'] and current_start(pid) == row['start']}
+    for pid in selected:
+        row = rows[pid]
+        if pid not in valid:
+            row.update(_files=set(), _socketNames=set(), unavailable='process identity changed or denied')
+            row['_warnings'].add('generationChanged')
+            row['peers'] = []
+            continue
+        for item, count in Counter(row['_observations']).items():
+            proto, key, state, peer, name, src, dst = item
+            candidates = reverse[proto, dst, src] if proto == 'tcp' and state == 'established' else (
+                {peer} if peer is not None else set())
+            if proto == 'unix' and not peer and name and state != 'listener':
+                candidates = incoming[key]
+            pids = set().union(*(owners[proto, k] for k in candidates))
+            edge = dict(transport=proto, state=state, direction='unknown', descriptors=count,
+                        sampledAt=now, evidence='lsof' if sys.platform == 'darwin' else 'procfs',
+                        socketId=opaque((row.get('hostBoot'), pid, row['start'], proto, key)),
+                        node=endpoint_identity(row), peer=None)
+            if state == 'listener':
+                row['listening'] = True
+                edge.update(direction='inbound', relation='listener')
+            elif len(candidates) == len(pids) == len(owners[proto, key]) == 1 and pids <= valid:
+                other = next(iter(pids))
+                records = [r for r in rows[other]['_observations'] if r[0] == proto and r[1] in candidates]
+                # A named accepted Unix socket may not show a reverse arrow.
+                if proto == 'unix' and (not all(r[3] == key or (
+                        not r[3] and r[4] and r[2] != 'listener' and len(incoming[r[1]]) == 1)
+                        for r in records) or len(incoming[key]) > 1):
+                    edge['uncertainty'] = 'nonreciprocal'
+                else:
+                    edge.update(peer=endpoint_identity(rows[other]), state='established',
+                                evidence='unix-device' if sys.platform == 'darwin' and proto == 'unix'
+                                else 'unix-diag' if proto == 'unix' else 'reverse-tcp',
+                                relation='self' if other == pid else 'peer')
+                    if other != pid:
+                        row['_peers'].add(other)
+                    if proto == 'unix' and records[0][4]:
+                        row['_peerNames'].setdefault(other, set()).add(records[0][4])
+                    here = (pid, proto, src or name) in listeners
+                    there = (other, proto, dst or records[0][4]) in listeners
+                    if proto == 'unix' and bool(name) != bool(records[0][4]):
+                        here, there = bool(name), bool(records[0][4])
+                        if here:
+                            edge['state'] = 'accepted'
+                    if here != there:
+                        edge['direction'] = 'inbound' if here else 'outbound'
+            elif len(pids) > 1 or len(candidates) > 1 or len(owners[proto, key]) > 1:
+                edge['uncertainty'] = 'multiple owners'
+            elif dst and dst[1] and not ipaddress.ip_address(dst[0]).is_loopback and not pids:
+                edge.update(relation='external', endpoint=opaque((row.get('hostBoot'), dst)),
+                            uncertainty='remote or outside visibility')
+            else:
+                edge['uncertainty'] = 'peer generation changed' if pids else 'peer unavailable'
+            if edge.get('uncertainty'):
+                row['unresolvedSockets'] = True
+                edge.setdefault('relation', 'unknown')
+            if src and row.get('_localDetail') and ipaddress.ip_address(src[0]).is_loopback:
+                edge['localPort'] = src[1]
+            row['_edges'].append(edge)
+        row['peers'] = sorted(row['_peers'])
 
 
 def observe_files(rows, selected):
     for row in rows.values():
-        row.update(_files=set(), _socketNames=set(), _peers=set())
+        row.update(_files=set(), _socketNames=set(), _peers=set(), _observations=[],
+                   _edges=[], _peerNames={}, _warnings=set())
     try:
         (mac_files if sys.platform == 'darwin' else linux_files)(rows, selected)
     except (OSError, ValueError):
         for pid in selected:
             rows[pid]['unavailable'] = 'descriptor inspection unavailable'
-    for pid in selected:
-        row = rows[pid]
-        if not row['start'] or current_start(pid) != row['start']:
-            row.update(_files=set(), _peers=set(), unavailable='process identity changed or denied')
-        row['peers'] = sorted(p for p in row['_peers'] if rows[p]['start'] and
-                              current_start(p) == rows[p]['start'])
-        if len(row['peers']) != len(row['_peers']):
-            row['unresolvedSockets'] = True
+            rows[pid]['_warnings'].add('backendFailed')
+    socket_edges(rows, selected)
 
 
 # The launchers also use this query to stamp a child on macOS and under Deno.

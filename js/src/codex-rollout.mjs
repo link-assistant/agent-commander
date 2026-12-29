@@ -69,7 +69,30 @@ export const isCodexRolloutFileName = (name, threadId) =>
   typeof name === 'string' &&
   typeof threadId === 'string' &&
   name.startsWith('rollout-') &&
-  name.endsWith(`-${threadId}.jsonl`);
+  name.endsWith('.jsonl') &&
+  (name.endsWith(`-${threadId}.jsonl`) || name.includes(`-${threadId}_`));
+
+// The filename is a search hint. Legacy event-only logs are supported only
+// for an exact single-id name, never for a multi-id or conflicting header.
+async function matchesThread(file, name, threadId) {
+  const handle = await fs.open(file, 'r');
+  try {
+    const buffer = Buffer.alloc(262144);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const first = buffer.toString('utf8', 0, bytesRead).split('\n', 1)[0];
+    const header = JSON.parse(first);
+    if (header?.type === 'session_meta') {
+      return header.payload?.id === threadId;
+    }
+    return (
+      name.endsWith(`-${threadId}.jsonl`) &&
+      !name.includes('_') &&
+      header?.type === 'event_msg'
+    );
+  } finally {
+    await handle.close();
+  }
+}
 
 const byNameDescending = (a, b) =>
   a.name < b.name ? 1 : a.name > b.name ? -1 : 0;
@@ -93,11 +116,15 @@ export async function findCodexRolloutFile({ sessionsDir, threadId } = {}) {
       return null;
     }
     const sorted = [...entries].sort(byNameDescending);
-    const file = sorted.find(
-      (entry) => entry.isFile() && isCodexRolloutFileName(entry.name, threadId)
-    );
-    if (file) {
-      return path.join(dir, file.name);
+    for (const entry of sorted) {
+      if (entry.isFile() && isCodexRolloutFileName(entry.name, threadId)) {
+        const file = path.join(dir, entry.name);
+        if (
+          await matchesThread(file, entry.name, threadId).catch(() => false)
+        ) {
+          return file;
+        }
+      }
     }
     if (depth >= MAX_ROLLOUT_SEARCH_DEPTH) {
       return null;

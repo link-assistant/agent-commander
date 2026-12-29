@@ -27,7 +27,7 @@ def process(pid=3456, parent=1, args=('codex', 'exec')):
 
 
 def task(**changes):
-    return dict(dict(tool='codex', pid=3456, start='100', sessionId='thread123',
+    return dict(dict(tool='codex', pid=3456, start='100', sessionId='12345678-1234-4234-9234-123456789abc',
                      status='completed', prompt='private'), **changes)
 
 
@@ -48,15 +48,15 @@ class Monitor(unittest.TestCase):
                          dict(observedAt=1), dict(source='argv'), dict(inferred=True),
                          dict(instance='different'), dict(pid=9999, start='88', tool='claude')):
             row = process()
-            row['session'] = 'thread123'
+            row['session'] = '12345678-1234-4234-9234-123456789abc'
             self.assertNotEqual(api.classify(row, [task(**conflict)]), 'orphan')
             snapshot({3456: row}, [task(**conflict)], True)
             self.assertNotIn('prompt', row)
             self.assertNotEqual(row['health'], 'orphan')
-        for record in (dict(id='thread123', pid=3456, start='100', status='completed', tool='codex'),
-                       dict(sessionId='thread123', status='completed')):
-            self.assertNotEqual(api.classify(dict(process(), session='thread123'), [record]), 'orphan')
-        for records in ([task(), task()], [task(), task(sessionId='thread456')],
+        for record in (dict(id='12345678-1234-4234-9234-123456789abc', pid=3456, start='100', status='completed', tool='codex'),
+                       dict(sessionId='12345678-1234-4234-9234-123456789abc', status='completed')):
+            self.assertNotEqual(api.classify(dict(process(), session='12345678-1234-4234-9234-123456789abc'), [record]), 'orphan')
+        for records in ([task(), task()], [task(), task(sessionId='12345678-1234-4234-9234-123456789abd')],
                         [task(), task(tool='claude')], [task(), task(live=True)]):
             row = process()
             snapshot({3456: row}, records, True)
@@ -75,16 +75,16 @@ class Monitor(unittest.TestCase):
                      ['gemini', '--resume', 'latest'], ['gemini', '--resume', '1'],
                      ['claude', '--', '--resume', 'private'],
                      ['claude', '-p', '--resume', 'private'],
-                     ['opencode', 'run', '--session', 'thread123', '--fork'],
-                     ['agent', '--resume', 'thread123']):
+                     ['opencode', 'run', '--session', '12345678-1234-4234-9234-123456789abc', '--fork'],
+                     ['agent', '--resume', '12345678-1234-4234-9234-123456789abc']):
             self.assertIsNone(api.identify(args[0], args)[1], args)
-        row = process(args=['claude', '--resume', 'thread123', '--fork-session'])
+        row = process(args=['claude', '--resume', '12345678-1234-4234-9234-123456789abc', '--fork-session'])
         snapshot({3456: row}, [task(tool='claude')], True)
         self.assertIsNone(row['session'])
         self.assertNotIn('prompt', row)
         self.assertNotEqual(row['health'], 'orphan')
-        self.assertEqual(api.identify('codex', ['codex', '-p', 'work', 'exec', 'resume', 'thread123']),
-                         ('codex', 'thread123'))
+        self.assertEqual(api.identify('codex', ['codex', '-p', 'work', 'exec', 'resume', '12345678-1234-4234-9234-123456789abc']),
+                         ('codex', '12345678-1234-4234-9234-123456789abc'))
 
     def test_pi(self):
         for runtime in ('node', 'bun'):
@@ -94,11 +94,11 @@ class Monitor(unittest.TestCase):
             self.assertEqual(api.identify(runtime, [runtime, '/tmp/pi/index.js']), (None, None))
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'private.jsonl'
-            path.write_text('{"type":"session","id":"pi123"}\n{"prompt":"private"}')
+            path.write_text('{"type":"session","id":"12345678-1234-4234-9234-123456789abc"}\n{"prompt":"private"}')
             for option in ('--session', '--fork'):
                 row = process(args=['pi', option, str(path)])
                 snapshot({3456: row})
-                self.assertEqual(row['sourceId' if option == '--fork' else 'requestedId'], 'pi123')
+                self.assertEqual(row['sourceId' if option == '--fork' else 'requestedId'], '12345678-1234-4234-9234-123456789abc')
                 self.assertIsNone(row['session'])
                 self.assertNotIn('private', json.dumps({k:v for k,v in row.items() if not k.startswith('_')}))
             path.unlink()
@@ -131,11 +131,12 @@ class Monitor(unittest.TestCase):
             control = Path(root) / 'one/app-server-control/app-server-control.sock'
             server['_socketNames'] = {'/private/' + api.hashlib.sha256(os.fsencode(control.resolve())).hexdigest()}
             other['_socketNames'] = {'/private/unrelated.sock'}
-            snapshot(rows, [task(pid=50, status='running'), task(pid=51, status='idle', sessionId='thread456')])
+            snapshot(rows, [task(pid=50, status='running'), task(pid=51, status='idle', sessionId='12345678-1234-4234-9234-123456789abd')])
             self.assertEqual(server['role'], 'daemon')
             self.assertEqual(server['daemonMetadata'], 'verified')
-            self.assertEqual(server['activity'], 'active')
-            self.assertEqual({a['sessionId'] for a in server['associations']}, {'thread123', 'thread456'})
+            self.assertEqual(server['activity'], 'unavailable')
+            self.assertFalse(server['associations'])
+            self.assertEqual(len(server['channels']), 2)
             self.assertIsNone(server['session'])
             self.assertEqual(rows[51]['activity'], 'connected-idle')
             self.assertEqual(updater['role'], 'supervisor')
@@ -157,23 +158,27 @@ class Monitor(unittest.TestCase):
         rows[3456] = process()
         snapshot(rows, [task(status='running')])
         for pid in (12, 13):
-            self.assertEqual(rows[pid]['activity'], 'ambiguous')
+            self.assertEqual(rows[pid]['activity'], 'unavailable')
+            self.assertEqual(rows[pid]['channels'][0]['evidence'], 'candidate')
             self.assertFalse(rows[pid]['associations'])
-        self.assertEqual(rows[3456]['role'], 'client')
+        self.assertEqual(rows[3456]['role'], 'cli')
 
     def test_native_history(self):
         with tempfile.TemporaryDirectory() as root:
-            for tool, filename in [('claude','projects/project/saved.jsonl'),
-                                   ('agent','session/project/saved.lino'),
-                                   ('opencode','session/project/saved.json'),
+            for tool, filename in [('claude','projects/project/12345678-1234-4234-9234-123456789abc.jsonl'),
+                                   ('agent','session/project/12345678-1234-4234-9234-123456789abc.lino'),
+                                   ('opencode','session/project/12345678-1234-4234-9234-123456789abc.json'),
                                    ('gemini','chats/session-short.jsonl'),
-                                   ('qwen','chats/saved.jsonl'),
-                                   ('antigravity','conversations/saved.pb'),
-                                   ('agy','conversations/saved.pb'),
+                                   ('qwen','chats/12345678-1234-4234-9234-123456789abc.jsonl'),
+                                   ('antigravity','conversations/12345678-1234-4234-9234-123456789abc.pb'),
+                                   ('agy','conversations/12345678-1234-4234-9234-123456789abc.pb'),
                                    ('codex','rollout-test-12345678-1234-1234-1234-123456789abc.jsonl')]:
                 path = Path(root) / filename
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('{"sessionId":"saved"}\n{"prompt":"private"}')
+                path.write_text('{"sessionId":"12345678-1234-4234-9234-123456789abc"}\n{"prompt":"private"}')
+                if tool == 'codex':
+                    path.write_text(json.dumps(dict(type='session_meta', payload=dict(
+                        id='12345678-1234-1234-1234-123456789abc', session_id='12345678-1234-1234-1234-123456789abc'))))
                 os.utime(path, (1,1))
                 row = process(args=[tool])
                 row['_files'] = {path}
@@ -206,10 +211,12 @@ class Monitor(unittest.TestCase):
             home = Path(root)
             path = home / 'app-server-control/app-server-control.sock'
             path.parent.mkdir()
+            import shutil
+            binary = shutil.copy2(sys.executable, home / 'codex')
             def spawn(args, *files):
                 child = stack.enter_context(subprocess.Popen(
                     ['codex', '-c', 'import sys; sys.stdin.read()', *args],
-                    env=dict(os.environ, CODEX_HOME=root), executable=sys.executable,
+                    env=dict(os.environ, CODEX_HOME=root), executable=binary,
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     pass_fds=[f.fileno() for f in files]))
                 return child.pid

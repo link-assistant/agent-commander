@@ -55,7 +55,7 @@ function remoteAttach({ tool, endpoint, resume, help, tokenEnv }) {
   reject('No such terminal attach mode. Check the endpoint or resume ID.');
 }
 
-function terminalArgs(options) {
+export function terminalArgs(options) {
   const {
     tool,
     help,
