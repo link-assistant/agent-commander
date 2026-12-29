@@ -37,9 +37,11 @@ test('only a confirmed 404 authorizes an npm upload', async () => {
   assert.equal(writes, 1);
 });
 
-test('staged and published conflicts fall through to verification without republishing', async () => {
+test('lost responses and conflicts fall through to verification without republishing', async () => {
   for (const stderr of [
     'EPUBLISHCONFLICT',
+    'ECONNRESET',
+    'ETIMEDOUT',
     'E409 Cannot publish over previously staged version',
     'Cannot publish over the previously published versions',
   ]) {
@@ -53,10 +55,10 @@ test('staged and published conflicts fall through to verification without republ
   }
 });
 
-test('a permanent or ambiguous publish failure is not replayed', async () => {
+test('a permanent publish failure is not replayed', async () => {
   for (const [status, stderr] of [
     [1, 'E413'],
-    [1, 'ECONNRESET'],
+    [1, 'E403'],
     [0, 'npm error code E403'],
   ]) {
     let writes = 0;

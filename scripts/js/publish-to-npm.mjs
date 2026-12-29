@@ -52,6 +52,13 @@ export async function publishToNpm(
     }
     // Retry connection failures only. A lost response may mean npm already
     // accepted the write, so do not blindly submit it again.
+    const lostResponse = output.match(/\b(?:ECONNRESET|ETIMEDOUT)\b/);
+    if (lostResponse) {
+      console.log(
+        `Upload outcome unknown (${lostResponse[0]}). Checking the public archive.`
+      );
+      return;
+    }
     if (
       attempt >= 3 ||
       !/\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED)\b/.test(output)

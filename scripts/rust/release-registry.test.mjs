@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchCratesVersions } from "./release-registry.mjs";
+import {
+  fetchCratesVersions,
+  selectRustReleaseVersion,
+} from "./release-registry.mjs";
 
 test("only an explicit crates.io 404 means the crate is missing", async () => {
   const read = (fetchImpl) =>
@@ -30,5 +33,14 @@ test("only an explicit crates.io 404 means the crate is missing", async () => {
       ],
     });
   });
-  assert.deepEqual(versions, ["1.0.0"]);
+  // Even a yanked version cannot be reused for a new release.
+  assert.deepEqual(versions, ["1.0.0", "1.0.1"]);
+  assert.equal(
+    selectRustReleaseVersion({
+      currentVersion: "1.0.0",
+      bumpType: "patch",
+      publishedVersions: versions,
+    }),
+    "1.0.2",
+  );
 });

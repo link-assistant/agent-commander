@@ -96,13 +96,17 @@ export function calculateNewVersion(current, bumpType) {
 }
 
 /**
- * Extract non-yanked version numbers from a crates.io crate response.
+ * Extract available versions, or all reserved versions for release planning.
  * @param {{versions?: Array<{num?: string, yanked?: boolean}>}} payload
+ * @param {{includeYanked?: boolean}} [options]
  * @returns {string[]}
  */
-export function extractCratesVersions(payload) {
+export function extractCratesVersions(payload, { includeYanked = false } = {}) {
   return (payload?.versions || [])
-    .filter((version) => !version.yanked && typeof version.num === "string")
+    .filter(
+      (version) =>
+        (includeYanked || !version.yanked) && typeof version.num === "string",
+    )
     .map((version) => version.num);
 }
 
@@ -191,7 +195,7 @@ export function selectRustReleaseVersion({
 }
 
 /**
- * Fetch published non-yanked versions from crates.io.
+ * Fetch all reserved versions from crates.io. Yanking never frees a number.
  * @param {string} crateName
  * @param {{fetchImpl?: typeof fetch, pause?: Function}} [options]
  */
@@ -220,7 +224,7 @@ export async function fetchCratesVersions(
     ) {
       throw new Error(`Invalid crates.io version list for ${crateName}`);
     }
-    return extractCratesVersions(data);
+    return extractCratesVersions(data, { includeYanked: true });
   } catch (error) {
     if (error.status === 404) return [];
     throw error;
