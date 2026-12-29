@@ -1,0 +1,6 @@
+base/js.yml: Run tests (Node.js) needs a positive timeout below 20 minutes
+base/js.yml: Run tests (Deno) needs a positive timeout below 20 minutes
+base/js.yml: Run tests (Bun) needs a positive timeout below 20 minutes
+base/rust.yml: Run library unit tests needs a positive timeout below 30 minutes
+base/rust.yml: Run tests needs a positive timeout below 30 minutes
+base/rust.yml: Run doc tests needs a positive timeout below 30 minutes

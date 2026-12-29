@@ -1,0 +1,4 @@
+{"state":"OPEN","title":"no available macos-15 runners?","url":"https://github.com/actions/runner-images/issues/15291"}
+{"state": "OPEN", "title": "Avoid exhausting all hosted macOS test retries on the same congested arm64 pool", "url": "https://github.com/link-foundation/js-ai-driven-development-pipeline-template/issues/408"}
+{"state": "OPEN", "title": "Avoid exhausting all hosted macOS test retries on the same congested arm64 pool", "url": "https://github.com/link-foundation/rust-ai-driven-development-pipeline-template/issues/359"}
+{"state":"OPEN","title":"PR test gate skips changes to the temp cleanup adapter and release badge fixture","url":"https://github.com/link-foundation/js-ai-driven-development-pipeline-template/issues/417"}

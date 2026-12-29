@@ -1,0 +1,45 @@
+Detecting file changes for CI/CD...
+
+Comparing HEAD^1 to HEAD
+Changed files:
+  examples/universal-app/compat/temp-rimraf/index.cjs
+
+js-changed=true
+docs-changed=false
+
+Files considered as code changes:
+  (none)
+
+any-code-changed=false
+
+Change detection completed.
+Detecting file changes for CI/CD...
+
+Comparing HEAD^1 to HEAD
+Changed files:
+  docs/case-studies/issue-3/original-format-release-notes.mjs
+
+js-changed=false
+docs-changed=false
+
+Files considered as code changes:
+  (none)
+
+any-code-changed=false
+
+Change detection completed.
+Detecting file changes for CI/CD...
+
+Comparing HEAD^1 to HEAD
+Changed files:
+  tests/control.test.js
+
+js-changed=true
+docs-changed=false
+
+Files considered as code changes:
+  tests/control.test.js
+
+any-code-changed=true
+
+Change detection completed.
