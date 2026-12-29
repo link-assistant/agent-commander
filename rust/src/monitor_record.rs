@@ -56,33 +56,70 @@ impl Record {
     }
 
     fn observe(&mut self, frame: &Value) {
-        let id = [
+        let field = |keys: &[&str]| {
+            keys.iter()
+                .find_map(|key| frame.pointer(key).and_then(Value::as_str))
+        };
+        let thread = field(&[
             "/thread_id",
+            "/threadId",
+            "/result/thread/id",
+            "/params/threadId",
+            "/params/thread/id",
+        ]);
+        let session = field(&[
             "/session_id",
             "/sessionID",
             "/sessionId",
+            "/result/thread/sessionId",
+            "/params/sessionId",
             "/conversation_id",
             "/result/conversation_id",
             "/data/session_id",
-            "/result/thread/id",
-            "/params/threadId",
-        ]
-        .iter()
-        .find_map(|key| frame.pointer(key).and_then(Value::as_str))
+        ])
         .or_else(|| {
-            (frame["type"] == "session")
+            (frame["type"] == "session" && self.data["tool"] != "codex")
                 .then(|| frame["id"].as_str())
                 .flatten()
-        })
-        .or_else(|| self.data["sessionId"].as_str());
-        let Some(id) = id.filter(|s| {
-            !s.is_empty()
-                && s.len() <= 128
-                && s.bytes()
+        });
+        let turn = field(&[
+            "/turn_id",
+            "/turnId",
+            "/params/turn/id",
+            "/params/turnId",
+            "/result/turn/id",
+        ]);
+        if [thread, session, turn].into_iter().flatten().any(|s| {
+            s.is_empty()
+                || s.len() > 128
+                || !s
+                    .bytes()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-        }) else {
+        }) {
             return;
-        };
+        }
+        let changed = thread.is_some_and(|id| self.data["threadId"] != id)
+            || session.is_some_and(|id| {
+                self.data["sessionId"].is_string() && self.data["sessionId"] != id
+            });
+        let mut next = self.data.clone();
+        if changed {
+            for key in ["sessionId", "threadId", "turnId", "activity"] {
+                next.as_object_mut().unwrap().remove(key);
+            }
+        }
+        for (key, value) in [
+            ("sessionId", session),
+            ("threadId", thread),
+            ("turnId", turn),
+        ] {
+            if let Some(value) = value {
+                next[key] = json!(value);
+            }
+        }
+        if !next["sessionId"].is_string() && !next["threadId"].is_string() {
+            return;
+        }
         let kind = frame["method"]
             .as_str()
             .or_else(|| frame["type"].as_str())
@@ -101,14 +138,20 @@ impl Record {
             {
                 "idle"
             }
-            _ if self.data["sessionId"] == id => return,
-            _ => "observed",
+            _ => next["activity"].as_str().unwrap_or("observed"),
         };
-        if self.data["sessionId"] == id && self.data["activity"] == activity {
+        if activity != "active" {
+            let activity = json!(activity);
+            next.as_object_mut().unwrap().remove("turnId");
+            next["activity"] = activity;
+        } else {
+            next["activity"] = json!("active");
+        }
+        next["schema"] = json!(2);
+        if self.data == next {
             return;
         }
-        self.data["sessionId"] = json!(id);
-        self.data["activity"] = json!(activity);
+        self.data = next;
         #[cfg(unix)]
         let _ = self.publish();
     }
@@ -136,7 +179,7 @@ impl Record {
 
 impl Drop for Record {
     fn drop(&mut self) {
-        if self.data["sessionId"].is_string() {
+        if self.data["sessionId"].is_string() || self.data["threadId"].is_string() {
             let _ = std::fs::remove_file(&self.path);
         }
     }
@@ -157,7 +200,13 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("private"));
         let data: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(data["sessionId"], "thread123");
+        assert!(data["sessionId"].is_null());
+        assert_eq!(data["threadId"], "thread123");
+        record.write(br#"{"thread_id":"guardian","session_id":"canonical","type":"turn.started","turn_id":"turn123"}"#);
+        let guardian: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(guardian["sessionId"], "canonical");
+        assert_eq!(guardian["threadId"], "guardian");
+        assert_eq!(guardian["turnId"], "turn123");
         assert_eq!(data["activity"], "active");
         assert!(data["start"].is_string());
         drop(record);

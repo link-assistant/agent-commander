@@ -280,3 +280,34 @@ exit 1
     }
   }
 );
+
+test('rollout lookup checks the header of suffixed files', async () => {
+  const sessionsDir = join(codexHome, 'suffixed');
+  await mkdir(sessionsDir);
+  const suffix = '019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5c';
+  const file = join(sessionsDir, `rollout-test-${THREAD}_${suffix}.jsonl`);
+  await writeFile(
+    file,
+    JSON.stringify({ type: 'session_meta', payload: { id: THREAD } })
+  );
+  assert.strictEqual(
+    await findCodexRolloutFile({ sessionsDir, threadId: THREAD }),
+    file
+  );
+  assert.strictEqual(
+    await findCodexRolloutFile({ sessionsDir, threadId: suffix }),
+    null
+  );
+  await writeFile(
+    file,
+    JSON.stringify({ type: 'session_meta', payload: { id: suffix } })
+  );
+  assert.strictEqual(
+    await findCodexRolloutFile({ sessionsDir, threadId: suffix }),
+    file
+  );
+  assert.strictEqual(
+    await findCodexRolloutFile({ sessionsDir, threadId: THREAD }),
+    null
+  );
+});

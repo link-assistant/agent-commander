@@ -162,3 +162,34 @@ fn converts_relative_lino_schema_files_without_modifying_them() {
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), schema);
 }
+
+#[cfg(unix)]
+#[test]
+fn monitor_embeds_passive_diagnostics() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_monitor-agent"))
+        .args([
+            "--forest",
+            "--sockets",
+            "--native",
+            "--home-evidence",
+            "--json",
+            "--pid",
+            &std::process::id().to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let graph: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        graph["coverage"]["processes"]["enumerated"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert!(graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["pid"] == std::process::id()));
+    assert!(graph["edges"].is_array());
+}

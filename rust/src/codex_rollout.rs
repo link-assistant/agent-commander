@@ -104,7 +104,32 @@ pub fn codex_sessions_dir(options: &CodexRolloutOptions) -> PathBuf {
 
 /// Whether `name` is the rollout file of `thread_id`
 pub fn is_codex_rollout_file_name(name: &str, thread_id: &str) -> bool {
-    name.starts_with("rollout-") && name.ends_with(&format!("-{thread_id}.jsonl"))
+    name.starts_with("rollout-")
+        && Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext == "jsonl")
+        && (name.ends_with(&format!("-{thread_id}.jsonl"))
+            || name.contains(&format!("-{thread_id}_"))
+            || name.ends_with(&format!("_{thread_id}.jsonl"))
+            || name.contains(&format!("_{thread_id}_")))
+}
+
+fn matches_thread(path: &Path, name: &str, thread_id: &str) -> Option<bool> {
+    use std::io::{BufRead, BufReader, Read};
+    let mut first = Vec::new();
+    BufReader::new(fs::File::open(path).ok()?)
+        .take(262_144)
+        .read_until(b'\n', &mut first)
+        .ok()?;
+    let header: Value = serde_json::from_slice(&first).ok()?;
+    if header["type"] == "session_meta" {
+        return Some(header["payload"]["id"] == thread_id);
+    }
+    Some(
+        header["type"] == "event_msg"
+            && !name.contains('_')
+            && name.ends_with(&format!("-{thread_id}.jsonl")),
+    )
 }
 
 /// Find a thread's rollout; the newest date directories are searched first
@@ -126,7 +151,9 @@ fn walk(dir: &Path, thread_id: &str, depth: usize) -> Option<PathBuf> {
         .collect();
     entries.sort_by(|a, b| b.0.cmp(&a.0));
     if let Some((name, _)) = entries.iter().find(|(name, file_type)| {
-        file_type.is_file() && is_codex_rollout_file_name(name, thread_id)
+        file_type.is_file()
+            && is_codex_rollout_file_name(name, thread_id)
+            && matches_thread(&dir.join(name), name, thread_id) == Some(true)
     }) {
         return Some(dir.join(name));
     }

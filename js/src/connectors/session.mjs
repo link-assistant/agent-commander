@@ -41,7 +41,12 @@ class Session {
     this.sessionId = event.sessionId ?? this.sessionId;
     if (this.info.id !== 'queue') {
       this.#monitor ??= monitorRecord(this.#options.tool, process.pid);
-      this.#monitor?.publish(event);
+      // The connector's Codex resume token is a thread identifier.
+      this.#monitor?.publish(
+        this.#options.tool === 'codex'
+          ? { ...event, threadId: event.sessionId, sessionId: undefined }
+          : event
+      );
     }
     this.turnId = event.turnId ?? this.turnId;
     if (event.type === 'complete' && !event.queued) {
@@ -89,7 +94,11 @@ class Session {
       this.sessionId = this.#driver.sessionId ?? this.sessionId;
       if (this.#driver.sessionId && this.#driver.sessionId !== options.resume) {
         this.#monitor ??= monitorRecord(options.tool, process.pid);
-        this.#monitor?.publish({ sessionId: this.#driver.sessionId });
+        this.#monitor?.publish(
+          options.tool === 'codex'
+            ? { threadId: this.#driver.sessionId }
+            : { sessionId: this.#driver.sessionId }
+        );
       }
       this.info = {
         ...this.info,

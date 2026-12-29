@@ -309,3 +309,29 @@ async fn stop_reports_a_usage_limit_found_only_in_the_codex_rollout() {
     assert_eq!(metadata.limit_source.as_deref(), Some("codex-rollout"));
     assert_eq!(metadata.limit_resets_at, Some(RESETS_AT));
 }
+
+#[test]
+fn suffixed_rollout_requires_matching_header() {
+    let dir = tempfile::tempdir().unwrap();
+    let suffix = "019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5c";
+    let file = dir
+        .path()
+        .join(format!("rollout-test-{THREAD}_{suffix}.jsonl"));
+    std::fs::write(
+        &file,
+        json!({"type":"session_meta","payload":{"id":THREAD}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        find_codex_rollout_file(dir.path(), THREAD),
+        Some(file.clone())
+    );
+    assert_eq!(find_codex_rollout_file(dir.path(), suffix), None);
+    std::fs::write(
+        &file,
+        json!({"type":"session_meta","payload":{"id":suffix}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(find_codex_rollout_file(dir.path(), THREAD), None);
+    assert_eq!(find_codex_rollout_file(dir.path(), suffix), Some(file));
+}
