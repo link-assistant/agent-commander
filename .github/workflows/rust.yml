@@ -473,8 +473,14 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
         run: bash ../scripts/rust/publish.sh
 
+      - name: Verify anonymous package download
+        id: verify
+        if: steps.publish-crate.outcome == 'success'
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs verify rust
+
       - name: Create GitHub Release
-        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
+        if: steps.verify.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
@@ -490,11 +496,6 @@ jobs:
             --release-version "$RELEASE_VERSION" \
             --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
-
-      - name: Verify anonymous package download
-        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
-        working-directory: rust
-        run: node ../scripts/shared/package-check.mjs verify rust
 
   manual-release:
     name: Rust Instant Release
@@ -568,8 +569,14 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.prm_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN || secrets.CARGO_TOKEN }}
         run: bash ../scripts/rust/publish.sh
 
+      - name: Verify anonymous package download
+        id: verify
+        if: steps.publish-crate.outcome == 'success'
+        working-directory: rust
+        run: node ../scripts/shared/package-check.mjs verify rust
+
       - name: Create GitHub Release
-        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
+        if: steps.verify.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
@@ -580,11 +587,6 @@ jobs:
             --release-version "$NEW_VERSION" \
             --repository "$GITHUB_REPOSITORY" \
             --crates-io-url "https://crates.io/crates/$PACKAGE_NAME"
-
-      - name: Verify anonymous package download
-        if: steps.publish-crate.outputs.publish_result == 'success' || steps.publish-crate.outputs.publish_result == 'already_exists'
-        working-directory: rust
-        run: node ../scripts/shared/package-check.mjs verify rust
 
   changelog-pr:
     name: Create Rust Changelog PR

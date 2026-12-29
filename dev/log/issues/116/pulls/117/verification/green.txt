@@ -1,0 +1,315 @@
+✔ npm release preflight exchanges a GitHub OIDC token for the package (15.610166ms)
+✔ npm release preflight detects unavailable permissions and distinguishes rejection from an outage (0.783583ms)
+✔ buildReleaseMetadata - JavaScript release uses package prefix and badge (0.408417ms)
+✔ buildReleaseMetadata - Rust release uses package prefix and badge (0.107ms)
+✔ normalizeReleaseVersion strips existing language prefixes (0.049375ms)
+▶ unacquired job detection
+  ✔ matches a job with no runner and no steps that GitHub gave up on (0.446959ms)
+  ✔ never matches a job that ran, or one that did not fail (0.069708ms)
+  ✔ separates unacquired jobs, real failures and status gates (0.331292ms)
+  ✔ follows pagination of the jobs API (0.230292ms)
+  ✔ reports the unacquired jobs of an injected jobs response (0.122542ms)
+✔ unacquired job detection (1.751708ms)
+▶ rerun of runs that never got a runner
+  ✔ reruns failed jobs when unacquired jobs explain the failure (0.404167ms)
+  ✔ requires a hosted acquisition error, including on later pages (0.187459ms)
+  ✔ blocks mixed failures and truncated job pages (0.317041ms)
+  ✔ never reruns when a job failed after running steps (0.138791ms)
+  ✔ leaves a run alone when every failed job ran (0.125334ms)
+  ✔ reports the final missed allocation without requesting a fourth attempt (0.101834ms)
+  ✔ ignores manual attempts past the limit without calling the API (0.074708ms)
+  ✔ ignores runs that did not fail (0.061708ms)
+  ✔ does not rerun a run someone already reran (0.479375ms)
+  ✔ does not rerun a run a newer run of the branch supersedes (0.040666ms)
+  ✔ requires evidence that this is the newest run before replay (0.052958ms)
+  ✔ reruns a later attempt that again found no runner (0.05275ms)
+  ✔ fails when GitHub refuses the rerun (0.077084ms)
+✔ rerun of runs that never got a runner (2.423375ms)
+▶ rerun-unacquired workflow
+  ✔ watches every workflow that runs on push or pull request (0.633667ms)
+  ✔ selects distinct pinned images for the two automated macOS retries (0.119458ms)
+  ✔ requires one macOS allocation for all three runtime suites (0.221375ms)
+  ✔ inspects failed runs through the final automatic attempt (0.0225ms)
+  ✔ escalates to actions: write only in the rerun job (0.019958ms)
+  ✔ runs the tested script (0.012ms)
+✔ rerun-unacquired workflow (1.134083ms)
+✔ selectRustReleaseVersion skips stale GitHub release tags (0.5705ms)
+✔ selectRustReleaseVersion stays ahead of crates.io (0.114875ms)
+✔ extractCratesVersions ignores yanked crate versions (0.354625ms)
+✔ isVersionPublished treats crates.io as release truth (0.073709ms)
+✔ parseCargoPackageInfo reads package name and version (0.189333ms)
+Aligned rust release with main at 8781ebe3e890cebbd72406f40b36e38c3d10c44b.
+Remote main advanced during rust release push 1 of 3.
+Aligned rust release with main at 55986fb6e32bab01e1cb3003538838538b58cbed.
+Remote main advanced during rust release push 1 of 3.
+Remote main advanced during js release push 1 of 3.
+Aligned js release with main at 7d60701634322963cd529fc6129f04b427997f44.
+Resuming previously pushed js release at 32928f33ed454e949528178e80880c80d1dbf70b.
+Resuming previously pushed rust release at 382e14cd39db8430ad3e6905f6d3c70250a5edc6.
+✔ Rust release recognizes git diff exit 1 as staged changes (1.236ms)
+✔ Rust release recognizes git diff exit 0 as a clean index (0.099333ms)
+✔ Rust release preserves unexpected git failures (0.27275ms)
+✔ Rust releases recover when the JavaScript writer advances main (139.40325ms)
+✔ Rust releases stop when the upstream Rust tree needs validation (82.089459ms)
+✔ JavaScript releases recover when the Rust writer advances main (95.069875ms)
+✔ JavaScript releases refuse an unvalidated starting tree (88.381458ms)
+✔ js retries resume the exact release commit from the same run (90.869541ms)
+✔ rust retries resume the exact release commit from the same run (82.925958ms)
+✔ release commits reject staged source changes (47.809917ms)
+pkg@1.0.0 is already listed. Checking the public archive.
+Registry check 1: availability unknown (HTTP 429). Retrying in 2s.
+Registry check 2: availability unknown (HTTP 429). Retrying in 4s.
+Registry check 1: availability unknown (HTTP 503). Retrying in 2s.
+Registry check 2: availability unknown (HTTP 503). Retrying in 4s.
+Uploading pkg@1.0.0 (attempt 1)
+1
+Uploading pkg@1.0.0 (attempt 1)
+npm reported a duplicate. Checking the public archive.
+Uploading pkg@1.0.0 (attempt 1)
+Upload outcome unknown (ECONNRESET). Checking the public archive.
+Uploading pkg@1.0.0 (attempt 1)
+Upload outcome unknown (ETIMEDOUT). Checking the public archive.
+Uploading pkg@1.0.0 (attempt 1)
+npm reported a duplicate. Checking the public archive.
+Uploading pkg@1.0.0 (attempt 1)
+npm reported a duplicate. Checking the public archive.
+Uploading pkg@1.0.0 (attempt 1)
+Uploading pkg@1.0.0 (attempt 1)
+Uploading pkg@1.0.0 (attempt 1)
+Uploading pkg@1.0.0 (attempt 1)
+Could not connect to npm. Rechecking the version in 10s.
+pkg@1.0.0 is already listed. Checking the public archive.
+✔ only a confirmed 404 authorizes an npm upload (17.243625ms)
+✔ lost responses and conflicts fall through to verification without republishing (0.565084ms)
+✔ a permanent publish failure is not replayed (0.342083ms)
+✔ connection failures require a new registry check before another write (0.283834ms)
+✔ publish body has valid metadata and no archive length or archive bytes (1.024875ms)
+✔ only the exact missing tarball response proves scoped API credentials (0.207917ms)
+✔ HTTP 200 cannot pass credential preflight (12.691708ms)
+✔ HTTP 401 cannot pass credential preflight (0.093375ms)
+✔ HTTP 403 cannot pass credential preflight (0.087042ms)
+✔ HTTP 404 cannot pass credential preflight (0.065584ms)
+✔ HTTP 429 cannot pass credential preflight (2.490291ms)
+✔ HTTP 500 cannot pass credential preflight (0.125667ms)
+✔ HTTP 503 cannot pass credential preflight (0.09ms)
+✔ an unrelated HTTP 400 is unverified: [{"detail":"invalid metadata length"}] (0.144833ms)
+✔ an unrelated HTTP 400 is unverified: [{"detail":"invalid tarball length for remaining payload"}] (0.046792ms)
+✔ an unrelated HTTP 400 is unverified: [] (0.02975ms)
+✔ an unrelated HTTP 400 is unverified: [{"detail":"invalid tarball length"},{"detail":"denied"}] (0.026417ms)
+✔ network and malformed JSON errors stay unknown without leaking secrets (0.174ms)
+✔ a transient rate limit requires fresh confirmation and retries only once (3.469375ms)
+✔ a retry outside the preflight budget stays unverified (0.111917ms)
+✔ publish uses the environment, preserves errors and forwards duplicates to verification (22.009334ms)
+Registry check 1: availability unknown (HTTP 503). Retrying in 2s.
+✔ only an explicit crates.io 404 means the crate is missing (17.792333ms)
+✔ Cargo resolves the new release version before the lockfile is staged (27.902208ms)
+✔ a prerelease cannot satisfy a stable publication check (0.198292ms)
+✔ package selection includes lockfiles, scripts, fixtures and unknown paths (0.619958ms)
+✔ placeholders and research notes select no package, while fragments select release validation (0.089625ms)
+✔ a push widens past red, queued or unrelated revisions to its last green ancestor (0.070791ms)
+✔ placeholder commits never select a full suite on synchronize (112.820458ms)
+✔ both suites run for cross-package inputs without changing release ownership (0.081ms)
+✔ changelog-only Rust releases also require a successful lockfile audit (0.128125ms)
+✔ README.md has a title and valid local links (2.874709ms)
+✔ CONTRIBUTING.md has a title and valid local links (0.371125ms)
+✔ js/README.md has a title and valid local links (0.319542ms)
+✔ rust/README.md has a title and valid local links (0.42975ms)
+✔ docs/common-concepts.md has a title and valid local links (0.783292ms)
+✔ docs/configuration.md has a title and valid local links (0.259542ms)
+✔ docs/connectors.md has a title and valid local links (0.40225ms)
+✔ docs/conversations.md has a title and valid local links (0.168ms)
+✔ GitHub reads recover from partial JSON and transient responses (15.386375ms)
+✔ bound read retries and never replay a write or a policy denial (0.484125ms)
+Archive contains 164626432 bytes (limit 164626432)
+Registry check 1: not yet visible (HTTP 404). Retrying in 2s.
+Registry check 2: not yet visible (HTTP 404). Retrying in 4s.
+Registry check 3: not yet visible (HTTP 404). Retrying in 8s.
+Registry check 4: not yet visible (HTTP 404). Retrying in 16s.
+Registry check 5: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 6: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 7: not yet visible (HTTP 404). Retrying in 30s.
+✔ js archive budget checks the compressed size (0.653541ms)
+Archive contains 27 bytes (limit 164626432)
+Anonymous download verified for https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz
+Registry check 1: not yet visible (HTTP 404). Retrying in 2s.
+Registry check 2: not yet visible (HTTP 404). Retrying in 4s.
+Registry check 3: not yet visible (HTTP 404). Retrying in 8s.
+Registry check 4: not yet visible (HTTP 404). Retrying in 16s.
+Registry check 5: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 6: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 7: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 8: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 9: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 10: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 11: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 12: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 13: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 14: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 15: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 16: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 17: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 18: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 19: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 20: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 21: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 22: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 23: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 24: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 25: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 26: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 27: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 28: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 29: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 30: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 31: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 32: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 33: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 34: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 35: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 36: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 37: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 38: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 39: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 40: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 41: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 42: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 43: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 44: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 45: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 46: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 47: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 48: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 49: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 50: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 51: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 52: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 1: availability unknown (HTTP 503). Retrying in 2s.
+Registry check 2: availability unknown (HTTP 503). Retrying in 4s.
+Registry check 3: availability unknown (HTTP 503). Retrying in 8s.
+Registry check 4: availability unknown (HTTP 503). Retrying in 16s.
+Registry check 5: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 6: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 7: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 8: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 9: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 10: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 11: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 12: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 13: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 14: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 15: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 16: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 17: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 18: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 19: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 20: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 21: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 22: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 23: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 24: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 25: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 26: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 27: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 28: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 29: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 30: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 31: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 32: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 33: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 34: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 35: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 36: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 37: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 38: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 39: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 40: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 41: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 42: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 43: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 44: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 45: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 46: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 47: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 48: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 49: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 50: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 51: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 52: availability unknown (HTTP 503). Retrying in 30s.
+✔ js waits through registry and archive propagation (#116) (13.475834ms)
+✔ js bounds propagation and distinguishes outages from absence (2.6375ms)
+Archive contains 25 bytes (limit 164626432)
+Archive contains 10485760 bytes (limit 10485760)
+Registry check 1: not yet visible (HTTP 404). Retrying in 2s.
+Registry check 2: not yet visible (HTTP 404). Retrying in 4s.
+Registry check 3: not yet visible (HTTP 404). Retrying in 8s.
+Registry check 4: not yet visible (HTTP 404). Retrying in 16s.
+Registry check 5: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 6: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 7: not yet visible (HTTP 404). Retrying in 30s.
+✔ js rejects denials and corrupt or mismatched packages immediately (3.069458ms)
+✔ js verifies automatic and instant releases before announcing them (0.279709ms)
+✔ rust archive budget checks the compressed size (0.062584ms)
+Archive contains 27 bytes (limit 10485760)
+Anonymous download verified for https://static.crates.io/crates/pkg/pkg-1.0.0.crate
+Registry check 1: not yet visible (HTTP 404). Retrying in 2s.
+Registry check 2: not yet visible (HTTP 404). Retrying in 4s.
+Registry check 3: not yet visible (HTTP 404). Retrying in 8s.
+Registry check 4: not yet visible (HTTP 404). Retrying in 16s.
+Registry check 5: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 6: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 7: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 8: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 9: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 10: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 11: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 12: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 13: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 14: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 15: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 16: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 17: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 18: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 19: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 20: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 21: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 22: not yet visible (HTTP 404). Retrying in 30s.
+Registry check 1: availability unknown (HTTP 503). Retrying in 2s.
+Registry check 2: availability unknown (HTTP 503). Retrying in 4s.
+Registry check 3: availability unknown (HTTP 503). Retrying in 8s.
+Registry check 4: availability unknown (HTTP 503). Retrying in 16s.
+Registry check 5: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 6: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 7: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 8: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 9: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 10: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 11: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 12: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 13: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 14: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 15: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 16: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 17: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 18: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 19: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 20: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 21: availability unknown (HTTP 503). Retrying in 30s.
+Registry check 22: availability unknown (HTTP 503). Retrying in 30s.
+✔ rust waits through registry and archive propagation (#116) (0.853875ms)
+✔ rust bounds propagation and distinguishes outages from absence (0.800417ms)
+Archive contains 25 bytes (limit 10485760)
+✔ rust rejects denials and corrupt or mismatched packages immediately (1.412542ms)
+✔ rust verifies automatic and instant releases before announcing them (0.1465ms)
+✔ js requires complete release notes (0.614625ms)
+✔ js checks the merge diff, pending notes and manual version changes (134.123ms)
+✔ rust requires complete release notes (0.129416ms)
+✔ rust checks the merge diff, pending notes and manual version changes (128.287334ms)
+✔ generated JS fragments are formatted and changeset-only PRs run Prettier (0.276041ms)
+ℹ tests 99
+ℹ suites 3
+ℹ pass 99
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1587.912834

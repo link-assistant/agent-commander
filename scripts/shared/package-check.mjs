@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { setTimeout as delay } from "node:timers/promises";
+import { createHash } from "node:crypto";
+import { packageMetadata, readRegistry, registryGet } from "./registry.mjs";
 import { pathToFileURL } from "node:url";
 import { parseCargoPackageInfo } from "../rust/release-registry.mjs";
 
@@ -41,42 +42,56 @@ export async function verifyPublic(
   name,
   version,
   request = fetch,
-  pause = delay,
+  pause,
 ) {
-  const url =
-    lang === "js"
-      ? `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`
-      : `https://static.crates.io/crates/${name}/${name}-${version}.crate`;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const response = await request(url, {
-        redirect: "error",
-        signal: AbortSignal.timeout(15000),
-      });
-      if (response.ok) {
-        const gzip = createGunzip();
+  // Once the immutable version is visible, only retry its archive.
+  let metadata;
+  try {
+    await readRegistry(
+      lang,
+      async (signal) => {
+        metadata ??= await packageMetadata(
+          lang,
+          name,
+          version,
+          request,
+          signal,
+        );
+        const response = await registryGet(metadata.url, request, signal);
+        const hash = createHash(lang === "js" ? "sha512" : "sha256");
+        let bytes = 0;
         let contentBytes = 0;
-        await pipeline(response.body, gzip, async (stream) => {
-          for await (const chunk of stream) contentBytes += chunk.length;
-        });
+        await pipeline(
+          response.body,
+          async function* (stream) {
+            for await (const chunk of stream) {
+              bytes += chunk.length;
+              if (bytes > limits[lang]) checkSize(lang, bytes);
+              hash.update(chunk);
+              yield chunk;
+            }
+          },
+          createGunzip(),
+          async (stream) => {
+            for await (const chunk of stream) contentBytes += chunk.length;
+          },
+        );
         if (!contentBytes) throw new Error("Empty package");
-        checkSize(lang, gzip.bytesWritten);
-        console.log("Anonymous download verified for " + url);
-        return;
-      }
-      await response.body?.cancel();
-      if ([401, 403].includes(response.status))
-        throw new Error("Anonymous download denied for " + url);
-      throw new Error("HTTP " + response.status);
-    } catch (error) {
-      if (
-        attempt === 4 ||
-        error.message.startsWith("Anonymous download denied")
-      ) {
-        throw new Error(`Could not verify ${url}: ${error.message}`);
-      }
-      await pause(5000 * attempt);
-    }
+        checkSize(lang, bytes);
+        if (
+          hash.digest(lang === "js" ? "base64" : "hex") !== metadata.checksum
+        ) {
+          throw new Error("Archive checksum mismatch");
+        }
+        console.log("Anonymous download verified for " + metadata.url);
+      },
+      { publishing: true, pause },
+    );
+  } catch (error) {
+    throw new Error(
+      `Could not verify ${metadata?.url ?? name + "@" + version}: ${error.message}`,
+      { cause: error },
+    );
   }
 }
 

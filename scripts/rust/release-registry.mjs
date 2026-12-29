@@ -1,3 +1,5 @@
+import { readRegistry, registryGet } from "../shared/registry.mjs";
+
 const DEFAULT_TAG_PREFIX = "rust_";
 
 /**
@@ -94,13 +96,17 @@ export function calculateNewVersion(current, bumpType) {
 }
 
 /**
- * Extract non-yanked version numbers from a crates.io crate response.
+ * Extract available versions, or all reserved versions for release planning.
  * @param {{versions?: Array<{num?: string, yanked?: boolean}>}} payload
+ * @param {{includeYanked?: boolean}} [options]
  * @returns {string[]}
  */
-export function extractCratesVersions(payload) {
+export function extractCratesVersions(payload, { includeYanked = false } = {}) {
   return (payload?.versions || [])
-    .filter((version) => !version.yanked && typeof version.num === "string")
+    .filter(
+      (version) =>
+        (includeYanked || !version.yanked) && typeof version.num === "string",
+    )
     .map((version) => version.num);
 }
 
@@ -189,35 +195,40 @@ export function selectRustReleaseVersion({
 }
 
 /**
- * Fetch published non-yanked versions from crates.io.
+ * Fetch all reserved versions from crates.io. Yanking never frees a number.
  * @param {string} crateName
- * @param {{fetchImpl?: typeof fetch}} [options]
- * @returns {Promise<string[]>}
+ * @param {{fetchImpl?: typeof fetch, pause?: Function}} [options]
  */
 export async function fetchCratesVersions(
   crateName,
-  { fetchImpl = fetch } = {},
+  { fetchImpl = fetch, pause } = {},
 ) {
-  const response = await fetchImpl(
-    `https://crates.io/api/v1/crates/${encodeURIComponent(crateName)}`,
-    {
-      headers: {
-        "User-Agent": "agent-commander-release-check",
+  const url = `https://crates.io/api/v1/crates/${encodeURIComponent(crateName)}`;
+  try {
+    const data = await readRegistry(
+      "rust",
+      async (signal) => {
+        const response = await registryGet(url, fetchImpl, signal);
+        return response.json();
       },
-    },
-  );
-
-  if (response.status === 404) {
-    return [];
-  }
-
-  if (!response.ok) {
-    throw new Error(
-      `crates.io returned HTTP ${response.status} for ${crateName}`,
+      { pause },
     );
+    if (
+      data?.crate?.name !== crateName ||
+      !Array.isArray(data.versions) ||
+      !data.versions.length ||
+      data.versions.some(
+        (v) =>
+          typeof v?.num !== "string" || !v.num || typeof v.yanked !== "boolean",
+      )
+    ) {
+      throw new Error(`Invalid crates.io version list for ${crateName}`);
+    }
+    return extractCratesVersions(data, { includeYanked: true });
+  } catch (error) {
+    if (error.status === 404) return [];
+    throw error;
   }
-
-  return extractCratesVersions(await response.json());
 }
 
 /**

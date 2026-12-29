@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 3,
+  "collectedAt": "2026-12-29T09:33:26.132Z",
+  "issueNumber": 116,
+  "prNumber": "117",
+  "branchName": "issue-116-dd2a93a4fe35",
+  "tool": "codex",
+  "sessionId": "01a2c0f9-a3a0-7da0-9dd9-a384a0b4af7e",
+  "rawCommand": "/home/box/.nvm/versions/node/v26.15.1/bin/node /home/box/.bun/install/global/node_modules/@link-assistant/hive-mind/src/cli/solve.mjs https://github.com/link-assistant/agent-commander/issues/116 --development-log --deep-analysis --auto-merge --think high --attach-logs --verbose --no-tool-check --disable-report-issue --language en",
+  "developmentLogDirectory": "./dev/log/issues/116/pulls/117",
+  "caseStudyDirectory": "./docs/case-studies/issue-116",
+  "artifacts": {
+    "solveLog": "./dev/log/issues/116/pulls/117/sessions/01a2c0f9-a3a0-7da0-9dd9-a384a0b4af7e/solve.log",
+    "solveLogRange": {
+      "startByte": 0,
+      "endByte": 1132234
+    },
+    "sessionFiles": [
+      "./dev/log/issues/116/pulls/117/sessions/01a2c0f9-a3a0-7da0-9dd9-a384a0b4af7e/codex-01a2c0f9-a3a0-7da0-9dd9-a384a0b4af7e.jsonl"
+    ]
+  }
+}

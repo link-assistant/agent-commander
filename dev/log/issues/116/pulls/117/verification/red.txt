@@ -1,0 +1,272 @@
+Archive contains 164626432 bytes (limit 164626432)
+✔ js archive budget checks the compressed size (0.787416ms)
+✖ js waits through registry and archive propagation (#116) (12.5285ms)
+✖ js bounds propagation and distinguishes outages from absence (4.206792ms)
+Archive contains 10485760 bytes (limit 10485760)
+✖ js rejects denials and corrupt or mismatched packages immediately (3.815834ms)
+✖ js verifies automatic and instant releases before announcing them (0.498833ms)
+✔ rust archive budget checks the compressed size (0.220625ms)
+✖ rust waits through registry and archive propagation (#116) (0.141459ms)
+✖ rust bounds propagation and distinguishes outages from absence (0.2245ms)
+✖ rust rejects denials and corrupt or mismatched packages immediately (2.02625ms)
+✖ rust verifies automatic and instant releases before announcing them (0.222458ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 2
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 74.485208
+
+✖ failing tests:
+
+test at scripts/shared/package-check.test.mjs:39:3
+✖ js waits through registry and archive propagation (#116) (12.5285ms)
+  Error: Could not verify https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz: HTTP 404
+      at verifyPublic (./scripts/shared/package-check.mjs:76:15)
+      at async TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:42:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)
+
+test at scripts/shared/package-check.test.mjs:59:3
+✖ js bounds propagation and distinguishes outages from absence (4.206792ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(elapsed >= (npm ? 874000 : 300000))
+
+      at TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:69:14)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/shared/package-check.test.mjs:73:3
+✖ js rejects denials and corrupt or mismatched packages immediately (3.815834ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /Could not verify/. Input:
+
+  'AssertionError [ERR_ASSERTION]: permanent failure retried'
+
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:79:7)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: AssertionError [ERR_ASSERTION]: permanent failure retried
+        at never (./scripts/shared/package-check.test.mjs:74:38)
+        at verifyPublic (./scripts/shared/package-check.mjs:78:13)
+        at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+        at async waitForActual (node:assert:615:5)
+        at async strict.rejects (node:assert:738:25)
+        at async TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:79:7)
+        at async Test.run (node:internal/test_runner/test:1453:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7),
+    expected: /Could not verify/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at scripts/shared/package-check.test.mjs:90:3
+✖ js verifies automatic and instant releases before announcing them (0.498833ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(verify < job.indexOf("Create GitHub Release"))
+
+      at TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:97:14)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/shared/package-check.test.mjs:39:3
+✖ rust waits through registry and archive propagation (#116) (0.141459ms)
+  Error: Could not verify https://static.crates.io/crates/pkg/pkg-1.0.0.crate: HTTP 404
+      at verifyPublic (./scripts/shared/package-check.mjs:76:15)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:42:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)
+
+test at scripts/shared/package-check.test.mjs:59:3
+✖ rust bounds propagation and distinguishes outages from absence (0.2245ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(elapsed >= (npm ? 874000 : 300000))
+
+      at TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:69:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/shared/package-check.test.mjs:73:3
+✖ rust rejects denials and corrupt or mismatched packages immediately (2.02625ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /Could not verify/. Input:
+
+  'AssertionError [ERR_ASSERTION]: permanent failure retried'
+
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:79:7)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: AssertionError [ERR_ASSERTION]: permanent failure retried
+        at never (./scripts/shared/package-check.test.mjs:74:38)
+        at verifyPublic (./scripts/shared/package-check.mjs:78:13)
+        at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+        at async waitForActual (node:assert:615:5)
+        at async strict.rejects (node:assert:738:25)
+        at async TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:79:7)
+        at async Test.run (node:internal/test_runner/test:1453:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7),
+    expected: /Could not verify/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at scripts/shared/package-check.test.mjs:90:3
+✖ rust verifies automatic and instant releases before announcing them (0.222458ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(verify < job.indexOf("Create GitHub Release"))
+
+      at TestContext.<anonymous> (./scripts/shared/package-check.test.mjs:97:14)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+✖ only an explicit crates.io 404 means the crate is missing (20.782375ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 61.803917
+
+✖ failing tests:
+
+test at scripts/rust/release-registry.test.mjs:5:1
+✖ only an explicit crates.io 404 means the crate is missing (20.782375ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (./scripts/rust/release-registry.test.mjs:14:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /Invalid crates.io/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+✔ js requires complete release notes (0.80625ms)
+✔ js checks the merge diff, pending notes and manual version changes (141.253541ms)
+✔ rust requires complete release notes (0.12ms)
+✔ rust checks the merge diff, pending notes and manual version changes (134.917084ms)
+✖ generated JS fragments are formatted and changeset-only PRs run Prettier (2.1845ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 309.929041
+
+✖ failing tests:
+
+test at scripts/shared/release-fragments.test.mjs:105:1
+✖ generated JS fragments are formatted and changeset-only PRs run Prettier (2.1845ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^ +needs\.detect-changes\.outputs\.js-release-changed == 'true'\s*$/m. Input:
+
+  '\n' +
+    '    name: JS Lint\n' +
+    '    timeout-minutes: 15\n' +
+    '    runs-on: ubuntu-24.04\n' +
+    '    needs: [detect-changes]\n' +
+    '    if: |\n' +
+    '      !cancelled() && (\n' +
+    "        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||\n" +
+    "        needs.detect-changes.outputs.any-js-code-changed == 'true' ||\n" +
+    "        needs.detect-changes.outputs.shared-changed == 'true' ||\n" +
+    "        (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true')\n" +
+    '      )\n' +
+    '    steps:\n' +
+    '      - uses: actions/checkout@v7\n' +
+    '        with:\n' +
+    '          persist-credentials: false\n' +
+    '\n' +
+    '      - name: Setup Node.js\n' +
+    '        uses: actions/setup-node@v7\n' +
+    '        with:\n' +
+    '          node-version: "24.x"\n' +
+    '\n' +
+    '      - name: Install dependencies\n' +
+    '        working-directory: js\n' +
+    '        run: npm ci\n' +
+    '\n' +
+    '      - name: Check npm package size\n' +
+    '        working-directory: js\n' +
+    '        run: node ../scripts/shared/package-check.mjs measure js\n' +
+    '\n' +
+    '      - name: Run ESLint\n' +
+    '        working-directory: js\n' +
+    '        run: npm run lint\n' +
+    '\n' +
+    '      - name: Check formatting\n' +
+    '        working-directory: js\n' +
+    '        run: npm run format:check\n' +
+    '\n' +
+    '      - name: Check code duplication\n' +
+    '        working-directory: js\n' +
+    '        run: npm run check:duplication\n' +
+    '\n' +
+    '      - name: Audit dependencies\n' +
+    '        working-directory: js\n' +
+    '        run: npm audit --package-lock-only --audit-level=high\n' +
+    '\n'
+
+      at TestContext.<anonymous> (./scripts/shared/release-fragments.test.mjs:112:10)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: `\n    name: JS Lint\n    timeout-minutes: 15\n    runs-on: ubuntu-24.04\n    needs: [detect-changes]\n    if: |\n      !cancelled() && (\n        (github.event_name == 'workflow_dispatch' && (inputs.release_mode == 'checks' || inputs.release_mode == 'instant')) ||\n        needs.detect-changes.outputs.any-js-code-changed == 'true' ||\n        needs.detect-changes.outputs.shared-changed == 'true' ||\n        (github.event_name == 'push' && needs.detect-changes.outputs.js-release-changed == 'true')\n      )\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n\n      - name: Setup Node.js\n        uses: actions/setup-node@v7\n        with:\n          node-version: "24.x"\n\n      - name: Install dependencies\n        working-directory: js\n        run: npm ci\n\n      - name: Check npm package size\n        working-directory: js\n        run: node ../scripts/shared/package-check.mjs measure js\n\n      - name: Run ESLint\n        working-directory: js\n        run: npm run lint\n\n      - name: Check formatting\n        working-directory: js\n        run: npm run format:check\n\n      - name: Check code duplication\n        working-directory: js\n        run: npm run check:duplication\n\n      - name: Audit dependencies\n        working-directory: js\n        run: npm audit --package-lock-only --audit-level=high\n\n`,
+    expected: /^ +needs\.detect-changes\.outputs\.js-release-changed == 'true'\s*$/m,
+    operator: 'match',
+    diff: 'simple'
+  }

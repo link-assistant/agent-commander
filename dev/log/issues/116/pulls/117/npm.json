@@ -1,0 +1,28 @@
+{
+  "time": "2026-12-28T21:35:36.545Z",
+  "version": "0.24.0",
+  "dist": {
+    "shasum": "c5c2a1d99b3f0ce339003814dc0eafd0912b41d3",
+    "tarball": "https://registry.npmjs.org/agent-commander/-/agent-commander-0.24.0.tgz",
+    "fileCount": 109,
+    "integrity": "sha512-UkKmvRLS/5C4cw+o4B1KDdzn0rYuZikPC564M1Iv9r0BbtiEfH+/OYNBY3KgWLW3Ol6GNFkwWo+tVd5YPIhiHg==",
+    "signatures": [
+      {
+        "sig": "MEUCIAb/0jwooyrepgxkUbHC+MthpHOmgOONhGLatHcydhTrAiEA3INH63+T1mYASS09DwpqnYDfKQajmjUXUvAPSBsMEXs=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+        "sig": "MEQCIHscbjOQRVXN0kRwJSOZfhS+z+3tt4Y1g2EmSMXvk3q/AiAqVBTXmE3GM3etq99GVplUYe+vhwVbwHz1Nl+WVQ+2PA=="
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/agent-commander@0.24.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 794198
+  },
+  "latest": "0.24.0"
+}

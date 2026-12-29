@@ -1,0 +1,61 @@
+pkg@1.0.0 is already listed. Checking the public archive.
+Registry check 1: availability unknown (HTTP 429). Retrying in 2s.
+Registry check 2: availability unknown (HTTP 429). Retrying in 4s.
+Registry check 1: availability unknown (HTTP 503). Retrying in 2s.
+Registry check 2: availability unknown (HTTP 503). Retrying in 4s.
+Uploading pkg@1.0.0 (attempt 1)
+1
+Uploading pkg@1.0.0 (attempt 1)
+npm reported a duplicate. Checking the public archive.
+Uploading pkg@1.0.0 (attempt 1)
+Uploading pkg@1.0.0 (attempt 1)
+Uploading pkg@1.0.0 (attempt 1)
+Uploading pkg@1.0.0 (attempt 1)
+Uploading pkg@1.0.0 (attempt 1)
+Could not connect to npm. Rechecking the version in 10s.
+pkg@1.0.0 is already listed. Checking the public archive.
+✔ only a confirmed 404 authorizes an npm upload (25.071584ms)
+✖ lost responses and conflicts fall through to verification without republishing (0.485ms)
+✔ a permanent publish failure is not replayed (0.3975ms)
+✔ connection failures require a new registry check before another write (0.405875ms)
+Registry check 1: availability unknown (HTTP 503). Retrying in 2s.
+✖ only an explicit crates.io 404 means the crate is missing (25.789084ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 3
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 68.656583
+
+✖ failing tests:
+
+test at scripts/js/publish-to-npm.test.mjs:40:1
+✖ lost responses and conflicts fall through to verification without republishing (0.485ms)
+  Error: Upload of pkg@1.0.0 failed (exit 1): ECONNRESET
+      at publishToNpm (./scripts/js/publish-to-npm.mjs:59:13)
+      at async TestContext.<anonymous> (./scripts/js/publish-to-npm.test.mjs:49:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)
+
+test at scripts/rust/release-registry.test.mjs:5:1
+✖ only an explicit crates.io 404 means the crate is missing (25.789084ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+      '1.0.0',
+  -   '1.0.1'
+    ]
+
+      at TestContext.<anonymous> (./scripts/rust/release-registry.test.mjs:34:10)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '1.0.0' ],
+    expected: [ '1.0.0', '1.0.1' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
