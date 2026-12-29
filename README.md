@@ -1045,11 +1045,13 @@ This is free and unencumbered software released into the public domain. See [LIC
 
 ## Monitoring and maintenance
 
-Both distributions install `monitor-agent`. Read-only diagnostics support Linux (procfs and procps) and macOS (ps, libproc and lsof). Both need Python 3.9+ with SQLite. Use `--help` for the complete option list. It reports the current user's native and Node/Bun agent processes, including Pi and agy, with parent PID, CPU and memory percentages, uptime in seconds, process state, session and health. Zombies, confirmed orphans and suspects appear first. Unknown means there is insufficient evidence. A zombie needs its parent to reap it.
+Both distributions install `monitor-agent`. Read-only diagnostics support Linux (procfs and procps) and macOS (ps, libproc and lsof). Both need Python 3.9+ with SQLite. Use `--help` for the complete option list. It reports the current user's native and Node/Bun/Deno agent processes, including Pi and agy, with parent PID, CPU and memory percentages, uptime in seconds, process state, session and health. Zombies, confirmed orphans and suspects appear first. Unknown means there is insufficient evidence. A zombie needs its parent to reap it.
 
 ```sh
 monitor-agent --json
 monitor-agent --tool pi --tool codex --tree --json
+monitor-agent --forest --sockets --sources --native --json
+monitor-agent --tool codex --home-evidence --coverage --text
 monitor-agent --pid 1234 --verbose
 monitor-agent --db ~/.local/share/opencode/opencode.db --port 4096
 monitor-agent --sessions sessions.json --kill-orphaned-agents
@@ -1060,7 +1062,7 @@ monitor-agent --update agy --update codex
 
 Read the [session evidence guide](docs/monitor.md) for supported launch modes, roles, associations, freshness and limitations. A resume argument describes a request. A fork source, an open transcript or a recent OpenCode database event only gives historical context. Use `--port` to explicitly query a known local OpenCode server. Use `--details` only in private to include title and message excerpts. Missing evidence stays unknown. `--verbose` reports lookup errors on stderr.
 
-Maintenance is Linux-only and previews changes by default. Review the report before adding `--apply`. Use a trusted, current LiNo or JSON array such as `[{"tool":"opencode","pid":1234,"start":"87654","sessionId":"ses_123","status":"completed","live":false}]` for orphan cleanup. Record the PID and creation identity at launch and check them against the report. Cleanup sends SIGTERM to a revalidated tree only for a reparented agent with a matching terminal session and no active evidence. Linux pidfd support is required. Narrow the selection with `--pid` and choose a different signal with `--signal`. Snapshot pruning retains stores modified within 15 minutes, existing worktrees and stores with unreadable records. Stop agents before applying maintenance. Claude repair backs up the transcript to a new `.bak` file before removing empty thinking blocks. Explicit updates use the installed Claude or agy updater and Bun global installs for other tools.
+Maintenance is Linux-only and previews changes by default. Review the report before adding `--apply`. Use a trusted, current LiNo or JSON array such as `[{"tool":"opencode","pid":1234,"start":"87654","sessionId":"ses_123456789abcABCDEFGHIJKLMN","status":"completed","live":false}]` for orphan cleanup. Record the PID and creation identity at launch and check them against the report. Cleanup sends SIGTERM to a revalidated tree only for a reparented agent with a matching terminal session and no active evidence. Linux pidfd support is required. Narrow the selection with `--pid` and choose a different signal with `--signal`. Snapshot pruning retains stores modified within 15 minutes, existing worktrees and stores with unreadable records. Stop agents before applying maintenance. Claude repair backs up the transcript to a new `.bak` file before removing empty thinking blocks. Explicit updates use the installed Claude or agy updater and Bun global installs for other tools.
 
 ### Finding a recurring launcher
 
@@ -1073,7 +1075,7 @@ monitor-agent --tool opencode --name bun --protect-pid 2446 --protect-pid 2276 -
 
 Each tree row includes its visible ancestors from the root to its immediate parent, including shells and other executors. Use `--root` to focus on one subtree. Repeat `--tool` or `--name` to select a union of agents and exact command names. Repeated `--pid` restricts the result further. Linux may truncate names. For a trusted launch record, add `"prompt"` to the session JSON alongside `tool`, `sessionId`, `pid` and `start`. Private details can include this excerpt or the latest available OpenCode user text and assistant activity. A session prompt is context, not proof of which instruction triggered a fork.
 
-Watch prints one JSON array per poll with `--json`. Stop with Ctrl-C or set `--count 30`. A changed path includes `firstAncestors`. Source rows (`source=true`) rank surviving launchers by cumulative first sightings (`observed`), with current `direct` children, total matching `descendants`, and newly seen matches (`spawned`, including the initial baseline). Check the deepest common ancestor when counts tie. A chain can stop at an inaccessible parent. Polling can miss short-lived processes and cannot recover ancestry lost before observation.
+Watch prints one JSON array per poll with `--json`. The optional `--coverage`, `--forest`, `--sockets` and `--strict` views use a snapshot object instead. Stop with Ctrl-C or set `--count 30`. A changed path includes `firstAncestors`. Source rows (`source=true`) rank surviving launchers by cumulative first sightings (`observed`), with current `direct` children, total matching `descendants`, and newly seen matches (`spawned`, including the initial baseline). Check the deepest common ancestor when counts tie. A chain can stop at an inaccessible parent. Polling can miss short-lived processes and cannot recover ancestry lost before observation.
 
 Sort by `deadest` (zombie, orphan, suspect, unknown, active, then lower CPU and greater age), `liveliest` (reverse), `cpu` or `age`. The first sample uses lifetime CPU unless you supply `--sample SECONDS`. Subsequent polls measure CPU across the watch interval. One fully occupied core is 100%.
 
