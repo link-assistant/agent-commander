@@ -69,8 +69,13 @@ function activity(event, previous, tool) {
     return event.turnId ? 'active' : 'idle';
   }
   const kind = event.method ?? event.type ?? event.event;
-  if (started.has(kind) || event.queued) {
+  if (started.has(kind)) {
     return 'active';
+  }
+  // Completion can precede the next write to stdin. A pending follow-up
+  // proves neither an idle client nor a running turn.
+  if (event.queued) {
+    return 'observed';
   }
   // Normalized result events may be intermediate text or tool output.
   if (

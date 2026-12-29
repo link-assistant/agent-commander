@@ -264,8 +264,9 @@ test(
         const output = new Promise((resolve) => {
           ready = resolve;
         });
+        const pending = id === 'two' ? '{"type":"complete","queued":1}' : '';
         const child = await startCommand(
-          `echo '{"type":"thread.started","thread_id":"${id}","prompt":"private"}{"type":"turn.started"}'; read -t 20 line`,
+          `echo '{"type":"thread.started","thread_id":"${id}","prompt":"private"}{"type":"turn.started"}${pending}'; read -t 20 line`,
           {
             monitorTool: 'codex',
             attached: false,
@@ -290,7 +291,10 @@ test(
         const rows = parseNotation(text);
         assert.deepEqual(rows.map((r) => r.session).sort(), ['one', 'two']);
         for (const row of rows) {
-          assert.equal(row.activity, 'active');
+          assert.equal(
+            row.activity,
+            row.session === 'one' ? 'active' : 'unavailable'
+          );
           assert.equal(row.associations[0].source, 'launcher');
           assert.ok(row.start);
         }

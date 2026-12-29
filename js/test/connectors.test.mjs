@@ -125,6 +125,40 @@ test('connector registry scopes tool identity, selection precedence, completion 
   assert.deepEqual(listConnectors('future'), []);
 });
 
+test('a failure during startup survives the resulting abort of a pending send', async (t) => {
+  const connector = 'early-failure';
+  const tool = 'future';
+  t.after(
+    registerConnector({
+      id: connector,
+      tools: [tool],
+      transport: 'memory',
+      capabilities: ['prompt'],
+      open({ signal }, emit, fail) {
+        return {
+          async send() {
+            // Native stderr can reject the policy before spawn has resolved.
+            fail(
+              Object.assign(new Error('approval override'), {
+                code: 'unsupported',
+              })
+            );
+            await Promise.resolve();
+            signal.throwIfAborted();
+          },
+          close() {},
+        };
+      },
+    })
+  );
+  const session = await connectAgent({ tool, connector, timeoutMs: 5000 });
+  t.after(() => session.close());
+  await assert.rejects(session.sendMessage('hello'), {
+    code: 'unsupported',
+    message: 'approval override',
+  });
+});
+
 test(
   'auto resolves before a prompt, and rechecks negotiated features',
   unix,

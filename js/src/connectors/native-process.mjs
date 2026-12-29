@@ -56,7 +56,6 @@ export async function openProcess(options, args, handlers) {
     stdio: 'pipe',
   });
 
-  options.observeProcess?.(child.pid);
   let closing = false;
   let closed = false;
   let stderr = '';
@@ -107,7 +106,9 @@ export async function openProcess(options, args, handlers) {
       }
     });
   });
-  await once(child, 'spawn');
+  const spawned = once(child, 'spawn');
+  options.observeProcess?.(child.pid);
+  await spawned;
   child.on('error', fail);
 
   async function close() {

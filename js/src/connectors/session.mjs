@@ -101,7 +101,7 @@ class Session {
       return this;
     } catch (error) {
       await this.close().catch(() => {});
-      throw diagnostic(error, options);
+      throw this.#failure ?? diagnostic(error, options);
     }
   }
 
@@ -123,7 +123,9 @@ class Session {
       if (error.code === 'timeout') {
         this.#fail(error);
       }
-      throw diagnostic(error, this.#options);
+      // A startup diagnostic can close the session while a send is still
+      // awaiting spawn or stdin. Preserve the error that triggered teardown.
+      throw this.#failure ?? diagnostic(error, this.#options);
     }
   }
 
