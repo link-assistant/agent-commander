@@ -90,7 +90,7 @@ echo '{"type":"result","subtype":"success","session_id":"s","result":"ok"}'
     );
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn monitor_accepts_lino_sessions_and_reports_in_both_formats() {
     let file = tempfile::NamedTempFile::new().unwrap();

@@ -106,7 +106,9 @@ export async function openProcess(options, args, handlers) {
       }
     });
   });
-  await once(child, 'spawn');
+  const spawned = once(child, 'spawn');
+  options.observeProcess?.(child.pid);
+  await spawned;
   child.on('error', fail);
 
   async function close() {

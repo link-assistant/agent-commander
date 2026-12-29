@@ -1,4 +1,5 @@
 //! Execute commands while continuously draining both process pipes.
+use crate::monitor_record::Record;
 use crate::run_deadline::{IsolationTarget, TimedChild};
 use crate::stdio_connector::Protocol;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,12 +122,16 @@ async fn drain<R: AsyncRead + Unpin>(
     buffer: Buffer,
     attached: bool,
     stderr: bool,
+    mut record: Option<Record>,
 ) -> io::Result<()> {
     let mut chunk = [0; 8192];
     loop {
         let count = pipe.read(&mut chunk).await?;
         if count == 0 {
             break;
+        }
+        if let Some(record) = &mut record {
+            record.write(&chunk[..count]);
         }
         buffer
             .lock()
@@ -451,13 +456,13 @@ impl ProcessHandle {
 
 /// Start a command and drain stdout/stderr concurrently, with optional console output.
 pub async fn start_command(command: &str, attached: bool) -> io::Result<ProcessHandle> {
-    spawn_command(command, attached, false, None, None)
+    spawn_command(command, attached, false, None, None, None)
 }
 
 /// Like [`start_command`], with stdin piped for
 /// [`ProcessHandle::write_stdin`] (live input, stream-json frames).
 pub async fn start_command_with_stdin(command: &str, attached: bool) -> io::Result<ProcessHandle> {
-    spawn_command(command, attached, true, None, None)
+    spawn_command(command, attached, true, None, None, None)
 }
 
 /// Like [`start_command`], with an explicit child environment that replaces
@@ -468,7 +473,17 @@ pub async fn start_command_with_env(
     pipe_stdin: bool,
     env: &[(String, String)],
 ) -> io::Result<ProcessHandle> {
-    spawn_command(command, attached, pipe_stdin, Some(env), None)
+    spawn_command(command, attached, pipe_stdin, Some(env), None, None)
+}
+
+pub(crate) fn start_monitored(
+    command: &str,
+    attached: bool,
+    pipe_stdin: bool,
+    env: &[(String, String)],
+    tool: &str,
+) -> io::Result<ProcessHandle> {
+    spawn_command(command, attached, pipe_stdin, Some(env), None, Some(tool))
 }
 
 pub(crate) async fn start_connector(
@@ -478,7 +493,14 @@ pub(crate) async fn start_connector(
     options: &crate::AgentOptions,
 ) -> io::Result<ProcessHandle> {
     let protocol = Protocol::new(options).await?;
-    spawn_command(command, attached, true, Some(env), Some(protocol))
+    spawn_command(
+        command,
+        attached,
+        true,
+        Some(env),
+        Some(protocol),
+        Some(&options.tool),
+    )
 }
 
 // Read LF-framed JSON, forwarding the original bytes to the usual buffers.
@@ -491,11 +513,15 @@ async fn drain_connector(
     buffer: Buffer,
     attached: bool,
     success: Arc<AtomicBool>,
+    mut record: Option<Record>,
 ) -> io::Result<()> {
     let mut pipe = BufReader::new(stdout);
     let mut line = Vec::new();
     if protocol.start(&mut stdin).await.is_ok() {
         while pipe.read_until(b'\n', &mut line).await? != 0 {
+            if let Some(record) = &mut record {
+                record.write(&line);
+            }
             buffer
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -517,7 +543,7 @@ async fn drain_connector(
         }
     }
     drop(stdin);
-    drain(pipe, buffer, attached, false).await
+    drain(pipe, buffer, attached, false, record).await
 }
 
 fn apply_env(command_builder: &mut Command, env: Option<&[(String, String)]>) {
@@ -541,7 +567,7 @@ pub(crate) fn start_interactive(
     #[cfg(not(unix))]
     builder.arg("-c");
     let child = builder.arg(command).kill_on_drop(true).spawn()?;
-    Ok(process_handle(command, child, true, None))
+    Ok(process_handle(command, child, true, None, None))
 }
 
 fn spawn_command(
@@ -550,6 +576,7 @@ fn spawn_command(
     pipe_stdin: bool,
     env: Option<&[(String, String)]>,
     protocol: Option<Protocol>,
+    tool: Option<&str>,
 ) -> io::Result<ProcessHandle> {
     let mut command_builder = Command::new("bash");
     apply_env(&mut command_builder, env);
@@ -570,7 +597,7 @@ fn spawn_command(
         })
         .kill_on_drop(true)
         .spawn()?;
-    Ok(process_handle(command, child, attached, protocol))
+    Ok(process_handle(command, child, attached, protocol, tool))
 }
 
 fn process_handle(
@@ -578,8 +605,10 @@ fn process_handle(
     mut child: Child,
     attached: bool,
     protocol: Option<Protocol>,
+    tool: Option<&str>,
 ) -> ProcessHandle {
     let mut stdin = child.stdin.take();
+    let record = Record::new(child.id(), tool);
     let protocol_success = protocol.as_ref().map(|_| Arc::new(AtomicBool::new(false)));
     let pipes = child.stdout.take().zip(child.stderr.take());
     let stdout_buffer = Buffer::default();
@@ -598,11 +627,24 @@ fn process_handle(
                         Arc::clone(&stdout_buffer),
                         attached,
                         Arc::clone(success),
+                        record,
                     ))
                 } else {
-                    tokio::spawn(drain(stdout, Arc::clone(&stdout_buffer), attached, false))
+                    tokio::spawn(drain(
+                        stdout,
+                        Arc::clone(&stdout_buffer),
+                        attached,
+                        false,
+                        record,
+                    ))
                 },
-                tokio::spawn(drain(stderr, Arc::clone(&stderr_buffer), attached, true)),
+                tokio::spawn(drain(
+                    stderr,
+                    Arc::clone(&stderr_buffer),
+                    attached,
+                    true,
+                    None,
+                )),
             )
         }),
         stdout_buffer,

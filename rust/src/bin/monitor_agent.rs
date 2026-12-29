@@ -10,7 +10,18 @@ fn main() -> io::Result<ExitCode> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let args = normalize_arguments(&args).map_err(io::Error::other)?;
     let mut child = Command::new("python3")
-        .args(["-I", "-c", include_str!("../monitor.py"), "--host-notation"])
+        .args([
+            "-I",
+            "-c",
+            concat!(
+                include_str!("../monitor_args.py"),
+                "\n",
+                include_str!("../monitor_os.py"),
+                "\n",
+                include_str!("../monitor.py")
+            ),
+            "--host-notation",
+        ])
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
