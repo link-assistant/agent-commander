@@ -37,6 +37,19 @@ test("package selection includes lockfiles, scripts, fixtures and unknown paths"
   }
 });
 
+test("parity inputs and the cold-start reproducer select JS without scheduling Rust", () => {
+  for (const path of [
+    "dev/log/issues/95/pulls/96/data/model-catalog.json",
+    "dev/log/issues/103/pulls/104/issue.json",
+    "experiments/issue-118-slow-cli.sh",
+  ]) {
+    const plan = classify([path]);
+    assert.equal(plan["any-js-code-changed"], true, path);
+    assert.equal(plan["shared-changed"], false, path);
+    assert.equal(plan["any-rust-code-changed"], false, path);
+  }
+});
+
 test("placeholders and research notes select no package, while fragments select release validation", () => {
   assert.ok(
     Object.values(
@@ -45,6 +58,8 @@ test("placeholders and research notes select no package, while fragments select 
         "js/.gitkeep",
         "rust/tests/.gitkeep",
         "docs/notes.md",
+        "dev/log/issues/118/pulls/119/issue.json",
+        "docs/case-studies/issue-55/data/model-catalog.json",
         "experiments/probe.mjs",
       ]),
     ).every((value) => !value),
