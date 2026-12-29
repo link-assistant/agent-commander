@@ -303,6 +303,10 @@ test('rollout lookup checks the header of suffixed files', async () => {
     JSON.stringify({ type: 'session_meta', payload: { id: suffix } })
   );
   assert.strictEqual(
+    await findCodexRolloutFile({ sessionsDir, threadId: suffix }),
+    file
+  );
+  assert.strictEqual(
     await findCodexRolloutFile({ sessionsDir, threadId: THREAD }),
     null
   );

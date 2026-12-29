@@ -70,7 +70,10 @@ export const isCodexRolloutFileName = (name, threadId) =>
   typeof threadId === 'string' &&
   name.startsWith('rollout-') &&
   name.endsWith('.jsonl') &&
-  (name.endsWith(`-${threadId}.jsonl`) || name.includes(`-${threadId}_`));
+  (name.endsWith(`-${threadId}.jsonl`) ||
+    name.includes(`-${threadId}_`) ||
+    name.endsWith(`_${threadId}.jsonl`) ||
+    name.includes(`_${threadId}_`));
 
 // The filename is a search hint. Legacy event-only logs are supported only
 // for an exact single-id name, never for a multi-id or conflicting header.

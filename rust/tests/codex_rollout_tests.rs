@@ -333,4 +333,5 @@ fn suffixed_rollout_requires_matching_header() {
     )
     .unwrap();
     assert_eq!(find_codex_rollout_file(dir.path(), THREAD), None);
+    assert_eq!(find_codex_rollout_file(dir.path(), suffix), Some(file));
 }

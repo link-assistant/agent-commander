@@ -109,7 +109,9 @@ pub fn is_codex_rollout_file_name(name: &str, thread_id: &str) -> bool {
             .extension()
             .is_some_and(|ext| ext == "jsonl")
         && (name.ends_with(&format!("-{thread_id}.jsonl"))
-            || name.contains(&format!("-{thread_id}_")))
+            || name.contains(&format!("-{thread_id}_"))
+            || name.ends_with(&format!("_{thread_id}.jsonl"))
+            || name.contains(&format!("_{thread_id}_")))
 }
 
 fn matches_thread(path: &Path, name: &str, thread_id: &str) -> Option<bool> {
