@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.25.0
+
+### Minor Changes
+
+- 6416615: Add read-only macOS diagnostics, Pi discovery, and process-bound session and turn evidence to monitor-agent. Protect shared services and unresolved agents during Linux cleanup.
+
 ## 0.24.1
 
 ### Patch Changes
