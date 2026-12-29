@@ -1,5 +1,13 @@
 # agent-commander
 
+## 0.24.1
+
+### Patch Changes
+
+- Test CLI configuration and launch options independently so slow process startup on macOS cannot consume the next scenario's time limit.
+
+  Allow for npm registry propagation and verify the public package before announcing a release.
+
 ## 0.24.0
 
 ### Minor Changes
