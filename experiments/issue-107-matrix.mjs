@@ -29,7 +29,7 @@ function evaluate(value, context) {
   return JSON.parse(JSON.stringify(result, data.replacer));
 }
 
-const images = ["macos-15", "macos-15-intel", "macos-26-intel"];
+const images = ["macos-15", "macos-26-intel", "macos-15-intel"];
 for (const lang of ["js", "rust"]) {
   const job = JSON.parse(
     execFileSync("ruby", [

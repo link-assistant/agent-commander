@@ -26,7 +26,7 @@ if (testFiles.length === 0) {
 
 const result = spawnSync(
   process.execPath,
-  ["--test", `--test-name-pattern=${TEST_NAME_PATTERN}`, ...testFiles],
+  ["--test", "--test-timeout=30000", `--test-name-pattern=${TEST_NAME_PATTERN}`, ...testFiles],
   {
     stdio: "inherit",
   },

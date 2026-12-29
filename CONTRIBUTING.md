@@ -181,7 +181,7 @@ This project uses:
 ```bash
 cd js
 npm test              # Run all tests
-bun test              # Run with Bun
+bun run test:bun      # Run with Bun
 deno test --allow-read --allow-run --allow-env --allow-net --allow-sys=osRelease test/**/*.test.mjs  # Run with Deno
 ```
 
@@ -244,9 +244,11 @@ CI scans pull request commits for secrets and audits both package lockfiles on a
 
 A workflow job must declare a timeout of at most 30 minutes. Validate job timeouts locally with `ruby scripts/shared/check-workflow-jobs.rb .github/workflows`.
 
+Node and Bun default to 30 seconds per test in the package scripts. Give independent CLI scenarios separate tests so they never share a startup deadline. Set `CLI_TEST_DEBUG=1` to print discovery timings without configuration values. Run `bash experiments/issue-118-slow-cli.sh` from the repository root to simulate slow startup under Bun’s original five-second limit.
+
 The runner recovery workflow retries failed jobs at most twice. GitHub must confirm runner acquisition failure and all other jobs must have succeeded or been skipped. The three JavaScript suites share one macOS worker. Node and Deno use the npm install, then Bun installs its own dependencies. Linux and Windows run each runtime separately.
 
-Both packages start on `macos-15`. Automated retries use `macos-15-intel` and then `macos-26-intel`. Manual retries keep the original image. If GitHub confirms another missed allocation on the last automatic attempt, recovery posts a notice with the command to retry the failed jobs when capacity returns. Check that the revision is still current before retrying a release. Enable runner debug logging or set `GITHUB_API_DEBUG=1` locally to trace API requests and requested runner labels.
+Both packages start on `macos-15`. Automated retries use `macos-26-intel` and then `macos-15-intel`. This tries a different image and architecture after a capacity failure. The matrix name shows the primary label. Check the job’s requested labels to see the actual runner. Manual retries keep the original image. If GitHub confirms another missed allocation on the last automatic attempt, recovery posts a notice with the command to retry the failed jobs when capacity returns. Check that the revision is still current before retrying a release. Enable runner debug logging or set `GITHUB_API_DEBUG=1` locally to trace API requests and requested runner labels.
 
 Leave package versions to the release workflow. Add a new note with a description and a major, minor or patch bump. Validate pending notes from the repository root with `node scripts/shared/release-fragments.mjs js` or `node scripts/shared/release-fragments.mjs rust`.
 

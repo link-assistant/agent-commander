@@ -229,10 +229,10 @@ jobs:
 
   js-test:
     name: JS Test (${{ matrix.runtime }} on ${{ matrix.os }})
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Keep manual runs on the primary image. Never request the same
     # unavailable label twice during automatic recovery (issue #107).
-    runs-on: ${{ matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-15-intel' || github.run_attempt == 3 && 'macos-26-intel') || matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt == 3 && 'macos-15-intel') || matrix.os }}
     needs: [detect-changes, js-changeset-check, js-package-docs, js-lint, js-release-preflight]
     if: |
       !cancelled() &&
@@ -275,6 +275,7 @@ jobs:
 
       - name: Run tests (Node.js)
         if: contains(matrix.runtime, 'node')
+        timeout-minutes: 7
         working-directory: js
         run: npm test
 
@@ -295,6 +296,7 @@ jobs:
 
       - name: Run tests (Deno)
         if: ${{ !cancelled() && contains(matrix.runtime, 'deno') && steps.deno.outcome == 'success' }}
+        timeout-minutes: 7
         working-directory: js
         # Release PRs intentionally verify freshly published dependencies.
         # Deno 2.9 otherwise blocks packages younger than 24 hours.
@@ -322,8 +324,14 @@ jobs:
 
       - name: Run tests (Bun)
         if: ${{ !cancelled() && contains(matrix.runtime, 'bun') && steps.bun_install.outcome == 'success' }}
+        timeout-minutes: 7
         working-directory: js
-        run: bun test
+        run: bun run test:bun
+
+      - name: Check slow CLI startup with the original Bun deadline
+        if: matrix.os == 'ubuntu-24.04' && matrix.runtime == 'bun'
+        timeout-minutes: 1
+        run: bash experiments/issue-118-slow-cli.sh
 
   js-release:
     name: JS Release
