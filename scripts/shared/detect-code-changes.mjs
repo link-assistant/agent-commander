@@ -123,7 +123,13 @@ export function classify(paths, { release = false } = {}) {
       path === "experiments/issue-85-docker-inputs.mjs"
     ) {
       plan["shared-changed"] = true;
-    } else if (path === "docs/case-studies/issue-55/data/model-catalog.json") {
+    } else if (
+      // Actual inputs of hive-mind-parity and config-parity, not the
+      // historical issue-55 snapshot or unrelated development logs.
+      path === "dev/log/issues/95/pulls/96/data/model-catalog.json" ||
+      path === "dev/log/issues/103/pulls/104/issue.json" ||
+      path === "experiments/issue-118-slow-cli.sh"
+    ) {
       plan["any-js-code-changed"] = true;
     } else if (
       /^(docs|dev|examples|experiments|js\/experiments)\//.test(path) ||

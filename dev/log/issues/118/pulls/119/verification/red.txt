@@ -1,0 +1,35 @@
+bun test v1.5.0 (9749a871a)
+
+test/config.test.mjs:
+killed 1 dangling process
+237 |   file(project, 'config.lino', 'defaults model project');
+238 |   const env = { ...process.env, XDG_CONFIG_HOME: dir };
+239 |   delete env.AGENT_COMMANDER_CONFIG;
+240 |   const show = (...args) =>
+241 |     JSON.parse(
+242 |       execFileSync(
+            ^
+error: Command failed: node js/bin/start-agent.mjs --show-config --format json --tool claude --working-directory /tmp/agent-lino-ajPysS --trust-project-config --config /tmp/agent-lino-ajPysS/a.lino --config /tmp/agent-lino-ajPysS/b.lino
+ signal: "SIGTERM",
+ status: null,
+ output: [ null, "", "" ],
+    pid: 4738,
+ stdout: "",
+ stderr: "",
+
+      at genericNodeError (node:child_process:1134:13)
+      at checkExecSyncError (node:child_process:501:27)
+      at execFileSync (node:child_process:301:31)
+      at show (js/test/config.test.mjs:242:7)
+      at <anonymous> (js/test/config.test.mjs:267:16)
+      at run (node:async_hooks:145:48)
+      at <anonymous> (node:test:1543:25)
+      at executeTestNode (node:test:1546:45)
+      at <anonymous> (node:test:1692:20)
+(fail) discovery honors trust, XDG, overlay, repeated files, inline text and explicit CLI flags [5006.23ms]
+  ^ this test timed out after 5000ms, before its done callback was called. If a done callback was not intended, remove the last parameter from the test callback function
+
+ 0 pass
+ 8 filtered out
+ 1 fail
+Ran 1 test across 1 file. [5.09s]

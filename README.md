@@ -975,7 +975,7 @@ stop-agent --isolation docker --container-name my-agent-container
 npm test
 
 # Bun
-bun test
+bun run test:bun
 
 # Deno
 deno test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=osRelease test/

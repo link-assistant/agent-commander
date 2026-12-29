@@ -357,7 +357,7 @@ describe('rerun-unacquired workflow', () => {
       const runner = source.match(/runs-on: .*matrix\.os.*/u)?.[0];
       assert.ok(
         runner?.includes(
-          "matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-15-intel' || github.run_attempt == 3 && 'macos-26-intel') || matrix.os"
+          "matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt == 3 && 'macos-15-intel') || matrix.os"
         ),
         file
       );

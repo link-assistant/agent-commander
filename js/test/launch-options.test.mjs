@@ -6,7 +6,7 @@
 
 import { mock, test } from 'node:test';
 import assert from 'node:assert';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, URL } from 'node:url';
 import {
   agent,
@@ -119,64 +119,57 @@ test('invalid library generation values are rejected', () => {
   }
 });
 
-test('start-agent parses generation flags and rejects missing or invalid values', () => {
-  const denoArgs =
-    typeof globalThis.Deno === 'undefined'
-      ? []
-      : [
-          'run',
-          '--no-lock',
-          '--allow-read',
-          '--allow-env',
-          '--allow-sys=osRelease',
-        ];
-  const base = [
-    ...denoArgs,
-    cliPath,
-    '--working-directory',
-    process.cwd(),
-    '--dry-run',
-  ];
-  assert.match(
-    execFileSync(
-      process.execPath,
-      [...base, '--tool', 'agent', '--temperature=0.1'],
-      { encoding: 'utf8' }
-    ),
-    /--temperature 0\.1/
-  );
-  assert.match(
-    execFileSync(
-      process.execPath,
-      [...base, '--tool', 'claude', '--max-output-tokens', '128'],
-      { encoding: 'utf8' }
-    ),
-    /CLAUDE_CODE_MAX_OUTPUT_TOKENS=128/
-  );
-  for (const [flag, ...values] of [
-    ['--temperature'],
-    ['--max-output-tokens', '1.5'],
+for (const [tool, flags, status, expected] of [
+  ['agent', ['--temperature=0.1'], 0, /--temperature 0\.1/],
+  [
+    'claude',
+    ['--max-output-tokens', '128'],
+    0,
+    /CLAUDE_CODE_MAX_OUTPUT_TOKENS=128/,
+  ],
+  ['claude', ['--temperature'], 1, /--temperature/],
+  ['claude', ['--max-output-tokens', '1.5'], 1, /--max-output-tokens/],
+  [
+    'claude',
     ['--max-output-tokens', '128', '--max-output-tokens=256'],
-  ]) {
+    1,
+    /--max-output-tokens/,
+  ],
+  [
+    'codex',
+    ['--max-output-tokens=128'],
+    1,
+    /Tool "codex" does not support.*--max-output-tokens/,
+  ],
+]) {
+  test(`start-agent generation flags for ${tool} ${flags.join(' ')}`, () => {
+    const denoArgs =
+      typeof globalThis.Deno === 'undefined'
+        ? []
+        : [
+            'run',
+            '--no-lock',
+            '--allow-read',
+            '--allow-env',
+            '--allow-sys=osRelease',
+          ];
+    const base = [
+      ...denoArgs,
+      cliPath,
+      '--working-directory',
+      process.cwd(),
+      '--dry-run',
+    ];
     const result = spawnSync(
       process.execPath,
-      [...base, '--tool', 'claude', flag, ...values],
-      { encoding: 'utf8' }
+      [...base, '--tool', tool, ...flags],
+      { encoding: 'utf8', timeout: 15000 }
     );
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, new RegExp(flag));
-  }
-  const unsupported = spawnSync(
-    process.execPath,
-    [...base, '--tool', 'codex', '--max-output-tokens=128'],
-    { encoding: 'utf8' }
-  );
-  assert.equal(unsupported.status, 1);
-  assert.match(
-    unsupported.stderr,
-    /Tool "codex" does not support.*--max-output-tokens/
-  );
-});
+    assert.ifError(result.error);
+    assert.equal(result.status, status, result.stderr);
+    assert.match(status === 0 ? result.stdout : result.stderr, expected);
+  });
+}
 
 test('claude maps every launch option before --model', () => {
   const result = args('claude', {

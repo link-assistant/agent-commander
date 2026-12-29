@@ -1,0 +1,16 @@
+js macos-15 github-actions[bot] [ 'macos-15', 'macos-26-intel', 'macos-15-intel' ]
+js macos-15 human [ 'macos-15', 'macos-15', 'macos-15' ]
+js ubuntu-24.04 github-actions[bot] [ 'ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04' ]
+js ubuntu-24.04 human [ 'ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04' ]
+js windows-2025 github-actions[bot] [ 'windows-2025', 'windows-2025', 'windows-2025' ]
+js windows-2025 human [ 'windows-2025', 'windows-2025', 'windows-2025' ]
+pull_request false 1 jobs 1 suites
+pull_request true 7 jobs 9 suites
+workflow_dispatch false 7 jobs 9 suites
+push true 7 jobs 9 suites
+rust macos-15 github-actions[bot] [ 'macos-15', 'macos-26-intel', 'macos-15-intel' ]
+rust macos-15 human [ 'macos-15', 'macos-15', 'macos-15' ]
+rust ubuntu-24.04 github-actions[bot] [ 'ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04' ]
+rust ubuntu-24.04 human [ 'ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04' ]
+rust windows-2025 github-actions[bot] [ 'windows-2025', 'windows-2025', 'windows-2025' ]
+rust windows-2025 human [ 'windows-2025', 'windows-2025', 'windows-2025' ]

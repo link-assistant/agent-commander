@@ -372,18 +372,31 @@ test('start-agent parses and validates the gateway flags', () => {
   );
 });
 
-test('start-agent --dry-run prints the gateway mapping', () => {
-  const denoArgs = isDeno
-    ? [
-        'run',
-        '--no-lock',
-        '--allow-read',
-        '--allow-env',
-        '--allow-sys=osRelease',
-      ]
-    : [];
-  const run = (...extra) =>
-    spawnSync(
+for (const [tool, flags, expected] of [
+  ['codex', [], /agent_commander_gateway\.env_key/],
+  [
+    'codex',
+    ['--no-gateway-standalone-web-search'],
+    /agent_commander_gateway\.env_key/,
+  ],
+  [
+    'claude',
+    [],
+    /ANTHROPIC_BASE_URL=https:\/\/router\.example\/api\/services\/anthropic/,
+  ],
+  ['gemini', [], /Tool "gemini" does not support an API gateway/],
+]) {
+  test(`start-agent --dry-run gateway mapping for ${[tool, ...flags].join(' ')}`, () => {
+    const denoArgs = isDeno
+      ? [
+          'run',
+          '--no-lock',
+          '--allow-read',
+          '--allow-env',
+          '--allow-sys=osRelease',
+        ]
+      : [];
+    const result = spawnSync(
       process.execPath,
       [
         ...denoArgs,
@@ -397,30 +410,30 @@ test('start-agent --dry-run prints the gateway mapping', () => {
         'https://router.example',
         '--gateway-token-env',
         'ROUTER_TOKEN',
-        ...extra,
+        '--tool',
+        tool,
+        ...flags,
       ],
-      { encoding: 'utf8', env: { ...process.env, ROUTER_TOKEN: 'sk-cli' } }
+      {
+        encoding: 'utf8',
+        timeout: 15000,
+        env: { ...process.env, ROUTER_TOKEN: 'sk-cli' },
+      }
     );
-  const codex = run('--tool', 'codex');
-  assert.strictEqual(codex.status, 0, codex.stderr);
-  assert.match(codex.stdout, /agent_commander_gateway\.env_key/);
-  assert.match(codex.stdout, /supports_standalone_web_search=true/);
-  const noSearch = run('--tool', 'codex', '--no-gateway-standalone-web-search');
-  assert.strictEqual(noSearch.status, 0, noSearch.stderr);
-  assert.doesNotMatch(noSearch.stdout, /supports_standalone_web_search/);
-  assert.match(codex.stdout, /router\.example\/api\/services\/codex\/v1/);
-  assert.doesNotMatch(codex.stdout, /sk-cli/);
-  const claude = run('--tool', 'claude');
-  assert.strictEqual(claude.status, 0, claude.stderr);
-  assert.match(
-    claude.stdout,
-    /ANTHROPIC_BASE_URL=https:\/\/router\.example\/api\/services\/anthropic/
-  );
-  assert.doesNotMatch(claude.stdout, /sk-cli/);
-  const gemini = run('--tool', 'gemini');
-  assert.strictEqual(gemini.status, 1);
-  assert.match(gemini.stderr, /Tool "gemini" does not support an API gateway/);
-});
+    assert.ifError(result.error);
+    assert.strictEqual(result.status, tool === 'gemini' ? 1 : 0, result.stderr);
+    assert.match(result.status === 0 ? result.stdout : result.stderr, expected);
+    assert.doesNotMatch(result.stdout, /sk-cli/);
+    if (tool === 'codex') {
+      assert.match(result.stdout, /router\.example\/api\/services\/codex\/v1/);
+      if (flags.length) {
+        assert.doesNotMatch(result.stdout, /supports_standalone_web_search/);
+      } else {
+        assert.match(result.stdout, /supports_standalone_web_search=true/);
+      }
+    }
+  });
+}
 
 /**
  * Install fake `claude` and `codex` executables that record their argv and

@@ -1,0 +1,59 @@
+✔ package selection includes lockfiles, scripts, fixtures and unknown paths (0.970666ms)
+✖ parity inputs and the cold-start reproducer select JS without scheduling Rust (0.795208ms)
+✖ placeholders and research notes select no package, while fragments select release validation (2.866667ms)
+✔ a push widens past red, queued or unrelated revisions to its last green ancestor (0.150625ms)
+✔ placeholder commits never select a full suite on synchronize (107.814042ms)
+✔ both suites run for cross-package inputs without changing release ownership (0.08925ms)
+✔ changelog-only Rust releases also require a successful lockfile audit (0.179959ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 5
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 146.032833
+
+✖ failing tests:
+
+test at scripts/shared/detect-code-changes.test.mjs:40:1
+✖ parity inputs and the cold-start reproducer select JS without scheduling Rust (0.795208ms)
+  AssertionError [ERR_ASSERTION]: dev/log/issues/95/pulls/96/data/model-catalog.json
+
+  false !== true
+
+      at TestContext.<anonymous> (file://scripts/shared/detect-code-changes.test.mjs:47:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at scripts/shared/detect-code-changes.test.mjs:53:1
+✖ placeholders and research notes select no package, while fragments select release validation (2.866667ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(
+
+      at TestContext.<anonymous> (file://scripts/shared/detect-code-changes.test.mjs:54:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

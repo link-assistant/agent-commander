@@ -1,0 +1,20 @@
+bun test v1.5.0 (9749a871a)
+
+test/config.test.mjs:
+[show-config] XDG without project trust took 1048ms
+(pass) discovery honors XDG without project trust [1051.41ms]
+[show-config] project trust took 1063ms
+(pass) discovery honors project trust [1063.94ms]
+[show-config] environment overlay took 1035ms
+(pass) discovery honors environment overlay [1035.72ms]
+[show-config] --no-config took 1033ms
+(pass) discovery honors --no-config [1033.87ms]
+[show-config] repeated files took 1041ms
+(pass) discovery honors repeated files [1042.57ms]
+[show-config] inline text and explicit flags took 1007ms
+(pass) discovery honors inline text and explicit flags [1008.35ms]
+
+ 6 pass
+ 9 filtered out
+ 0 fail
+Ran 6 tests across 1 file. [6.29s]

@@ -20,9 +20,22 @@ workflows.each do |path|
     next if job.key?('uses')
 
     timeout = job['timeout-minutes']
-    next if timeout.is_a?(Integer) && timeout.between?(1, maximum_timeout)
+    unless timeout.is_a?(Integer) && timeout.between?(1, maximum_timeout)
+      violations << "#{path}: job #{job_id} must set timeout-minutes to an integer from 1 to #{maximum_timeout}"
+      next
+    end
 
-    violations << "#{path}: job #{job_id} must set timeout-minutes to an integer from 1 to #{maximum_timeout}"
+    # A stalled suite should fail its own step before Actions cancels the job.
+    next unless %w[js-test rust-test].include?(job_id)
+
+    job.fetch('steps').each do |step|
+      next unless step['run']&.match?(/\A(?:npm test|bun (?:run )?test|deno test|cargo test)\b/)
+
+      limit = step['timeout-minutes']
+      next if limit.is_a?(Integer) && limit.positive? && limit < timeout
+
+      violations << "#{path}: #{step['name']} needs a positive timeout below #{timeout} minutes"
+    end
   end
 end
 

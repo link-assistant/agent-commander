@@ -1,0 +1,10 @@
+{"annotation_level":"failure","job":162395986739,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":162395986739,"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+{"annotation_level":"failure","job":162396311787,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":162396311787,"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+{"annotation_level":"failure","job":162404318291,"message":"Process completed with exit code 1."}
+{"annotation_level":"failure","job":162404318291,"message":"\n      at genericNodeError (node:child_process:1134:13)\n      at checkExecSyncError (node:child_process:501:27)\n      at execFileSync (node:child_process:301:31)\n      at show (/Users/runner/work/agent-commander/agent-commander/js/test/config.test.mjs:242:7)\n      at \u003canonymous\u003e (/Users/runner/work/agent-commander/agent-commander/js/test/config.test.mjs:268:18)\n      at run (node:async_hooks:145:48)\n      at \u003canonymous\u003e (node:test:1543:25)\n      at executeTestNode (node:test:1546:45)\n      at \u003canonymous\u003e (node:test:1692:20)"}
+{"annotation_level":"failure","job":162404773146,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":162413803866,"message":"Rust CI/CD run 52493006244 attempt 2: Rust Test (macos-15). GitHub could not provide a runner; no code ran."}
+{"annotation_level":"notice","job":162404532225,"message":"Rust CI/CD run 52493006244 attempt 1: Rust Test (macos-15). GitHub could not provide a runner; no code ran."}
+{"annotation_level":"notice","job":162404223899,"message":"JavaScript CI/CD run 52493006235 attempt 1: JS Test (node+deno+bun on macos-15). GitHub could not provide a runner; no code ran."}
