@@ -1,0 +1,6 @@
+{"annotation_level":"failure","job":162474317478,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":162474317478,"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
+{"annotation_level":"failure","job":162486942129,"message":"Process completed with exit code 101."}
+{"annotation_level":"warning","job":162486942129,"message":"Failed to restore: Failed to GetCacheEntryDownloadURL: Unable to make request: ENOTFOUND\nIf you are using self-hosted runners, please make sure your runner has access to all GitHub endpoints: https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners#communication-between-self-hosted-runners-and-github"}
+{"annotation_level":"failure","job":162490598931,"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}
+{"annotation_level":"notice","job":162490598931,"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}
