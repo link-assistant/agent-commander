@@ -242,11 +242,23 @@ def locked_handle(options, lock):
         return state
     if action not in ('attach', 'stop', 'kill', 'pause', 'resume') or state['boot'] != boot_key():
         raise PermissionError
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(2)
-        client.connect(attempt + '/control')
-        client.sendall(json.dumps(dict(action=action, attemptId=attempt, generation=state['generation'])).encode()+b'\n')
-        return json.load(client.makefile('rb'))
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(2)
+            client.connect(attempt + '/control')
+            client.sendall(json.dumps(dict(action=action, attemptId=attempt, generation=state['generation'])).encode()+b'\n')
+            return json.load(client.makefile('rb'))
+    except (OSError, ValueError):
+        # Exit can close a queued attach between reading state and receiving
+        # the reply. Only accept the same owner's committed terminal record.
+        # A control request can have been delivered, so never re-send it.
+        if action == 'attach':
+            private(path / 'state')
+            final = json.loads((path / 'state').read_bytes())
+            if final['liveness'] == 'exited' and all(
+                    final[key] == state[key] for key in ('attemptId', 'requestId', 'generation', 'boot')):
+                return final
+        raise
 
 
 try:

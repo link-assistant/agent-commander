@@ -97,3 +97,54 @@ test('private input fails before launching an argv-only route', () => {
     );
   }
 });
+
+test(
+  'every adapter contract preserves uncertain delivery without replay',
+  { timeout: 15000 },
+  async () => {
+    const { registerConnector, connectAgent } =
+      await import('../src/index.mjs');
+    const routes = listConnectors();
+    let tested = 0;
+    for (const route of routes) {
+      const connector = `replay-${route.id}`;
+      let deliveries = 0;
+      const unregister = registerConnector({
+        id: connector,
+        tools: [route.tool],
+        ownership: route.ownership,
+        capabilities: route.capabilities,
+        protocol: route.protocol,
+        transport: 'memory',
+        open: () => ({
+          send() {
+            deliveries++;
+            throw new Error('lost acknowledgement');
+          },
+          close() {},
+        }),
+      });
+      try {
+        const session = await connectAgent({ tool: route.tool, connector });
+        const mode = route.capabilities.includes('prompt') ? 'prompt' : 'queue';
+        try {
+          await assert.rejects(
+            session.sendMessage('synthetic', { mode }),
+            /lost acknowledgement/
+          );
+          await assert.rejects(
+            session.sendMessage('synthetic', { mode }),
+            /closed/
+          );
+          assert.equal(deliveries, 1);
+          tested++;
+        } finally {
+          await session.close();
+        }
+      } finally {
+        unregister();
+      }
+    }
+    assert.equal(tested, 77);
+  }
+);

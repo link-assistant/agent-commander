@@ -1498,10 +1498,7 @@
         }
       ],
       "expected": {
-        "observedModels": [
-          "alpha",
-          "beta"
-        ],
+        "observedModels": ["alpha", "beta"],
         "observedModel": "beta"
       }
     }
