@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.19.0] - 2026-12-30
+
+### Fixed
+- Report unknown start-agent options and print the crate version with --version or -v.
+
+### Added
+- Show controlling terminals and distinguish live parents outside enumeration. Preview or explicitly signal one revalidated Linux process by PID or detected features.
+
 ## [0.18.0] - 2026-12-30
 
 ### Added
