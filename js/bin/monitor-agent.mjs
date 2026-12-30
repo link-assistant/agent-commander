@@ -1,12 +1,10 @@
 #!/usr/bin/env node
+import '../src/cli-runtime.mjs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { URL, fileURLToPath } from 'node:url';
-import {
-  normalizeArguments,
-  parseNotation,
-  stringifyNotation,
-} from '../src/notation.mjs';
+const { normalizeArguments, parseNotation, stringifyNotation } =
+  await import('../src/notation.mjs');
 
 const script = fileURLToPath(new URL('../src/monitor.py', import.meta.url));
 const args = normalizeArguments(process.argv.slice(2));

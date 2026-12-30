@@ -89,6 +89,7 @@ Options:
   --live-input                     Send the prompt in a native streaming input frame
   --detached                       Run in detached mode
   --dry-run                        Show command without executing
+  --version, -v                    Show the package version
   --help, -h                       Show this help message
 
 Examples:

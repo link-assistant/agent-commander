@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { normalizeArguments } from '../src/notation.mjs';
-import { text } from 'node:stream/consumers';
-import { conversation } from '../src/conversation.mjs';
+import '../src/cli-runtime.mjs';
+const { normalizeArguments } = await import('../src/notation.mjs');
+const { text } = await import('node:stream/consumers');
+const { conversation } = await import('../src/conversation.mjs');
 
 try {
   const output = await conversation(

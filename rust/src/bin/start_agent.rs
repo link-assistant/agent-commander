@@ -32,6 +32,10 @@ async fn main() {
         std::process::exit(code);
     }
     let (options, start_options, result_json, result_lino) = match configure_start(&args) {
+        Ok(StartAction::Version) => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
         Ok(StartAction::Help) => return show_start_agent_help(),
         Ok(StartAction::Connector) => {
             std::process::exit(agent_commander::connectors::run_configured_connector_cli(

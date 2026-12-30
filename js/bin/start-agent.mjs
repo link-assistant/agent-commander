@@ -1,23 +1,18 @@
 #!/usr/bin/env node
+import { version } from '../src/cli-runtime.mjs';
 
 /**
  * start-agent CLI command
  * Start an agent with specified configuration
  */
 
-import { runResult } from '../src/run-result.mjs';
-import { AgentController } from '../src/agent-controller.mjs';
-import { checkConfig, resolveConfig } from '../src/config/index.mjs';
-import {
-  parseStartAgentArgs,
-  showStartAgentHelp,
-  validateStartAgentOptions,
-} from '../src/cli-parser.mjs';
-import {
-  normalizeArguments,
-  parseNotation,
-  stringifyNotation,
-} from '../src/notation.mjs';
+const { runResult } = await import('../src/run-result.mjs');
+const { AgentController } = await import('../src/agent-controller.mjs');
+const { checkConfig, resolveConfig } = await import('../src/config/index.mjs');
+const { parseStartAgentArgs, showStartAgentHelp, validateStartAgentOptions } =
+  await import('../src/cli-parser.mjs');
+const { normalizeArguments, parseNotation, stringifyNotation } =
+  await import('../src/notation.mjs');
 
 function report(value, json) {
   console.log(json ? JSON.stringify(value) : stringifyNotation(value));
@@ -98,23 +93,52 @@ function reportResult(result, options) {
     : (result.exitCode ?? 1);
 }
 
-async function main() {
-  const args = normalizeArguments(process.argv.slice(2));
+function explicitConnector(args) {
+  return args.some(
+    (arg, index) =>
+      !['--tool-arg', '--docker-arg'].includes(args[index - 1]) &&
+      arg !== '--connector=cli' &&
+      !(arg === '--connector' && args[index + 1] === 'cli') &&
+      /^--(connector|connector-config|connector-stdio|list-connectors|probe-connector)(=|$)/.test(
+        arg
+      )
+  );
+}
+
+function startOptions(args) {
+  // A connector selected in a settings file validates its own host flags.
+  let unknown;
+  const parsed = parseStartAgentArgs(args, true, (error) => {
+    unknown ??= error;
+  });
   if (
-    args.some(
-      (arg, index) =>
-        !['--tool-arg', '--docker-arg'].includes(args[index - 1]) &&
-        arg !== '--connector=cli' &&
-        !(arg === '--connector' && args[index + 1] === 'cli') &&
-        /^--(connector|connector-config|connector-stdio|list-connectors|probe-connector)(=|$)/.test(
-          arg
-        )
+    unknown &&
+    !(
+      parsed.tool &&
+      parsed.workingDirectory &&
+      !parsed.showConfig &&
+      !parsed.checkConfig &&
+      !parsed.help &&
+      resolveConfig(parsed, 'cli').useConnectorHost
     )
   ) {
+    throw unknown;
+  }
+  return parsed;
+}
+
+async function main() {
+  const args = normalizeArguments(process.argv.slice(2));
+  if (explicitConnector(args)) {
     const { connectorMain } = await import('../src/connectors/cli.mjs');
     return connectorMain(args);
   }
-  const parsed = parseStartAgentArgs(args, true);
+  const parsed = startOptions(args);
+
+  if (parsed.version) {
+    console.log(version);
+    return;
+  }
 
   // Show help if requested
   if (parsed.help) {
@@ -133,7 +157,10 @@ async function main() {
     report(resolveConfig(parsed, 'cli', true), parsed.format === 'json');
     return;
   }
-  const options = resolveConfig(parsed, 'cli');
+  return launch(args, resolveConfig(parsed, 'cli'));
+}
+
+async function launch(args, options) {
   if (options.useConnectorHost) {
     const { connectorMain } = await import('../src/connectors/cli.mjs');
     return connectorMain(args);

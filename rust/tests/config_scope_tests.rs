@@ -407,3 +407,30 @@ fn planning_cannot_downgrade_an_independent_read_only_policy() {
         assert!(error.contains("inline:1:1: read-only"), "{error}");
     }
 }
+
+#[test]
+fn start_checks_options_before_required_settings() {
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_start-agent"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for flag in ["-v", "--version"] {
+        let output = run(&[flag]);
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            env!("CARGO_PKG_VERSION")
+        );
+    }
+    for flag in ["-z", "--bogus-flag-xyz", "--bogus=secret"] {
+        let output = run(&[flag]);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("unknown option"), "{error}");
+        assert!(!error.contains("secret"));
+    }
+    let output = run(&["--tool-arg", "--version", "--docker-arg", "-z"]);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--tool is required"));
+}

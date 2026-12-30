@@ -1,17 +1,15 @@
 #!/usr/bin/env node
+import '../src/cli-runtime.mjs';
 
 /**
  * stop-agent CLI command
  * Stop a detached agent
  */
 
-import { normalizeArguments } from '../src/notation.mjs';
-import { agent } from '../src/index.mjs';
-import {
-  parseStopAgentArgs,
-  showStopAgentHelp,
-  validateStopAgentOptions,
-} from '../src/cli-parser.mjs';
+const { normalizeArguments } = await import('../src/notation.mjs');
+const { agent } = await import('../src/index.mjs');
+const { parseStopAgentArgs, showStopAgentHelp, validateStopAgentOptions } =
+  await import('../src/cli-parser.mjs');
 
 async function main() {
   const args = normalizeArguments(process.argv.slice(2));

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
-import { connectorMain } from '../src/connectors/cli.mjs';
+import '../src/cli-runtime.mjs';
+const { connectorMain } = await import('../src/connectors/cli.mjs');
 
 await connectorMain(process.argv.slice(2));

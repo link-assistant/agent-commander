@@ -22,6 +22,9 @@ const EQUALS_OPTION_KEYS: &[&str] = &[
 ];
 /// Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS: &[&str] = &[
+    "help",
+    "h",
+    "version",
     "no-config",
     "trust-project-config",
     "show-config",
@@ -76,8 +79,7 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
     while i < args.len() {
         let arg = &args[i];
 
-        if arg.starts_with("--") {
-            let raw = arg.trim_start_matches("--");
+        if let Some(raw) = arg.strip_prefix("--") {
             let (base, suffix) = raw.split_at(raw.find('=').unwrap_or(raw.len()));
             let alias;
             let key = match base {
