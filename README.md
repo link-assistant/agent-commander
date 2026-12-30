@@ -1047,7 +1047,7 @@ This is free and unencumbered software released into the public domain. See [LIC
 
 Run `monitor-agent` for the passive parent forest, socket peers and causal timeline. Focus on a process with `monitor-agent --human --pid 1234`. Use `--diagnose --json` for the same evidence as structured data. Scripts that read the original row array can select `--lino` or `--json` explicitly.
 
-Both distributions install `monitor-agent`. Read-only diagnostics support Linux (procfs and procps) and macOS (ps, libproc and lsof). Both need Python 3.9+ with SQLite. Use `--help` for the complete option list. It reports the current user's native and Node/Bun/Deno agent processes, including Pi and agy, with parent PID, CPU and memory percentages, uptime in seconds, process state, session and health. Zombies, confirmed orphans and suspects appear first. Unknown means there is insufficient evidence. A zombie needs its parent to reap it.
+Both distributions install `monitor-agent`. Read-only diagnostics support Linux (procfs and procps) and macOS (ps, libproc and lsof). Both need Python 3.9+ with SQLite. Use `--help` for the complete option list. It reports the current user's native and Node/Bun/Deno agent processes, including Pi and agy, with parent PID, controlling tty, CPU and memory percentages, uptime in seconds, process state, session and health. Zombies, confirmed orphans and suspects appear first. Unknown means there is insufficient evidence. A zombie needs its parent to reap it.
 
 ```sh
 monitor-agent --json
@@ -1065,6 +1065,8 @@ monitor-agent --update agy --update codex
 Read the [session evidence guide](docs/monitor.md) for supported launch modes, roles, associations, freshness and limitations. A resume argument describes a request. A fork source, an open transcript or a recent OpenCode database event only gives historical context. Use `--port` to explicitly query a known local OpenCode server. Use `--details` only in private to include title and message excerpts. Missing evidence stays unknown. `--verbose` reports lookup errors on stderr.
 
 Maintenance is Linux-only and previews changes by default. Review the report before adding `--apply`. Use a trusted, current LiNo or JSON array such as `[{"tool":"opencode","pid":1234,"start":"87654","sessionId":"ses_123456789abcABCDEFGHIJKLMN","status":"completed","live":false}]` for orphan cleanup. Record the PID and creation identity at launch and check them against the report. Cleanup sends SIGTERM to a revalidated tree only for a reparented agent with a matching terminal session and no active evidence. Linux pidfd support is required. Narrow the selection with `--pid` and choose a different signal with `--signal`. Snapshot pruning retains stores modified within 15 minutes, existing worktrees and stores with unreadable records. Stop agents before applying maintenance. Claude repair backs up the transcript to a new `.bak` file before removing empty thinking blocks. Explicit updates use the installed Claude or agy updater and Bun global installs for other tools.
+
+To close one connected TUI on Linux, preview `monitor-agent --tool opencode --tty tty1 --kill --json` or `monitor-agent --kill-pid 86444 --json`. Review the single match before adding `--apply`. This explicit override can interrupt active work. See [targeting by role, session and other process fields](docs/monitor.md#selecting-one-process-on-linux) for identity checks and examples. Idle and orphan cleanup keep their existing protections.
 
 ### Finding a recurring launcher
 

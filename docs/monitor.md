@@ -11,6 +11,8 @@ monitor-agent --diagnose --lino
 
 A terminal or multiplexer provides context for adjacent tabs, helpers and sibling shells. An unreadable login boundary breaks the verified parent chain. A current parent of PID 1 does not identify the first launcher. Brackets delimit reconstructed arguments. Only selected options, command names and basenames are visible. `[omitted]` covers untrusted arguments including shell payloads and option values. Original quoting cannot be recovered. Local details may contain personal paths. Keep them private.
 
+Read `tty` as the controlling terminal reported by `ps`, such as `tty1`, `pts/3` or `ttys002`. A dash in the terminal view or `null` in JSON means no terminal was reported. A parent marked `outside enumeration` existed at the time of a separate existence check, possibly under another user. The monitor does not inspect its command or assume a verified parent generation. Only a failed lookup reporting no such process yields `missing or vanished`. Other lookup failures leave the identity unavailable.
+
 ## Recording and replay
 
 ```sh
@@ -89,6 +91,26 @@ monitor-agent --pid 1234 --native --coverage --verbose --json
 Use an owner-verified array with numeric PID, string start, tool, full session ID, status and preferably the snapshot's `hostBoot`. Raw local `boot` or `bootId` is accepted as input only. All supplied generations must agree. Undated records without a boot token assert the current boot. Optional `threadId` and `turnId` use the same full-ID validation. Any explicit provider must agree with the registry tool. Unsupported evidence schemas stay unresolved.
 
 OpenCode sessions use `ses_` followed by 12 lowercase hexadecimal digits and 14 alphanumeric characters. Agent also accepts this format. Other native IDs use full nonzero UUIDs. Named sessions, shortened IDs, paths, indices and latest selectors never establish identity. Safe command selectors appear as `requestedSelector` and `selectorKind`. Paths stay private. An independently verified full ID can disambiguate a request. Conflicting identities prevent cleanup. Explicit `--name` or `--pid` can expose a name-only script, unknown wrapper or unreadable launcher for diagnosis.
+
+## Selecting one process on Linux
+
+Start with a passive report. The first command includes the parent shell and other context. The others preview exactly one signal. Replace the example values with the ones in your report.
+
+```sh
+monitor-agent --tool opencode --tree --human
+monitor-agent --kill-pid 86444 --json
+monitor-agent --tool opencode --tty tty1 --role cli --kill --json
+monitor-agent --kill --session ses_123456789abcABCDEFGHIJKLMN --match transport=connected
+monitor-agent --kill-pid 86444 --match start=87654 --match hostBoot=0123456789abcdef0123
+```
+
+Check the target and repeat the preview command with **`--apply`** to send SIGTERM. Each invocation takes a new snapshot. To guard against PID reuse between commands, include the PID, start and hostBoot from your preview as in the last example. Use `--signal SIGINT` or `--signal SIGKILL` only if appropriate. The applied `action` lists the one PID signalled. It does not confirm exit.
+
+- `--kill-pid` names a single PID. `--pid` remains a report filter and cannot be used for this override. `--kill` requires at least one selector. Without either explicit action, `--tty`, `--role`, `--session` and `--match` filter reports only.
+- Feature filters search same-user processes, including non-agent helpers. Combine them to narrow the match. Tool and name must both match when supplied together in this mode. Repeated tools or names are alternatives within that field. Each `--match FIELD=VALUE` adds another requirement. Zero or multiple matches stop the action. Use `--kill-pid` to disambiguate a shared tty.
+- Use public process fields from the current snapshot. Strings match exactly. Other values use JSON. For example, try `--match lifecycle=live`, `--match binding.status=bound`, `--match listening=true`, `--match peers.0=123` or `--match 'peers=[123,456]'`. A missing field never matches. `--session` uses the resolved ID. Supply the same `--sessions` data when needed. Use stable fields because CPU, peers, state and other observations may change. Diagnostics-only data, journal history and private worker fields are outside the ordinary row snapshot.
+- Explicit termination overrides idle, service and connected-client protections. It can interrupt work, including on a shared server. Only the chosen process receives a signal. The monitor never signals its group, descendants or peers as part of this action. PID 1, the monitor and its calling chain, zombies, unverifiable identities and `--protect-pid` subtrees stay protected.
+- Linux pidfds are required. After pinning, the monitor checks identity, protection and the entire selection again. Watch mode is preview only. Keep passive diagnostic modes and other maintenance actions separate.
 
 ## Cleanup on Linux
 

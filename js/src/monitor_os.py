@@ -134,7 +134,7 @@ def check_executable(row, args, mac, root):
 
 def process_table(parse):
     mac = sys.platform == 'darwin'
-    fields = 'pid=,ppid=,pcpu=,pmem=,' + ('etime=,time=,' if mac else 'etimes=,') + 'stat=,comm='
+    fields = 'pid=,ppid=,pcpu=,pmem=,' + ('etime=,time=,' if mac else 'etimes=,') + 'stat=,tty=,comm='
     rows = ProcessTable()
     try:
         lines = subprocess.check_output(
@@ -153,9 +153,10 @@ def process_table(parse):
     for line in lines.splitlines():
         rows.counts['enumerated'] += 1
         try:
-            pid, parent, cpu, mem, age, *sample, state, name = line.split(None, 7 if mac else 6)
+            pid, parent, cpu, mem, age, *sample, state, tty, name = line.split(None, 8 if mac else 7)
             pid, parent = int(pid), int(parent)
             row = dict(pid=pid, ppid=parent, cpu=float(cpu), mem=float(mem), state=state,
+                       tty=None if tty in ("?", "??", "-") else tty,
                        name=Path(name).name, launcher=None, tool=None, session=None,
                        uptime=int(mac_seconds(age) if mac else age), _time=time.monotonic())
             start = current_start(pid, sampling=True)
@@ -180,6 +181,7 @@ def process_table(parse):
                 if int(stat[1]) != parent or root.stat().st_uid != os.getuid():
                     rows.counts['changed'] += 1
                     continue
+                row['_ttyNr'] = int(stat[4])
                 row['_ticks'] = int(stat[11]) + int(stat[12])
             try:
                 if mac:
@@ -192,7 +194,7 @@ def process_table(parse):
                 check_executable(row, args, mac, root)
                 if row.get('executableEvidence') in ('unknown-wrapper', 'name-only', 'inaccessible', 'unverified'):
                     rows.counts['unknownWrapper'] += 1
-                if not mac and row['tool']:
+                if not mac and row['tool'] and not row['state'].startswith('Z'):
                     env = (root / 'environ').read_bytes().split(b'\0')
                 row['_env'] = {os.fsdecode(k): os.fsdecode(v) for k, _, v in
                                (part.partition(b'=') for part in env)

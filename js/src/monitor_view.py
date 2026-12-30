@@ -124,12 +124,16 @@ def id_lines(node, retained):
         yield f"{group} {ids} ({item['source']})"
 
 
+def tty_label(node):
+    return 'tty=' + (label(node['tty']) if node.get('tty') else '-')
+
+
 def process_lines(node, depth, retained, why):
     name = label(node['name'])
     role = ROLES.get(node['role'], node['role'])
     if name.lower() in TERMINALS:
         role = 'terminal/multiplexer'
-    yield '  ' * min(8, depth) + ('+- ' if depth else '') + f"{name} [{node['pid']}] {role}"
+    yield '  ' * min(8, depth) + ('+- ' if depth else '') + f"{name} [{node['pid']}] {role} {tty_label(node)}"
     parent = node.get('parentName') or 'unknown'
     yield f"parent {parent} [{node['ppid']}] {node['parentState']}"
     yield f"original launcher {node.get('originalLauncher', 'unknown')}"
@@ -198,7 +202,7 @@ def human_view(graph, width):
         counts = Counter(edge['relation'] for edge in edges[pid])
         summary = ', '.join(f'{n} {k}' for k, n in counts.items()) or node['transport']
         columns(['  ' * min(depth, 8) + ('+- ' if depth else '') +
-                 f"{label(node['name'])} [{pid}] {role}"], [f'[{pid}] {summary}'])
+                 f"{label(node['name'])} [{pid}] {role} {tty_label(node)}"], [f'[{pid}] {summary}'])
     columns(['Process evidence'], ['Direction and peers'])
     for node, depth in walk_nodes(nodes):
         pid = node['pid']

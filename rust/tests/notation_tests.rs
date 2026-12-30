@@ -190,6 +190,6 @@ fn monitor_embeds_passive_diagnostics() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|row| row["pid"] == std::process::id()));
+        .any(|row| row["pid"] == std::process::id() && row.get("tty").is_some()));
     assert!(graph["edges"].is_array());
 }

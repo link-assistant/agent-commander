@@ -115,6 +115,22 @@ def maintenance(report, rows, args):
                                   readOnly=sys.platform == 'darwin')
 
 
+def absent_parent(pid):
+    # Signal zero only tests existence and permission. Never query a group,
+    # read another user's command, or infer a verified edge from a PID.
+    if pid <= 0:
+        return 'identity unavailable'
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return 'missing or vanished'
+    except PermissionError:
+        pass
+    except OSError:
+        return 'identity unavailable'
+    return 'outside enumeration'
+
+
 def forest(report, rows, args, previous):
     included = {row['pid'] for row in report}
     if args.root in rows:
@@ -135,37 +151,42 @@ def forest(report, rows, args, previous):
         for pid in list(included):
             row = rows[pid]
             included.update(p['pid'] for p in ancestors(row, rows))
-    nodes = []
-    for pid in sorted(included):
-        row = rows[pid]
-        parent = rows.get(row['ppid'])
-        node_data = {k: v for k, v in row.items() if not k.startswith('_') and k not in
-                     ('ancestors', 'firstAncestors', 'peers')}
-        if row.get('role') == 'process':
-            node_data['role'] = ('wrapper' if row.get('executableEvidence') else
-                                 'mcp-helper' if 'mcp' in row['name'].lower() else
-                                 'code-mode' if 'code-mode' in row['name'] else
-                                 'executor' if row['name'] in RUNTIMES | {'bash', 'sh', 'zsh', 'python3'}
-                                 else 'helper')
-        node_data['parent'] = None
-        if row['ppid'] == 1 or pid == 1:
-            node_data['parentState'] = 'PID 1 boundary'
-        elif not parent:
-            node_data['parentState'] = 'missing or vanished'
-        elif not parent['start'] or not row['start']:
-            node_data['parentState'] = 'identity unavailable'
-        elif float(born(parent)) > float(born(row)):
-            node_data['parentState'] = 'generation gap'
-        else:
-            node_data['parent'] = endpoint_identity(parent)
-            node_data['parentState'] = 'visible' if parent['pid'] in included else 'outside selection'
-        old = (previous or {}).get(pid)
-        if old and identity(old) == identity(row) and old['ppid'] != row['ppid']:
-            node_data.update(reparented=True, previousPpid=old['ppid'])
-        if getattr(args, 'diagnose', False):
-            view_fields(node_data, row, parent, args.local_detail)
-        nodes.append(node_data)
-    return nodes
+    return [forest_node(rows[pid], rows, previous, getattr(args, 'diagnose', False),
+                        getattr(args, 'local_detail', False), included) for pid in sorted(included)]
+
+
+VIEW_KEYS = {'role', 'parent', 'parentState', 'executable', 'package', 'argv', 'parentName', 'startedAt'}
+
+
+def forest_node(row, rows, previous, diagnose, local, included=None):
+    pid = row['pid']
+    parent = rows.get(row['ppid'])
+    node_data = {k: v for k, v in row.items() if not k.startswith('_') and k not in
+                 ('ancestors', 'firstAncestors', 'peers')}
+    if row.get('role') == 'process':
+        node_data['role'] = ('wrapper' if row.get('executableEvidence') else
+                             'mcp-helper' if 'mcp' in row['name'].lower() else
+                             'code-mode' if 'code-mode' in row['name'] else
+                             'executor' if row['name'] in RUNTIMES | {'bash', 'sh', 'zsh', 'python3'}
+                             else 'helper')
+    node_data['parent'] = None
+    if row['ppid'] == 1 or pid == 1:
+        node_data['parentState'] = 'PID 1 boundary'
+    elif not parent:
+        node_data['parentState'] = absent_parent(row['ppid'])
+    elif not parent['start'] or not row['start']:
+        node_data['parentState'] = 'identity unavailable'
+    elif float(born(parent)) > float(born(row)):
+        node_data['parentState'] = 'generation gap'
+    else:
+        node_data['parent'] = endpoint_identity(parent)
+        node_data['parentState'] = 'visible' if included is None or parent['pid'] in included else 'outside selection'
+    old = (previous or {}).get(pid)
+    if old and identity(old) == identity(row) and old['ppid'] != row['ppid']:
+        node_data.update(reparented=True, previousPpid=old['ppid'])
+    if diagnose:
+        view_fields(node_data, row, parent, local)
+    return node_data
 
 
 def identity_unknown(row):
@@ -246,7 +267,7 @@ def graph_report(args, rows, report, sources, previous):
             graph['changes'] = changes
     if args.sources:
         graph['sources'] = [{k: v for k, v in s.items() if k in
-                             ('pid', 'start', 'hostBoot', 'direct', 'observed', 'spawned', 'descendants')}
+                             ('pid', 'start', 'hostBoot', 'tty', 'direct', 'observed', 'spawned', 'descendants')}
                             for s in sources]
     if getattr(args, 'diagnose', False):
         timeline(graph, rows, args, previous)
@@ -282,3 +303,64 @@ def print_graph(graph):
         target = (edge['peer'] or {}).get('pid', edge['relation'])
         arrow = {'inbound': '<--', 'outbound': '-->'}.get(edge['direction'], '---')
         print(f"{edge['node']['pid']} {arrow} {target} {edge['transport']} " + json.dumps(edge))
+
+
+def feature_selector(text):
+    path, sep, value = text.partition('=')
+    if not sep or not value or not re.fullmatch(r'[A-Za-z]\w*(?:\.(?:[A-Za-z]\w*|[0-9]+))*', path):
+        raise argparse.ArgumentTypeError('expected a public field and exact value (FIELD=VALUE)')
+    return path.split('.'), value
+
+
+def matches_feature(row, path, expected):
+    """Match literal strings or JSON values, including nested objects and array elements."""
+    value = row
+    for field in path:
+        if isinstance(value, dict) and field in value:
+            value = value[field]
+        elif isinstance(value, list) and field.isdecimal() and int(field) < len(value):
+            value = value[int(field)]
+        else:
+            return False
+    if isinstance(value, str):
+        return value == expected
+    try:
+        wanted = json.loads(expected)
+    except (ValueError, RecursionError):
+        return False
+    if type(value) in (float, int) and type(wanted) in (float, int):
+        return value == wanted
+    return type(value) is type(wanted) and value == wanted
+
+
+def select_rows(args, rows):
+    """Keep legacy union filters for reports. Explicit selectors always intersect."""
+    report = []
+    if args.match:
+        maintenance(rows.values(), rows, args)
+        need_view = any(path[0] in VIEW_KEYS for path, _ in args.match)
+    for row in rows.values():
+        if args.root is not None and not any(p['pid'] == args.root for p in ancestors(row, rows)):
+            continue
+        if args.pid and row['pid'] not in args.pid:
+            continue
+        if args.targeted or args.match:
+            if ((args.kill_pid and row['pid'] != args.kill_pid) or
+                    (args.tool and row['tool'] not in args.tool) or
+                    (args.name and row['name'] not in args.name)):
+                continue
+            if args.match:
+                # Include the diagnostic tree's public labels as well as raw row fields.
+                features = row
+                if need_view:
+                    features = dict(row, **forest_node(row, rows, None, True, False))
+                if not all(matches_feature(features, path, value) or
+                           (path == ['role'] and row['role'] == value) for path, value in args.match):
+                    continue
+        elif not ((not (args.tool or args.name) and (row['tool'] or args.pid))
+                  or row['tool'] in (args.tool or []) or row['name'] in (args.name or [])):
+            continue
+        report.append(row)
+    if not args.match:
+        maintenance(list(rows.values()) if args.forest else report, rows, args)
+    return report
