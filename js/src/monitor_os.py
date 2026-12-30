@@ -446,6 +446,8 @@ def socket_edges(rows, selected):
                                 evidence='unix-device' if sys.platform == 'darwin' and proto == 'unix'
                                 else 'unix-diag' if proto == 'unix' else 'reverse-tcp',
                                 relation='self' if other == pid else 'peer')
+                    edge['connectionId'] = opaque((row.get('hostBoot'), proto,
+                                                   sorted((str(key), str(next(iter(candidates)))))))
                     if other != pid:
                         row['_peers'].add(other)
                     if proto == 'unix' and records[0][4]:

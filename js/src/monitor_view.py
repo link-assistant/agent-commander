@@ -69,8 +69,18 @@ def diagnostic_roots(rows, included, report, args):
         return
     if not args.pid and not args.tool and not args.name:
         included.update(r['pid'] for r in rows.values() if r['name'].lower() in TERMINALS)
+    # A denied login breaks generation verification, but the OS boundary
+    # can still provide context. Never convert these hints into parent edges.
     for row in report:
-        included.update(p['pid'] for p in ancestors(row, rows) if p['name'].lower() in TERMINALS)
+        seen = set()
+        while row and row['pid'] not in seen:
+            seen.add(row['pid'])
+            if row['name'].lower() in TERMINALS:
+                included.add(row['pid'])
+            parent = rows.get(row['ppid'])
+            if parent and row.get('start') and float(born(parent)) > float(born(row)):
+                break
+            row = parent
     # Follow verified local peers without turning a socket into a parent.
     pending = list(included)
     while pending:
@@ -123,7 +133,8 @@ def process_lines(node, depth, retained, why):
     parent = node.get('parentName') or 'unknown'
     yield f"parent {parent} [{node['ppid']}] {node['parentState']}"
     yield f"original launcher {node.get('originalLauncher', 'unknown')}"
-    yield 'argv ' + (' '.join(f'[{arg}]' for arg in node['argv']) or 'unknown')
+    yield 'argv ' + (' '.join('[omitted]' if arg == '[omitted]' else f'[{arg}]'
+                              for arg in node['argv']) or 'unknown')
     yield (f"image {node['executable'] or 'unknown'} package {node['package'] or 'unknown'} "
            f"script {label(node.get('launcher'))} ({node.get('executableEvidence', 'OS')})")
     when = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(node['startedAt'])) if node['startedAt'] else 'unknown'
@@ -160,13 +171,15 @@ def human_view(graph, width):
         print(*wrapped([line], width), sep='\n')
     show(f"Coverage {'complete' if coverage['complete'] else 'partial'} | {len(nodes)} selected / "
          f"{coverage['processes']['enumerated']} enumerated | sockets {coverage['sockets']['visibility']}")
+    show(f"Verified connections {timeline['connections']} | listeners {timeline['listeners']} | "
+         f"unresolved endpoints {timeline['unresolved']}")
     show('Observation start %.3f | dropped %d | gaps %d' %
          (timeline['observationStart'], timeline['dropped'], timeline['gaps']))
     if timeline['coldStart'] or timeline['gaps'] or timeline['dropped']:
         show('Cold start or recording gap. Earlier launches unknown. Use --record FILE --watch 2 in a private directory.')
     if timeline['denied'] or coverage['sockets']['visibility'] == 'partial':
         show('Partial visibility. Check same-user procfs or lsof access and OS privacy permissions.')
-    show('Arguments in brackets. Values, prompts and unknown arguments omitted. Use --pid N to focus.')
+    show('Arguments in brackets. Values, prompts and unknown arguments omitted. Use --human --pid N to focus.')
     show('Oldest unexplained survivor ' + (timeline['oldestUnexplained'] or 'unknown'))
     edges = defaultdict(list)
     for edge in graph['edges']:
@@ -177,6 +190,16 @@ def human_view(graph, width):
         for x, y in itertools.zip_longest(wrapped(a, left), wrapped(b, right), fillvalue=''):
             print(f'{x:<{left}} | {y}'.rstrip())
     columns(['OS parent forest'], ['Network / sockets'])
+    for node, depth in walk_nodes(nodes):
+        pid = node['pid']
+        role = ROLES.get(node['role'], node['role'])
+        if node['name'].lower() in TERMINALS:
+            role = 'terminal/multiplexer'
+        counts = Counter(edge['relation'] for edge in edges[pid])
+        summary = ', '.join(f'{n} {k}' for k, n in counts.items()) or node['transport']
+        columns(['  ' * min(depth, 8) + ('+- ' if depth else '') +
+                 f"{label(node['name'])} [{pid}] {role}"], [f'[{pid}] {summary}'])
+    columns(['Process evidence'], ['Direction and peers'])
     for node, depth in walk_nodes(nodes):
         pid = node['pid']
         connections = Counter()

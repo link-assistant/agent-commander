@@ -20,7 +20,7 @@ VALUES = {
 }
 CODEX_VALUES = {'-p', '--profile', '-c', '--config', '-C', '--cd', '--ask-for-approval',
                 '-a', '-s', '--sandbox', '-i', '--output-schema', '-o', '--output-last-message',
-                '--enable', '--disable', '--local-provider'}
+                '--enable', '--disable', '--local-provider', '--service-tier', '--reasoning-summary'}
 SWITCHES = {
     '--json', '--verbose', '--compact-json', '--print', '--no-interactive', '--no-session',
     '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '--full-auto',

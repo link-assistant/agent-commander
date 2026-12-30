@@ -76,15 +76,36 @@ class Monitor(unittest.TestCase):
         rows[3].update(start=None, unavailable='identity denied')
         rows[5].update(_env=dict(CODEX_HOME='/private/one'))
         rows[11].update(_env=dict(CODEX_HOME='/private/two'))
+        rows.counts['enumerated'] = len(rows)
+        def sockets(table, _):
+            for pid, peer, direction in [(5, 12, 'outbound'), (12, 5, 'inbound')]:
+                table[pid].update(peers=[peer], _edges=[dict(node=api.endpoint_identity(table[pid]),
+                    peer=api.endpoint_identity(table[peer]), relation='peer', socketId=str(pid).zfill(20),
+                    direction=direction, transport='unix', evidence='unix-device', connectionId='1'*20)])
         ns = api.main.__globals__
         for width in [80, 120]:
             with patch.dict(ns, processes=lambda: rows, launches=lambda *_: {}, boot_id=lambda:'boot',
-                            observe_files=lambda *_: None), patch.object(sys,'argv',['monitor']), \
+                            observe_files=sockets), patch.object(sys,'argv',['monitor']), \
                     patch.dict(os.environ, COLUMNS=str(width)), contextlib.redirect_stdout(io.StringIO()) as out:
                 api.main()
             view = out.getvalue()
+            if os.getenv('MONITOR_PREVIEW') and width == 120:
+                # The legacy single-line renderer remains available in print_graph.
+                with patch.dict(ns, processes=lambda: rows, launches=lambda *_: {}, boot_id=lambda:'boot',
+                                observe_files=sockets), patch.object(sys,'argv',['monitor','--diagnose','--json']), \
+                        contextlib.redirect_stdout(io.StringIO()) as snapshot:
+                    api.main()
+                baseline = json.loads(snapshot.getvalue())
+                for row in baseline['nodes']:
+                    for key in ('argv', 'executable', 'package', 'originalLauncher','parentName','startedAt'):
+                        row.pop(key, None)
+                with contextlib.redirect_stdout(io.StringIO()) as old:
+                    api.print_graph(baseline)
+                for name, content in [('before', old.getvalue()), ('after', view)]:
+                    Path(os.environ['MONITOR_PREVIEW'], name + '.txt').write_text(content)
+
             for text in ('Warp Helper', 'login', 'vim', 'SCREEN', 'updater', 'managed server',
-                         'Network / sockets', 'Cold start', 'original launcher unknown', 'identity denied'):
+                         'Network / sockets', 'Verified connections 1', 'outbound unix', 'Cold start', 'original launcher unknown', 'identity denied'):
                 self.assertIn(text, view)
             self.assertNotIn('private', view.replace('private directory', ''))
             self.assertLessEqual(max(map(len, view.splitlines())), width)
@@ -105,7 +126,56 @@ class Monitor(unittest.TestCase):
                     self.assertIn(child.pid, rows[os.getpid()]['peers'])
                     self.assertIn(os.getpid(), rows[child.pid]['peers'])
                     self.assertTrue(rows[os.getpid()]['listening'])
+                    keys = {edge['connectionId'] for pid in (child.pid, os.getpid())
+                            for edge in rows[pid]['_edges'] if edge['relation'] == 'peer' and
+                            edge['peer']['pid'] in (child.pid, os.getpid())}
+                    self.assertEqual(len(keys), 1)
                 child.stdin.close()
+
+    def test_between_polls(self):
+        # A child and launcher may both exit before the first monitor sample.
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / 'history'
+            root = Path(__file__).resolve().parents[1]
+            script = r"""
+                import {startCommand} from './js/src/executor.mjs';
+                const child=await startCommand('printf \'{"type":"thread.started","thread_id":"12345678-1234-4123-8123-123456789abc","text":"secret"}\\n\'; sleep 0.4',
+                  {monitorTool:'codex',attached:false});
+                await child.waitForExit();
+            """
+            subprocess.run(['node','--input-type=module','-e',script], cwd=root, check=True,
+                           env=dict(os.environ, AGENT_COMMANDER_HISTORY=str(journal), HOME=directory))
+            events = api.read_history(journal)['events']
+            self.assertTrue({'spawn','turn','exit'} <= {e['kind'] for e in events})
+            self.assertEqual(len({e['node'] for e in events}), 1)
+            self.assertNotIn('secret', journal.read_text())
+            self.assertIn('parent', events[0])
+            self.assertEqual(events[-1]['exitCode'], 0)
+
+    def test_restart_boundaries(self):
+        one, two, three = [f'{"d"*20}:8:{start}' for start in range(3)]
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / 'events'
+            api.record_events(path, [dict(kind='observed', at=1, node=one)])
+            saved = api.record_events(path, [dict(kind='observed', at=2, node=two)])
+            reused = [e for e in saved['events'] if e['kind'] == 'pid-reuse']
+            self.assertEqual([e['previous'] for e in reused], [one])
+            adapter = Path(work) / 'adapter'
+            api.record_events(adapter, [
+                dict(kind='restart', previous=one, node=two, at=2),
+                dict(kind='restart', previous=two, node=three, at=3)])
+            graph = dict(nodes=[dict(pid=8, start='2', ppid=1, hostBoot='d'*20)], edges=[],
+                         coverage=dict(processes={}), sampledAt=4)
+            args = SimpleNamespace(events=adapter, record=None, history=path, pid=[8], root=None,
+                                   tool=None, name=None)
+            api.timeline(graph, {8:{}}, args, None)
+            current = graph['timeline']['survivors'][0]
+            self.assertEqual(current['reason'], 'repeated respawn')
+            self.assertEqual(current['originalLauncher'], 'unknown')
+            self.assertTrue(any(e['kind']=='restart' and e['confidence']=='reported'
+                                for e in graph['timeline']['links']))
+            origins = [dict(node=three, kind='spawn', parent=p) for p in (one, two)]
+            self.assertTrue(api.explain({}, origins, set(), False)['conflict'])
 
     def test_replay(self):
         with tempfile.TemporaryDirectory() as work:

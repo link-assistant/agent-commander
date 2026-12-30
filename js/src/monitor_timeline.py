@@ -39,6 +39,10 @@ def clean_event(raw, adapter=False):
             not re.fullmatch(GENERATION, raw['node'])):
         raise ValueError
     event = dict(kind=kind, at=when, node=raw['node'])
+    if 'containerId' in raw and re.fullmatch('[0-9a-f]{64}', raw['containerId']):
+        event['containerId'] = raw['containerId']
+    if 'imageId' in raw and re.fullmatch('[0-9a-f]{20}', raw['imageId']):
+        event['imageId'] = raw['imageId']
     for key in ('parent', 'owner', 'manager', 'previous', 'peer', 'client'):
         if key in raw:
             if not re.fullmatch(GENERATION, raw[key]):
@@ -92,8 +96,20 @@ def read_history(path, adapter=False):
 
 def merge_events(data, events):
     unique = {e['id']: e for e in data['events']}
+    last_pid = {}
+    for item in data['events']:
+        if item['kind'] == 'observed':
+            last_pid[tuple(item['node'].split(':')[:2])] = item['node']
     for event in events:
         event = clean_event(event)
+        if event['kind'] == 'observed':
+            pid = tuple(event['node'].split(':')[:2])
+            prior = last_pid.get(pid)
+            if prior and prior != event['node']:
+                reused = clean_event(dict(kind='pid-reuse', node=event['node'], previous=prior,
+                                          source='os', confidence='observed', at=event['at']))
+                unique[reused['id']] = reused
+            last_pid[pid] = event['node']
         unique[event['id']] = event
     ordered = sorted(unique.values(), key=lambda e: e['at'])
     data['dropped'] += max(0, len(ordered) - EVENT_LIMIT)
@@ -136,7 +152,10 @@ def observed_events(graph, rows, previous):
         if not old or not old.get('_reported') or generation(old) != key:
             if old and generation(old):
                 yield dict(base, kind='pid-reuse', previous=generation(old))
-            yield dict(base, kind='observed', ppid=node['ppid'], tool=node.get('tool'))
+            observed = dict(base, kind='observed', ppid=node['ppid'], tool=node.get('tool'))
+            if rows[pid].get('_image'):
+                observed['imageId'] = opaque(rows[pid]['_image'])
+            yield observed
             parent = generation(node.get('parent'))
             if parent:
                 yield dict(base, kind='parent', parent=parent)
@@ -158,6 +177,8 @@ def observed_events(graph, rows, previous):
             continue
         event = dict(at=now, source='os', confidence='observed', node=node,
                      socketId=edge['socketId'], direction=edge['direction'], protocol=edge['transport'])
+        if 'connectionId' in edge:
+            event['connectionId'] = edge['connectionId']
         if generation(edge['peer']):
             event['peer'] = generation(edge['peer'])
         if edge.get('change') == 'detach':
@@ -187,9 +208,12 @@ def explain(node, events, exited, live):
         reason = 'abandoned private home' if 'private-home' in kinds else 'owner exited without teardown'
     elif 'restart' in kinds:
         reason = 'reported respawn'
+    conflicting = origin == 'conflict' or any(e.get('confidence') == 'conflict' for e in events)
+    if conflicting:
+        reason = 'conflicting launch evidence'
     return dict(node=generation(node), originalLauncher=origin, reason=reason, lastOwner=owner,
                 lastClient=last('client') or last('peer'), lastTurn=last('turnId'),
-                restartSource=manager, conflict=origin == 'conflict')
+                restartSource=manager, conflict=conflicting)
 
 
 def timeline(graph, rows, args, previous):
@@ -237,19 +261,33 @@ def timeline(graph, rows, args, previous):
     for node in graph['nodes']:
         key = generation(node)
         item = explain(node, index[key], exited, rows[node['pid']].get('peers'))
+        seen = set()
+        cursor = key
+        while cursor not in seen:
+            seen.add(cursor)
+            restart = next((e for e in reversed(index[cursor]) if e['kind'] == 'restart'), None)
+            if not restart or 'previous' not in restart:
+                break
+            cursor = restart['previous']
+        item['restarts'] = len(seen) - 1
+        if item['restarts'] > 1 and item['reason'] == 'reported respawn':
+            item['reason'] = 'repeated respawn'
         node['originalLauncher'] = item['originalLauncher']
         if node.get('tool') or node.get('listening') or node.get('ppid') == 1 or item['lastOwner']:
             why.append(item)
     unknown = {s['node'] for s in why if s['reason'] == 'insufficient evidence' and s['node']}
     oldest = max((n for n in graph['nodes'] if generation(n) in unknown),
                  key=lambda n: n.get('uptime', 0), default=None)
-    data.update(observationStart=events[0]['at'] if events else graph['sampledAt'],
+    data.update(connections=len({e['connectionId'] for e in graph['edges'] if 'connectionId' in e}),
+                listeners=len({e['socketId'] for e in graph['edges'] if e['relation'] == 'listener'}),
+                unresolved=sum('uncertainty' in e for e in graph['edges']),
+                observationStart=events[0]['at'] if events else graph['sampledAt'],
                 coldStart=not any(e['at'] < graph['sampledAt'] for e in events if e['kind'] == 'observed'),
                 survivors=why, oldestUnexplained=generation(oldest),
                 denied=graph['coverage']['processes'].get('denied', 0))
     if args.pid or args.root or args.tool or args.name:
         data['events'] = [e for e in events if e['node'] in focus]
-    if data['gaps'] or data['dropped'] or data['denied']:
+    if data['gaps'] or data['dropped'] or data['denied'] or any(s['conflict'] for s in why):
         graph['coverage']['complete'] = False
     # Construct an explicit multi-parent graph. A socket, PPID or reused
     # number is never an initiating edge.
