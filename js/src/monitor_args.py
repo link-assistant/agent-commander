@@ -105,7 +105,7 @@ def launcher_info(name, args):
         return None, 0, None, 'inaccessible'
     for package, tool in LAUNCH_PACKAGES.items():
         if ('/' + package + '/') in ('/' + resolved.as_posix()) and resolved.stem in (
-                tool, 'cli', 'index', 'main', 'entry', 'agent-cli', 'qwen-code', 'gemini-cli'):
+                tool, 'cli', 'index', 'main', 'entry', 'agent-cli', 'cli-entry', 'qwen-code', 'gemini-cli'):
             return tool, i + 1, resolved.name, package
     candidate = any(path.stem in TOOLS or any(p in TOOLS for p in path.parts[-4:-1])
                     for path in (script, resolved))

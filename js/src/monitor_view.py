@@ -57,6 +57,7 @@ def view_fields(node, row, parent, local):
     node['package'] = row.get('_package') if row.get('executableEvidence') == 'package' else None
     node['argv'] = row.get('_safeArgv', [])
     node['parentName'] = label(parent['name']) if parent and node['parentState'] != 'generation gap' else None
+    node['workingDirectoryId'] = opaque(str(row['_cwd'])) if row.get('_cwd') else None
     node['startedAt'] = row.get('_created')
     if local:
         node['paths'] = {k: os.path.normpath(v) for k, v in
@@ -109,7 +110,7 @@ def id_lines(node, retained):
     for item in node.get('associations', []) + node.get('retained', []):
         if item['activity'] in ('requested', 'inferred'):
             continue
-        ids = ' '.join(f'{field}={item[field]}' for field in ('sessionId', 'threadId', 'turnId')
+        ids = ' '.join(f'{field}={item[field]}' for field in ('sessionId', 'threadId', 'subagentId', 'turnId', 'clientTurnId')
                        if item.get(field))
         if not ids:
             continue
@@ -121,7 +122,7 @@ def id_lines(node, retained):
             group = 'retained'
         else:
             group = 'current' if not node.get('ambiguous') else 'conflicting'
-        yield f"{group} {ids} ({item['source']})"
+        yield f"{group} {ids} ({item['source']} {item.get('confidence')} at {item.get('observedAt')})"
 
 
 def tty_label(node):
@@ -143,11 +144,17 @@ def process_lines(node, depth, retained, why):
            f"script {label(node.get('launcher'))} ({node.get('executableEvidence', 'OS')})")
     when = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(node['startedAt'])) if node['startedAt'] else 'unknown'
     yield f"{when} elapsed {node['uptime']}s start={node['start']} boot={node.get('hostBoot')}"
+    yield (f"group {node.get('processGroup')} OS session {node.get('osSession')} foreground {node.get('foreground')} "
+           f"cwd ID {node.get('workingDirectoryId')} isolation {node.get('isolation')}")
+    yield (f"health {node.get('processHealth')} turn {node.get('turnActivity')} CPU {node.get('cpu')}% "
+           f"memory {node.get('mem')}%")
     yield f"protection {node['maintenance']['reason']}"
     if node.get('unavailable'):
         yield node['unavailable']
     if node.get('binding'):
         yield f"binding {node['binding']['status']} / {node['binding']['native']}"
+        if node['binding']['applicable'] and node['binding']['status'] != 'bound':
+            yield f"{node['tool']} needs {node['binding']['supply']}"
     if node.get('reparented'):
         yield f"reparented from [{node['previousPpid']}]"
     if why:
@@ -175,8 +182,13 @@ def human_view(graph, width):
         print(*wrapped([line], width), sep='\n')
     show(f"Coverage {'complete' if coverage['complete'] else 'partial'} | {len(nodes)} selected / "
          f"{coverage['processes']['enumerated']} enumerated | sockets {coverage['sockets']['visibility']}")
-    show(f"Verified connections {timeline['connections']} | listeners {timeline['listeners']} | "
-         f"unresolved endpoints {timeline['unresolved']}")
+    sockets = coverage['sockets']
+    show("Cross-process connections {peerConnections} | self connections {selfConnections} | "
+         "one end selected {oneEnd} | both ends selected {bothEnds}".format(**sockets))
+    show("Endpoints: peer {peerEndpoints} | self {selfEndpoints} | external {externalEndpoints} | "
+         "listeners {listeners} | unresolved {unresolvedEndpoints}".format(**sockets))
+    show("Endpoint direction: inbound {inbound} | outbound {outbound} | unknown {unknownDirection}. "
+         "Warnings can overlap, including external peers outside visibility.".format(**sockets))
     show('Observation start %.3f | dropped %d | gaps %d' %
          (timeline['observationStart'], timeline['dropped'], timeline['gaps']))
     if timeline['coldStart'] or timeline['gaps'] or timeline['dropped']:
@@ -185,6 +197,10 @@ def human_view(graph, width):
         show('Partial visibility. Check same-user procfs or lsof access and OS privacy permissions.')
     show('Arguments in brackets. Values, prompts and unknown arguments omitted. Use --human --pid N to focus.')
     show('Oldest unexplained survivor ' + (timeline['oldestUnexplained'] or 'unknown'))
+    for store in graph.get('inventory', []):
+        show('Recorded sessions ' + json.dumps({k: v for k, v in store.items() if k != 'items'}))
+        for item in store['items']:
+            show(json.dumps(item))
     edges = defaultdict(list)
     for edge in graph['edges']:
         edges[edge['node']['pid']].append(edge)
@@ -210,7 +226,8 @@ def human_view(graph, width):
         for e in edges[pid]:
             peer = (e['peer'] or {}).get('pid')
             target = f"{names.get(peer, 'unknown')} [{peer}]" if peer else e['relation']
-            connections[f"{e['direction']} {e['transport']} {target} ({e['evidence']})"] += 1
+            ends = f" {e['selectedEnds']}/2 ends selected" if 'selectedEnds' in e else ''
+            connections[f"{e['direction']} {e['transport']} {target} ({e['evidence']}){ends}"] += 1
         network = [f"[{pid}] {count} x {key}" for key, count in connections.items()]
         columns(process_lines(node, depth, retained, reasons.get(generation(node))),
                 network or [f"[{pid}] {node['transport']}"])

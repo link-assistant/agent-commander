@@ -295,7 +295,7 @@ def generation_matches(row, record, require_start=True):
 
 def extra_ids(tool, record):
     result = {}
-    for key in ('threadId', 'turnId'):
+    for key in ('threadId', 'turnId', 'subagentId', 'clientTurnId'):
         if key in record:
             value = record[key]
             if not full_id(tool, value):

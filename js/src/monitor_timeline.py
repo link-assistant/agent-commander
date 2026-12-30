@@ -54,7 +54,7 @@ def clean_event(raw, adapter=False):
     if adapter:
         event.update(source='adapter', confidence='reported')
     if kind in ('request', 'turn', 'intent', 'spawn', 'create', 'reuse', 'lease'):
-        for key in ('requestId', 'attemptId', 'sessionId', 'threadId', 'turnId', 'subagentId', 'leaseId'):
+        for key in ('requestId', 'attemptId', 'sessionId', 'threadId', 'turnId', 'clientTurnId', 'subagentId', 'leaseId'):
             if key in raw and re.fullmatch(NATIVE_ID, str(raw[key])):
                 event[key] = raw[key]
     for key in ('socketId', 'connectionId'):

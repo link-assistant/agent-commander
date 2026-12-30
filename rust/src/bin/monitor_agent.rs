@@ -20,6 +20,8 @@ const WORKER: &str = concat!(
     "\n",
     include_str!("../monitor_view.py"),
     "\n",
+    include_str!("../monitor_inventory.py"),
+    "\n",
     include_str!("../monitor.py")
 );
 
@@ -56,9 +58,9 @@ fn main() -> io::Result<ExitCode> {
             writeln!(output, "{line}")?;
         }
     }
-    Ok(if child.wait()?.success() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    Ok(match child.wait()?.code() {
+        Some(0) => ExitCode::SUCCESS,
+        Some(2) => ExitCode::from(2),
+        _ => ExitCode::FAILURE,
     })
 }

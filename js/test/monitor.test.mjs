@@ -412,3 +412,86 @@ test(
     execFileSync('python3', ['-I', fixtures]);
   }
 );
+
+test(
+  'native inventory, socket units and provider audit stay in sync',
+  unix,
+  async () => {
+    const { listTools } = await import('../src/tools/index.mjs');
+    const { listConnectors } = await import('../src/connectors/registry.mjs');
+    const { parseNotation } = await import('../src/notation.mjs');
+    const { readFile, mkdtemp, writeFile, rm } =
+      await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const fixtures = fileURLToPath(
+      new URL('../../experiments/issue-156-monitor.py', import.meta.url)
+    );
+    execFileSync('python3', ['-I', fixtures]);
+    const tools = listTools().sort();
+    const registry = JSON.parse(
+      execFileSync(
+        'python3',
+        [
+          '-I',
+          '-c',
+          "import runpy,json,sys;m=runpy.run_path(sys.argv[1]);print(json.dumps([sorted(m['TOOLS']),m['LAUNCH_PACKAGES']]))",
+          worker,
+        ],
+        { encoding: 'utf8' }
+      )
+    );
+    assert.deepEqual(registry[0], tools);
+    assert.deepEqual(
+      [...new Set(listConnectors().map(({ tool }) => tool))].sort(),
+      tools
+    );
+    const audit = await readFile(
+      new URL('../../docs/monitor-audit.md', import.meta.url),
+      'utf8'
+    );
+    for (const tool of tools) {
+      const ids = listConnectors(tool)
+        .map(({ id }) => id)
+        .sort();
+      assert.ok(audit.includes(`| ${tool} | ${ids.join(', ')} |`), tool);
+    }
+    for (const name of Object.keys(registry[1])) {
+      assert.ok(audit.includes(name), name);
+    }
+    const root = await mkdtemp(join(tmpdir(), 'inventory-'));
+    try {
+      const id = '11111111-2222-3333-4444-555555555555';
+      await writeFile(
+        join(root, 'session.jsonl'),
+        JSON.stringify({
+          type: 'session',
+          id,
+          status: 'completed',
+          prompt: 'PRIVATE',
+        })
+      );
+      const cli = fileURLToPath(
+        new URL('../bin/monitor-agent.mjs', import.meta.url)
+      );
+      const run = (...flags) =>
+        execFileSync(
+          'node',
+          [cli, '--pid', '2147483647', '--store', `pi=${root}`, ...flags],
+          { encoding: 'utf8' }
+        );
+      for (const flag of ['--json', '--lino']) {
+        const result = run(flag);
+        assert.ok(!result.includes('PRIVATE'));
+        const graph = parseNotation(result);
+        assert.equal(graph.inventory[0].items[0].sessionId, id);
+        assert.equal(graph.inventory[0].items[0].currentActivity, 'unknown');
+        assert.equal(graph.coverage.sockets.peerConnections, 0);
+      }
+      assert.match(run('--human', '--width', '240'), /completed/);
+      assert.throws(() => run('--strict', '--json'), { status: 2 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);

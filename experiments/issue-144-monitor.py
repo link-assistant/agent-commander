@@ -28,6 +28,7 @@ class Monitor(unittest.TestCase):
             (root / 'exe').symlink_to(target)
             manifest = target.parents[1] / 'package.json'
             for package, entry, verified in [('opencode-ai', './bin/opencode.exe', True),
+                                             ('@opencode/cli', './bin/opencode.exe', True),
                                              ('unrelated', './bin/opencode.exe', False),
                                              ('opencode-ai', './bin/another.exe', False)]:
                 manifest.write_text(json.dumps(dict(name=package, bin=dict(opencode=entry))))
@@ -105,7 +106,7 @@ class Monitor(unittest.TestCase):
                     Path(os.environ['MONITOR_PREVIEW'], name + '.txt').write_text(content)
 
             for text in ('Warp Helper', 'login', 'vim', 'SCREEN', 'updater', 'managed server',
-                         'Network / sockets', 'Verified connections 1', 'outbound unix', 'Cold start', 'original launcher unknown', 'identity denied'):
+                         'Network / sockets', 'Cross-process connections 1', 'outbound unix', 'Cold start', 'original launcher unknown', 'identity denied'):
                 self.assertIn(text, view)
             self.assertNotIn('private', view.replace('private directory', ''))
             self.assertLessEqual(max(map(len, view.splitlines())), width)
