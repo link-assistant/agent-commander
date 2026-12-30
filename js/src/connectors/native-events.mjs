@@ -1,4 +1,4 @@
-import { completionState } from '../completion.mjs';
+import { completionState, childEvent, mainTurnFilter } from '../completion.mjs';
 import { emitted as sessionId } from '../monitor-record.mjs';
 import {
   buildPermissionResponse,
@@ -207,7 +207,8 @@ export function eventsFor(options, emit, complete) {
   const pending = new Map();
   let session;
   let count = 0;
-  let failure, outcome, turn;
+  let failure, outcome;
+  const current = mainTurnFilter();
   let partial = '';
   const terminal = terminalDetector(options);
   const relay = tool === 'qwen' ? 'claude' : tool;
@@ -227,11 +228,21 @@ export function eventsFor(options, emit, complete) {
       throw protocol(`Expected a JSON object from ${tool}`);
     }
     count++;
-    if (record.type === 'turn.started') {
-      turn = record.turn_id;
-    }
-    if (turn && record.turn_id && turn !== record.turn_id) {
-      return;
+    if (!current(record)) {
+      if (childEvent(record)) {
+        // Keep subagent data available to consumers, including permission requests,
+        // without adopting the child's IDs or completing the enclosing turn.
+        const nested = { native: record, sessionId: session };
+        if (!handleRequest(record, nested, tool, relay, pending, emit)) {
+          const text = contentOf(record);
+          const usage = usageFor(tool, record);
+          if (usage) {
+            emit({ ...nested, type: 'usage', usage });
+          }
+          emit({ ...nested, type: kindOf(record, text), text });
+        }
+      }
+      return false;
     }
     return true;
   }

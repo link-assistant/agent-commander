@@ -1,5 +1,6 @@
 // A live, owner-only association. Never persist the native envelope, paths,
 // arguments or prompts. Diagnostics must not change the result of a launch.
+import { mainTurnFilter } from './completion.mjs';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -174,8 +175,14 @@ export function monitorRecord(tool, pid, launched = false) {
   let previous = {},
     closed;
   const scanner = createJsonRecordScanner();
+  const current = mainTurnFilter();
   function publish(event) {
-    if (closed || !event || typeof event !== 'object') {
+    if (
+      closed ||
+      !event ||
+      typeof event !== 'object' ||
+      !current(event.native ?? event)
+    ) {
       return;
     }
     const next = identifiers(event, tool, previous);

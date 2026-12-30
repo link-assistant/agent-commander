@@ -180,22 +180,45 @@ function eventState(tool, event) {
   );
 }
 
-export function mainEvents(messages) {
-  const main = messages.filter(
-    (event) =>
-      event &&
-      !event.parent_tool_use_id &&
-      !event.parentSessionID &&
-      !event.subagentId
+export function childEvent(event) {
+  return Boolean(
+    event.parent_tool_use_id || event.parentSessionID || event.subagentId
   );
+}
+
+const startsAttempt = (event) =>
+  ['turn.started', 'step_start', 'init', 'agent_start'].includes(event.type);
+
+// Incremental equivalent of mainEvents for connectors and live monitor records.
+export function mainTurnFilter() {
+  let attempt, turn;
+  return (event) => {
+    if (childEvent(event)) {
+      return false;
+    }
+    if (
+      event.attemptId &&
+      startsAttempt(event) &&
+      attempt !== event.attemptId
+    ) {
+      attempt = event.attemptId;
+      turn = undefined;
+    }
+    if (attempt && event.attemptId && event.attemptId !== attempt) {
+      return false;
+    }
+    if (event.type === 'turn.started') {
+      turn = event.turn_id;
+    }
+    return !turn || !event.turn_id || event.turn_id === turn;
+  };
+}
+
+export function mainEvents(messages) {
+  const main = messages.filter((event) => event && !childEvent(event));
   const attempt =
-    main.findLast(
-      (event) =>
-        event.attemptId &&
-        ['turn.started', 'step_start', 'init', 'agent_start'].includes(
-          event.type
-        )
-    )?.attemptId ?? main.findLast((event) => event.attemptId)?.attemptId;
+    main.findLast((event) => event.attemptId && startsAttempt(event))
+      ?.attemptId ?? main.findLast((event) => event.attemptId)?.attemptId;
   const turn = main.findLast(
     (event) =>
       event.type === 'turn.started' &&

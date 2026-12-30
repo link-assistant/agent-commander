@@ -12,21 +12,25 @@ fn special(value: &str) -> Option<&'static str> {
     }
 }
 
+pub(crate) fn child_event(frame: &Value) -> bool {
+    !frame["parent_tool_use_id"].is_null()
+        || !frame["parentSessionID"].is_null()
+        || !frame["subagentId"].is_null()
+}
+
+pub(crate) fn starts_attempt(frame: &Value) -> bool {
+    matches!(
+        frame["type"].as_str(),
+        Some("turn.started" | "step_start" | "init" | "agent_start")
+    )
+}
+
 pub fn main_events(messages: &[Value]) -> impl DoubleEndedIterator<Item = &Value> {
-    let main = messages.iter().filter(|m| {
-        m["parent_tool_use_id"].is_null()
-            && m["parentSessionID"].is_null()
-            && m["subagentId"].is_null()
-    });
+    let main = messages.iter().filter(|m| !child_event(m));
     let attempt = main
         .clone()
         .rev()
-        .filter(|m| {
-            matches!(
-                m["type"].as_str(),
-                Some("turn.started" | "step_start" | "init" | "agent_start")
-            )
-        })
+        .filter(|m| starts_attempt(m))
         .find_map(|m| m["attemptId"].as_str())
         .or_else(|| main.clone().rev().find_map(|m| m["attemptId"].as_str()));
     let active = main.filter(move |m| {

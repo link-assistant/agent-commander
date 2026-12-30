@@ -40,7 +40,7 @@ def stamp(state, event, **fields):
 def observe_line(state, line):
     try:
         event = json.loads(line)
-        if not isinstance(event, dict) or event.get('parent_tool_use_id'):
+        if not isinstance(event, dict) or event.get('parent_tool_use_id') or event.get('parentSessionID'):
             return
         keys = dict(sessionId=('session_id', 'sessionID', 'sessionId', 'conversation_id'),
                     threadId=('thread_id', 'threadId'), turnId=('turn_id', 'turnId'),

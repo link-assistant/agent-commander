@@ -62,6 +62,8 @@ pub struct Record {
     path: PathBuf,
     data: Value,
     scanner: JsonRecordScanner,
+    attempt: Option<String>,
+    turn: Option<String>,
 }
 
 impl Record {
@@ -77,6 +79,8 @@ impl Record {
             path,
             data,
             scanner: JsonRecordScanner::new(),
+            attempt: None,
+            turn: None,
         })
     }
 
@@ -93,7 +97,31 @@ impl Record {
         }
     }
 
+    fn current(&mut self, frame: &Value) -> bool {
+        if crate::completion::child_event(frame) {
+            return false;
+        }
+        if let Some(id) = frame["attemptId"].as_str() {
+            if crate::completion::starts_attempt(frame) && self.attempt.as_deref() != Some(id) {
+                self.attempt = Some(id.to_owned());
+                self.turn = None;
+            }
+            if self.attempt.as_deref().is_some_and(|active| active != id) {
+                return false;
+            }
+        }
+        if frame["type"] == "turn.started" {
+            self.turn = frame["turn_id"].as_str().map(str::to_owned);
+        }
+        self.turn.is_none()
+            || frame["turn_id"].is_null()
+            || frame["turn_id"].as_str() == self.turn.as_deref()
+    }
+
     fn observe(&mut self, frame: &Value) {
+        if !self.current(frame) {
+            return;
+        }
         let field = |keys: &[&str]| {
             keys.iter()
                 .find_map(|key| frame.pointer(key).and_then(Value::as_str))
@@ -242,6 +270,10 @@ mod tests {
         assert!(data["sessionId"].is_null());
         assert_eq!(data["threadId"], "thread123");
         record.write(br#"{"thread_id":"guardian","session_id":"canonical","type":"turn.started","turn_id":"turn123"}"#);
+        record.write(
+            br#"{"thread_id":"child","type":"turn.started","subagentId":"sub","turn_id":"other"}"#,
+        );
+        record.write(br#"{"type":"turn.failed","turn_id":"other"}"#);
         let guardian: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(guardian["sessionId"], "canonical");
         assert_eq!(guardian["threadId"], "guardian");

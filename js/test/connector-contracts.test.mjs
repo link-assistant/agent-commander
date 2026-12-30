@@ -61,6 +61,35 @@ test('native EOF retains main-turn failure across old and nested notifications',
   }
   assert.equal(events.status().outcome, 'failed');
 });
+test('nested and stale turns cannot replace the parent session or its verdict', () => {
+  const emitted = [];
+  const events = eventsFor({ tool: 'codex' }, (event) => emitted.push(event));
+  for (const event of [
+    {
+      type: 'turn.started',
+      attemptId: 'current',
+      turn_id: 'a',
+      thread_id: 'parent',
+    },
+    {
+      type: 'turn.started',
+      subagentId: 'nested',
+      turn_id: 'b',
+      thread_id: 'child',
+    },
+    { type: 'turn.failed', subagentId: 'nested', turn_id: 'b' },
+    { type: 'turn.completed', turn_id: 'a' },
+    { type: 'turn.failed', attemptId: 'old', thread_id: 'old' },
+    { type: 'error', parentSessionID: 'parent', message: 'child error' },
+  ]) {
+    events.frame(event);
+  }
+  assert.equal(events.status().outcome, 'completed');
+  assert.equal(events.status().sessionId, 'parent');
+  assert.equal(events.status().error, undefined);
+  assert.ok(emitted.some((event) => event.native?.subagentId === 'nested'));
+});
+
 test('Codex CLI connectors verify installed flags for fresh and resumed turns', () => {
   for (const connector of ['print', 'pipe', 'file']) {
     for (const resume of [undefined, 'thread']) {
