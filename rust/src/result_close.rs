@@ -156,7 +156,7 @@ pub async fn watch_process_exit(
             checked = 0;
         }
         sizes = Some(lengths);
-        let stdout = handle.peek_stdout();
+        let stdout = handle.evidence().unwrap_or_else(|| handle.peek_stdout());
         let messages = reader.read(&stdout);
         if options.fail_fast_on_auth_error {
             let refusal = messages[checked.min(messages.len())..]

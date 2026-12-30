@@ -31,6 +31,7 @@ dependencies = [
  "lino-objects-codec 1.1.4",
  "lopdf",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

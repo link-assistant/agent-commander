@@ -239,6 +239,7 @@ pub struct ProcessHandle {
     stdout: String,
     stderr: String,
     exit_code: Option<i32>,
+    pub(crate) child_exit_code: Option<i32>,
     signal: Option<&'static str>,
     stdin: Option<ChildStdin>,
     protocol_success: Option<Arc<AtomicBool>>,
@@ -349,6 +350,7 @@ impl ProcessHandle {
         self.stdout = read_buffer(&self.stdout_buffer);
         self.stderr = read_buffer(&self.stderr_buffer);
         let (mut code, signal) = normalize_exit(status);
+        self.child_exit_code = Some(code);
         // A clean child exit alone is insufficient for a protocol turn.
         if code == 0
             && self
@@ -436,6 +438,12 @@ impl ProcessHandle {
     pub fn capture(&self) -> [Capture; 2] {
         [&self.stdout_buffer, &self.stderr_buffer]
             .map(|b| b.lock().unwrap_or_else(|e| e.into_inner()).stats.clone())
+    }
+    pub(crate) fn evidence(&self) -> Option<String> {
+        self.stdout_buffer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .evidence()
     }
     pub fn peek_stdout(&self) -> String {
         read_buffer(&self.stdout_buffer)
@@ -693,6 +701,7 @@ fn process_handle(
         stdout: String::new(),
         stderr: String::new(),
         exit_code: None,
+        child_exit_code: None,
         signal: None,
         protocol_success,
         stdin,

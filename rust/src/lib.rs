@@ -48,6 +48,8 @@ pub mod live_input;
 pub mod permissions;
 pub mod result_close;
 pub mod result_metadata;
+pub mod run_evidence;
+pub mod run_handle;
 pub mod streaming;
 pub mod structured_output;
 pub mod tool_overrides;
@@ -789,6 +791,8 @@ impl Agent {
             // Process output through stream if available
             // A caller's parser replaces the streamed messages too.
             let overrides = &self.options.tool_overrides;
+            let replay = handle.evidence();
+            let stdout = replay.as_deref().unwrap_or(stdout);
             let mut parsed_output = overrides.parse_output.as_ref().map(|parse| parse(stdout));
             if let (None, Some(stream)) = (&parsed_output, self.output_stream.as_mut()) {
                 stream.process(stdout);
@@ -834,7 +838,7 @@ impl Agent {
                 }
             }
 
-            let usage = match &overrides.extract_usage {
+            let mut usage = match &overrides.extract_usage {
                 Some(extract) => extract(stdout),
                 None => extract_usage_value(&self.options.tool, stdout),
             };
@@ -852,8 +856,7 @@ impl Agent {
                 auth_refusal: outcome.auth_refusal,
             });
             let [out, err] = handle.capture();
-            metadata.capture =
-                serde_json::json!({"stdout":out,"stderr":err,"childExitCode":exit_code});
+            metadata.capture = serde_json::json!({"stdout":out,"stderr":err,"childExitCode":handle.child_exit_code});
             if self.options.tool == "codex" && !self.options.pricing.is_empty() {
                 codex_pricing::apply_estimate(
                     &mut metadata,
@@ -861,6 +864,9 @@ impl Agent {
                     self.options.model.as_deref(),
                     stdout,
                 );
+            }
+            if out.dropped_records > 0 || out.truncated && replay.is_none() {
+                capture::mark_incomplete(&mut metadata, &mut usage);
             }
             // Codex and Claude can leave a usage limit only in their session
             // files (hive-mind#3570)
@@ -890,6 +896,7 @@ impl Agent {
             let exit_code = if handle.timed_out() {
                 metadata.success = false;
                 metadata.error_during_execution = true;
+                metadata.outcome = "interrupted".into();
                 metadata.error_type = Some("timeout".into());
                 metadata.error_message = Some("The agent exceeded its run deadline.".into());
                 metadata.exit_code = None;
