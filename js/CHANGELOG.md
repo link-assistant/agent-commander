@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.29.0
+
+### Minor Changes
+
+- ffc29b0: Inspect native session and turn records independently of live processes and distinguish self sockets, peer connections and endpoints.
+
 ## 0.28.0
 
 ### Minor Changes
