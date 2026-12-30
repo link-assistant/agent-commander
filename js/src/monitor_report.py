@@ -48,7 +48,7 @@ def service_channels(server, rows, sessions):
                 continue
             link['evidence'] = 'supplied service binding' if explicit else 'explicit remote and control endpoint'
             associate(server, item['sessionId'], 'session-channel', item['activity'],
-                      item['observedAt'], pid, **{k: item[k] for k in ('threadId', 'turnId') if k in item})
+                      item['observedAt'], pid, **{k: item[k] for k in ('threadId', 'turnId', 'clientTurnId', 'subagentId') if k in item})
     if any(a['source'] == 'session-channel' and a.get('sessionId') != server['session']
            for a in server['associations']):
         server['session'] = None
@@ -59,14 +59,21 @@ def diagnostics(row, sessions):
     row['activity'] = activity(row)
     bound = [a for a in row['associations'] if a['source'] in
              ('sessions', 'launcher', 'native-registry', 'session-channel')]
-    if row.get('tool') and (not bound or row.get('ambiguous')):
+    service = row['role'] in ('supervisor', 'daemon', 'server')
+    wrapper = row.get('launcher') and row.get('_wrapsAgent')
+    applicable = not (service or wrapper)
+    for item in row['associations']:
+        item.setdefault('confidence', 'generation-bound' if item in bound else 'indirect')
+        item['uncertainty'] = ('conflicting identities' if row.get('ambiguous') else
+                               'no live turn evidence' if item['activity'] not in ('active', 'idle') else None)
+    if row.get('tool') and applicable and (not bound or row.get('ambiguous')):
         row['missing'] = row.get('unavailable', 'no identity-bound session evidence')
     if row.get('tool'):
-        row['binding'] = dict(source=BINDINGS[canonical(row['tool'])],
+        row['binding'] = dict(applicable=applicable, source=BINDINGS[canonical(row['tool'])],
                               mode=row.get('request', row['role']),
                               status='unavailable' if identity_unknown(row) else
                               'conflict' if row.get('ambiguous') else
-                              'bound' if bound else row.get('missing', 'absent'),
+                              'bound' if bound else 'not applicable' if not applicable else row.get('missing', 'absent'),
                               native=row.get('nativeBinding', 'not requested'),
                               supply='--sessions with tool, pid, start, hostBoot and full sessionId')
     row['health'] = classify(row, sessions)
@@ -209,6 +216,24 @@ def evidence_counts(report):
     return dict(evidence)
 
 
+def socket_summary(edges):
+    # A descriptor may be duplicated. Count each selected endpoint once,
+    # independently of whether the reverse endpoint survived filtering.
+    endpoints = {edge['socketId']: edge for edge in edges}
+    counts = Counter(e['relation'] for e in endpoints.values())
+    connections = Counter(e['connectionId'] for e in endpoints.values() if e.get('connectionId'))
+    directions = Counter(e['direction'] for e in endpoints.values())
+    for edge in edges:
+        if edge.get('connectionId'):
+            edge['selectedEnds'] = connections[edge['connectionId']]
+    return dict(peerConnections=len({e['connectionId'] for e in endpoints.values() if e['relation'] == 'peer'}),
+                selfConnections=len({e['connectionId'] for e in endpoints.values() if e['relation'] == 'self'}),
+                peerEndpoints=counts['peer'], selfEndpoints=counts['self'], externalEndpoints=counts['external'],
+                listeners=counts['listener'], unresolvedEndpoints=counts['unknown'],
+                oneEnd=sum(n == 1 for n in connections.values()), bothEnds=sum(n == 2 for n in connections.values()),
+                inbound=directions['inbound'], outbound=directions['outbound'], unknownDirection=directions['unknown'])
+
+
 def coverage(rows, report, edges):
     processes = dict(getattr(rows, 'counts', dict(enumerated=len(rows), validated=len(rows))))
     report = list({row['pid']: row for row in report}.values())
@@ -229,6 +254,7 @@ def coverage(rows, report, edges):
                      ('enumerated', 'validated', 'exited', 'departed', 'observed', 'confirmed'))
     sockets['visibility'] = ('not sampled' if not report else 'partial' if any(
         row.get('unavailable') or row.get('_warnings') for row in report) else 'observed')
+    sockets.update(socket_summary(edges))
     host = dict(processes=processes, launches=dict(records), evidence=evidence_counts(rows.values()))
     return dict(complete=not incomplete and sockets['visibility'] != 'partial',
                 selected=len(report), processes=processes, host=host,

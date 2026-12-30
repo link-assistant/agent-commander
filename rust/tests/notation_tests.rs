@@ -193,3 +193,23 @@ fn monitor_embeds_passive_diagnostics() {
         .any(|row| row["pid"] == std::process::id() && row.get("tty").is_some()));
     assert!(graph["edges"].is_array());
 }
+
+#[cfg(unix)]
+#[test]
+fn monitor_inventory_preserves_strict_status_and_provider_coverage() {
+    let audit = include_str!("../../docs/monitor-audit.md");
+    for tool in agent_commander::list_tools() {
+        assert!(audit.contains(&format!("| {tool} |")));
+    }
+    let home = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_monitor-agent"))
+        .args(["--strict", "--json", "--store"])
+        .arg(format!("opencode={}", home.path().display()))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let graph: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(graph["inventory"][0]["total"].is_null());
+    assert!(graph["coverage"]["sockets"]["peerConnections"].is_number());
+    assert!(!home.path().join("opencode.db").exists());
+}

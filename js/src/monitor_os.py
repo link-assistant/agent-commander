@@ -115,14 +115,16 @@ def check_executable(row, args, mac, root):
             bins = package.get('bin') if isinstance(package, dict) else None
             entry = bins.get('opencode') if isinstance(bins, dict) else None
             if (not isinstance(entry, str) or Path(entry) != Path('bin/opencode.exe')
-                    or package.get('name') != 'opencode-ai'
+                    or package.get('name') not in ('opencode-ai', '@opencode/cli')
                     or not (directory / entry).samefile(target)
                     or (not mac and not (root / 'exe').samefile(target))
                     or (Path(args[0]).is_absolute() and not Path(args[0]).samefile(target))):
                 raise ValueError
-            row.update(executableEvidence='package', _package='opencode-ai', _executable=target)
+            row.update(executableEvidence='package', _package=package['name'], _executable=target)
             return
-        if target.name != row['tool'] and not (
+        alias = (row['tool'] == 'antigravity' and target.name == 'agy' and
+                 Path(args[0]).is_absolute() and Path(args[0]).samefile(target))
+        if target.name != row['tool'] and not alias and not (
                 row['tool'] == 'claude' and 'claude/versions' in str(target)):
             raise ValueError
         row['_executable'] = target
@@ -170,8 +172,14 @@ def process_table(parse):
                     rows.counts['exited'] += 1
                 continue
             row['start'] = start
+            row.update(processGroup=None, osSession=None, foreground=None, isolation=None)
             root = Path('/proc') / str(pid)
             if mac:
+                try:
+                    row.update(processGroup=os.getpgid(pid), osSession=os.getsid(pid),
+                               foreground='+' in state if row['tty'] else None)
+                except OSError:
+                    pass
                 row['_created'] = float(start.split(':')[-1])
                 row['_ticks'] = mac_seconds(sample[0])
             else:
@@ -182,6 +190,12 @@ def process_table(parse):
                     rows.counts['changed'] += 1
                     continue
                 row['_ttyNr'] = int(stat[4])
+                row.update(processGroup=int(stat[2]), osSession=int(stat[3]),
+                           foreground=stat[2] == stat[5] if int(stat[5]) > 0 else None)
+                try:
+                    row['isolation'] = {k: opaque(os.readlink(root / 'ns' / k)) for k in ('pid', 'mnt', 'net')}
+                except OSError:
+                    pass
                 row['_ticks'] = int(stat[11]) + int(stat[12])
             try:
                 if mac:
@@ -198,7 +212,8 @@ def process_table(parse):
                     env = (root / 'environ').read_bytes().split(b'\0')
                 row['_env'] = {os.fsdecode(k): os.fsdecode(v) for k, _, v in
                                (part.partition(b'=') for part in env)
-                               if k in (b'HOME', b'CODEX_HOME', b'XDG_DATA_HOME', b'CLAUDE_CONFIG_DIR')}
+                               if k in (b'HOME', b'CODEX_HOME', b'CODEX_SQLITE_HOME', b'CODEX_ROLLOUT_HOME',
+                                        b'XDG_DATA_HOME', b'CLAUDE_CONFIG_DIR', b'PI_CODING_AGENT_DIR')}
             except (OSError, IndexError):
                 if not row['tool']:
                     row.update(parse(row['name'], []))

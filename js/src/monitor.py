@@ -20,7 +20,7 @@ import fcntl
 # Cargo concatenates the same modules. The npm worker uses python -I and
 # loads only these installed siblings, in the same namespace and order.
 if 'process_table' not in globals():
-    for module in ('monitor_args', 'monitor_os', 'monitor_evidence', 'monitor_report', 'monitor_timeline', 'monitor_view'):
+    for module in ('monitor_args', 'monitor_os', 'monitor_evidence', 'monitor_report', 'monitor_timeline', 'monitor_view', 'monitor_inventory'):
         source = Path(__file__).with_name(module + '.py')
         exec(compile(source.read_bytes(), str(source), 'exec'), globals())
 
@@ -91,7 +91,7 @@ def enrich(db, row, details):
         # Select only assistant status fields by default, never fetch message bodies.
         fields = 'data' if details else (
             "json_object('role',json_extract(data,'$.role'),'finish',json_extract(data,'$.finish'),"
-            "'error',json_extract(data,'$.error'))")
+            "'error',CASE WHEN json_extract(data,'$.error') IS NOT NULL THEN json_object('name',json_extract(data,'$.error.name')) END)")
         for mid, raw in db.execute(f'SELECT id,{fields} FROM {table} WHERE {col}=? AND json_valid(data) ORDER BY rowid DESC LIMIT 10', (sid,)):
             try:
                 msg = json.loads(raw)
@@ -605,6 +605,12 @@ def positive(value):
 def main():
     parser = argparse.ArgumentParser(prog="monitor-agent", description=__doc__, allow_abbrev=False)
     parser.add_argument('--diagnose', action='store_true', help='all passive views and causal timeline')
+    parser.add_argument('--inventory', action='store_true', help='inspect recorded sessions independently of processes')
+    parser.add_argument('--store', action='append', default=[], metavar='TOOL=PATH', help='limit inventory to these native stores')
+    parser.add_argument('--search', default='', help='literal native ID substring')
+    parser.add_argument('--offset', type=int, default=0, help='per-store inventory offset')
+    parser.add_argument('--limit', type=int, default=50, help='per-store page size (1-500)')
+    parser.add_argument('--status-port', type=int, help='trusted loopback status port for one explicit OpenCode store')
     parser.add_argument('--history', type=Path, help='read an owner-only event journal')
     parser.add_argument('--record', type=Path, help='record bounded history in a private directory')
     parser.add_argument('--events', type=Path, help='read owner-only provider or OS adapter events')
@@ -657,6 +663,18 @@ def main():
     parser.add_argument('--update', choices=sorted(TOOLS - {'pi'}), action='append')
     parser.add_argument('--apply', action='store_true', help='execute requested maintenance (default dry run)')
     args = parser.parse_args()
+    args.store = [s.split('=', 1) for s in args.store]
+    if any(len(s) != 2 or s[0] not in TOOLS or not s[1] for s in args.store):
+        parser.error('expected --store TOOL=PATH')
+    if not 0 <= args.offset < 2**63 or not 1 <= args.limit <= 500 or len(args.search) > 128:
+        parser.error('invalid inventory page or search')
+    if args.status_port is not None and (not 1 <= args.status_port <= 65535 or len(args.store) != 1
+                                         or args.store[0][0] != 'opencode'):
+        parser.error('--status-port requires exactly one trusted --store opencode=PATH')
+    args.inventory |= bool(args.store or args.search or args.offset or args.limit != 50)
+    if args.inventory and args.details:
+        parser.error('inventory excludes private details')
+    args.diagnose |= args.inventory
     target_options(args, parser)
     bare = not (set(sys.argv[1:]) - {'--host-notation'})
     args.diagnose |= bool(args.human or args.record or args.history or args.events or
@@ -775,13 +793,12 @@ def inspect_rows(args, parser, rows):
                     row['api'] = entry['type']
                     associate(row, key, 'opencode-api', 'idle' if entry['type'] == 'idle' else 'active',
                               row['observedAt'])
-            if key or row.get('_native'):
+            if (key or row.get('_native')) and not getattr(args, 'inventory', False):
                 env = row.get('_env', {})
                 root = env.get('XDG_DATA_HOME') or (Path(env['HOME']) / '.local/share' if env.get('HOME') else DATA)
                 path = args.db or Path(root) / 'opencode/opencode.db'
                 try:
-                    db = sqlite3.connect(path.absolute().as_uri()+'?mode=ro', uri=True, timeout=1)
-                    try:
+                    with native_db(path) as db:
                         if key:
                             enrich(db, row, args.details and bool(row['session']))
                         elif row.get('_native'):
@@ -789,13 +806,11 @@ def inspect_rows(args, parser, rows):
                             row['storage'] = 'visible'
                             for table in ('session_v2', 'session'):
                                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                                    sample = db.execute(f'SELECT id FROM {table} LIMIT 129').fetchall()
+                                    sample = db.execute(f'SELECT id FROM {table} ORDER BY id LIMIT 129').fetchall()
                                     row['storedSessions'] = [sid for sid, in sample[:128] if full_id('opencode', sid)]
                                     row['storageTruncated'] = len(sample) > 128
                                     break
-                    finally:
-                        db.close()
-                except (sqlite3.Error, ValueError, TypeError) as exc:
+                except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
                     row['storage'] = 'unavailable'
                     warning(row, 'unreadable')
                     if row.get('_native'):
@@ -820,7 +835,10 @@ def inspect_rows(args, parser, rows):
                     rows[p].get('daemonMetadata') == 'verified' and rows[p].get('instance') == row['instance'])
             if getattr(args, 'home_evidence', False) and row['role'] in ('daemon', 'supervisor', 'server'):
                 home_evidence(row, rows)
-        diagnostics(row, sessions)
+        if parent and parent.get('launcher') and parent.get('tool') == row['tool'] and row['tool']:
+            parent['_wrapsAgent'] = True
+    for pid in selected:
+        diagnostics(rows[pid], sessions)
     return sessions
 
 
@@ -869,6 +887,8 @@ def snapshot(args, parser, rows, history, previous=None):
                   f"action={row.get('action')}", file=sys.stderr)
         print(f'scanned={len(rows)} selected={len(report)} sources={len(sources)}', file=sys.stderr)
     graph = graph_report(args, rows, report, sources, previous)
+    if getattr(args, 'inventory', False):
+        graph['inventory'] = inventory(args, rows, graph)
     report = [{k:v for k,v in r.items() if not k.startswith('_')} for r in report]
     if args.sources and not args.graph:
         report = [dict(source=True, **s) for s in sources] + report
