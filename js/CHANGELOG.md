@@ -1,5 +1,13 @@
 # agent-commander
 
+## 0.28.0
+
+### Minor Changes
+
+- Check the Node engine before loading each CLI. Report unknown start-agent options and print the installed version with --version or -v.
+
+  Show controlling terminals and distinguish live parents outside enumeration. Preview or explicitly signal one revalidated Linux process by PID or detected features.
+
 ## 0.27.0
 
 ### Minor Changes
