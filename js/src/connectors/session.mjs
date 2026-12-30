@@ -30,7 +30,7 @@ class Session {
     // owned native adapter replaces that identity before receiving events.
     options.observeProcess = (pid) => {
       this.#monitor?.close();
-      this.#monitor = monitorRecord(options.tool, pid);
+      this.#monitor = monitorRecord(options.tool, pid, true);
     };
   }
 

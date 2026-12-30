@@ -119,6 +119,8 @@ def forest(report, rows, args, previous):
     included = {row['pid'] for row in report}
     if args.root in rows:
         included.add(args.root)
+    if getattr(args, 'diagnose', False):
+        diagnostic_roots(rows, included, report, args)
     children = defaultdict(list)
     for row in rows.values():
         children[row['ppid']].append(row)
@@ -130,7 +132,8 @@ def forest(report, rows, args, previous):
                 included.add(child['pid'])
                 pending.append(child['pid'])
     if not args.root:
-        for row in report:
+        for pid in list(included):
+            row = rows[pid]
             included.update(p['pid'] for p in ancestors(row, rows))
     nodes = []
     for pid in sorted(included):
@@ -159,6 +162,8 @@ def forest(report, rows, args, previous):
         old = (previous or {}).get(pid)
         if old and identity(old) == identity(row) and old['ppid'] != row['ppid']:
             node_data.update(reparented=True, previousPpid=old['ppid'])
+        if getattr(args, 'diagnose', False):
+            view_fields(node_data, row, parent, args.local_detail)
         nodes.append(node_data)
     return nodes
 
@@ -243,6 +248,8 @@ def graph_report(args, rows, report, sources, previous):
         graph['sources'] = [{k: v for k, v in s.items() if k in
                              ('pid', 'start', 'hostBoot', 'direct', 'observed', 'spawned', 'descendants')}
                             for s in sources]
+    if getattr(args, 'diagnose', False):
+        timeline(graph, rows, args, previous)
     return graph
 
 

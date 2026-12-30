@@ -25,6 +25,39 @@ const fn identity(_: u32) -> Option<Value> {
     None
 }
 
+pub fn journal(mut data: Value, kind: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    if std::env::var_os("AGENT_COMMANDER_HISTORY").is_none() {
+        return;
+    }
+    data["kind"] = json!(kind);
+    if kind == "spawn" {
+        let pid = std::process::id();
+        if let Some(mut parent) = identity(pid) {
+            parent["pid"] = json!(pid);
+            data["launcher"] = parent;
+        }
+    }
+    if let Ok(mut worker) = Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            include_str!("monitor_timeline.py"),
+            "--publish-launch",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        if let Some(mut stdin) = worker.stdin.take() {
+            let _ = stdin.write_all(data.to_string().as_bytes());
+        }
+        let _ = worker.wait();
+    }
+}
+
 pub struct Record {
     path: PathBuf,
     data: Value,
@@ -45,6 +78,11 @@ impl Record {
             data,
             scanner: JsonRecordScanner::new(),
         })
+    }
+
+    pub(crate) fn launch(&self) -> Value {
+        journal(self.data.clone(), "spawn");
+        self.data.clone()
     }
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {
@@ -151,6 +189,7 @@ impl Record {
         if self.data == next {
             return;
         }
+        journal(next.clone(), "turn");
         self.data = next;
         #[cfg(unix)]
         let _ = self.publish();

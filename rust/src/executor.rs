@@ -223,6 +223,7 @@ pub struct ProcessHandle {
     signal: Option<&'static str>,
     stdin: Option<ChildStdin>,
     protocol_success: Option<Arc<AtomicBool>>,
+    launch: Option<serde_json::Value>,
 }
 enum RunningChild {
     Direct(Child),
@@ -291,6 +292,12 @@ impl ProcessHandle {
             RunningChild::Direct(child) => child.wait().await?,
             RunningChild::Timed(child) => (&mut child.task).await.map_err(io::Error::other)??,
         };
+        if let Some(mut launch) = self.launch.take() {
+            let (exit, signal) = normalize_exit(status);
+            launch["exitCode"] = serde_json::json!(exit);
+            launch["signal"] = serde_json::json!(signal);
+            crate::monitor_record::journal(launch, "exit");
+        }
         if let Some((stdout, stderr)) = self.readers.take() {
             let mut readers = [Some(stdout), Some(stderr)];
             let deadline = self.pipe_drain.map(|limit| Instant::now() + limit);
@@ -617,6 +624,7 @@ fn process_handle(
         command: command.into(),
         pid: child.id(),
         child: RunningChild::Direct(child),
+        launch: record.as_ref().map(Record::launch),
         readers: pipes.map(|(stdout, stderr)| {
             (
                 if let (Some(protocol), Some(success)) = (protocol, &protocol_success) {

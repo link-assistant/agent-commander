@@ -94,6 +94,7 @@ def check_executable(row, args, mac, root):
                     raise ValueError
                 script = root / 'cwd' / script
             script = script.resolve(strict=True)
+            row['_script'] = script
             for directory in list(script.parents)[:5]:
                 manifest = directory / 'package.json'
                 if manifest.is_file() and not manifest.is_symlink():
@@ -187,6 +188,7 @@ def process_table(parse):
                     args = (root / 'cmdline').read_bytes().decode(errors='replace').rstrip('\0').split('\0')
                     env = []
                 row.update(parse(row['name'], args))
+                safe_invocation(row, args)
                 check_executable(row, args, mac, root)
                 if row.get('executableEvidence') in ('unknown-wrapper', 'name-only', 'inaccessible', 'unverified'):
                     rows.counts['unknownWrapper'] += 1

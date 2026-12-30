@@ -170,7 +170,7 @@ export async function startCommand(command, options = {}) {
     ...(env ? { env } : {}),
   });
 
-  const monitor = monitorRecord(options.monitorTool, child.pid);
+  const monitor = monitorRecord(options.monitorTool, child.pid, true);
   // A write after the tool exited fails with EPIPE; it must not crash the host.
   child.stdin?.on('error', () => {});
 
@@ -234,6 +234,7 @@ export async function startCommand(command, options = {}) {
   // The wrapper exited; a grandchild may still hold the pipes open. Bound the
   // wait, then stop the rest of the group so the caller is never stuck.
   child.on('exit', (code, exitSignal) => {
+    monitor?.exit(code, exitSignal);
     if (hasExited || !(pipeDrainMs >= 0) || !Number.isFinite(pipeDrainMs)) {
       return;
     }

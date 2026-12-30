@@ -135,7 +135,28 @@ function identifiers(event, tool, previous) {
   };
 }
 
-export function monitorRecord(tool, pid) {
+function journal(base, kind, extra = {}) {
+  if (!process.env.AGENT_COMMANDER_HISTORY) {
+    return;
+  }
+  try {
+    const launcher =
+      kind === 'spawn'
+        ? { pid: process.pid, ...identity(process.pid) }
+        : undefined;
+    const script = fileURLToPath(
+      new URL('./monitor_timeline.py', import.meta.url)
+    );
+    execFileSync('python3', ['-I', script, '--publish-launch'], {
+      input: JSON.stringify({ ...base, kind, launcher, ...extra }),
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+  } catch {
+    // Private history is optional and never changes the child result.
+  }
+}
+
+export function monitorRecord(tool, pid, launched = false) {
   if (!tool || !pid || !['linux', 'darwin'].includes(process.platform)) {
     return;
   }
@@ -146,6 +167,9 @@ export function monitorRecord(tool, pid) {
     path = join(dir, `${pid}-${randomUUID()}.json`);
   } catch {
     return;
+  }
+  if (launched) {
+    journal(base, 'spawn');
   }
   let previous = {},
     closed;
@@ -175,6 +199,7 @@ export function monitorRecord(tool, pid) {
         { mode: 0o600, flag: 'wx' }
       );
       renameSync(`${path}.tmp`, path);
+      journal(base, 'turn', next);
       previous = next;
     } catch {
       // A read-only home disables this evidence source.
@@ -183,6 +208,9 @@ export function monitorRecord(tool, pid) {
   }
   return {
     publish,
+    exit(exitCode, signal) {
+      journal(base, 'exit', { exitCode, signal });
+    },
     write(chunk) {
       for (const event of scanner.write(chunk)) {
         if (event.type === 'json') {
