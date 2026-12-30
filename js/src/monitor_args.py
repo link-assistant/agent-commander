@@ -75,6 +75,10 @@ def launcher_info(name, args):
                 first = Path(args[0]).resolve(strict=True).name
         except (OSError, RuntimeError):
             return None, 0, None, 'inaccessible'
+    # This is only a candidate. The OS image and the installed bin mapping
+    # must agree before it can participate in any session association.
+    if first == 'opencode.exe' or name == 'opencode.exe':
+        return 'opencode', 1, None, 'executable' if args else 'unverified'
     if first not in RUNTIMES:
         tool = first if first in TOOLS else name if name in TOOLS else None
         return tool, 1, None, 'executable' if tool and args else 'unverified' if tool else None

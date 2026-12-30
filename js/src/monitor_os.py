@@ -72,8 +72,7 @@ class ProcessTable(dict):
 
 def check_executable(row, args, mac, root):
     evidence = row.get('executableEvidence')
-    if evidence not in ('package', 'executable'):
-        return
+    import json
     try:
         if mac:
             path = ctypes.create_string_buffer(4096)
@@ -82,11 +81,13 @@ def check_executable(row, args, mac, root):
             target = Path(os.fsdecode(path.value))
         else:
             target = Path(os.readlink(root / 'exe'))
+        row['_image'] = target
+        if evidence not in ('package', 'executable'):
+            return
         if evidence == 'package':
             if target.name not in ('node', 'nodejs', 'bun', 'deno'):
                 raise ValueError
             # A recognized path is only a candidate until its package is readable.
-            import json
             script = Path(args[row.pop('_scriptIndex')])
             if not script.is_absolute():
                 if mac:
@@ -102,11 +103,31 @@ def check_executable(row, args, mac, root):
                         return
                     break
             raise ValueError
+        if row['tool'] == 'opencode' and target.name == 'opencode.exe':
+            directory = target.parent.parent
+            manifest = directory / 'package.json'
+            if (target.parent.name != 'bin' or not manifest.is_file() or manifest.is_symlink()
+                    or not target.is_file() or target.is_symlink() or not os.access(target, os.X_OK)):
+                raise ValueError
+            with manifest.open('rb') as f:
+                package = json.loads(f.read(65536))
+            bins = package.get('bin') if isinstance(package, dict) else None
+            entry = bins.get('opencode') if isinstance(bins, dict) else None
+            if (not isinstance(entry, str) or Path(entry) != Path('bin/opencode.exe')
+                    or package.get('name') != 'opencode-ai'
+                    or not (directory / entry).samefile(target)
+                    or (not mac and not (root / 'exe').samefile(target))
+                    or (Path(args[0]).is_absolute() and not Path(args[0]).samefile(target))):
+                raise ValueError
+            row.update(executableEvidence='package', _package='opencode-ai', _executable=target)
+            return
         if target.name != row['tool'] and not (
                 row['tool'] == 'claude' and 'claude/versions' in str(target)):
             raise ValueError
         row['_executable'] = target
     except (ValueError, OSError, RuntimeError, KeyError, IndexError, RecursionError):
+        if evidence not in ('package', 'executable'):
+            return
         row.update(executableEvidence='unverified', unavailable='launcher identity unavailable')
 
 
