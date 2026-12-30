@@ -146,6 +146,39 @@ class Monitor(unittest.TestCase):
             self.assertEqual(result['items'][0]['sessionId'],A)
         self.assertEqual(len(self.inventory('pi',store=[('pi',self.home / t) for t in ('pi','claude')])),2)
 
+    def test_agent_current_and_legacy_stores(self):
+        data = self.home / 'xdg'
+        app = data / 'link-assistant-agent'
+        current = app / 'api-cache/sessions/session/global'
+        current.mkdir(parents=True)
+        key = sid(9)
+        (current / (key + '.lino')).write_text(
+            f'{key}.order: agent.order 1-123\n{key}: agent.session global\n'
+            f'{key}.record: agent.session-record.v1 {key}\n'
+            f'{key}.order-link: {key} {key}.order\n{key}.payload: {key} {key}.fields\n'
+            f'{key}.parentID: agent.parent-session {sid(1)}\n'
+            f'{key}.parentID-link: {key} {key}.parentID\n'
+            f'{key}.fields.1: agent.value.string PRIVATE\n')
+        env = dict(HOME=str(self.home), XDG_DATA_HOME=str(data))
+        rows = {1:dict(tool='agent', role='server', _env=env)}
+        with patch.dict(api.os.environ, env, clear=True):
+            store, = self.inventory('agent', rows, store=[], tool=['agent'], db=None)
+            self.assertEqual(store['total'], 1)
+            item, = store['items']
+            self.assertEqual((item['sessionId'], item['parentSessionId']), (key, sid(1)))
+            self.assertEqual(item['binding'], 'unmatched')
+            legacy = app / 'storage/session/global'
+            legacy.mkdir(parents=True)
+            (legacy / (key + '.json')).write_text(json.dumps(dict(id=key)))
+            stores = self.inventory('agent', rows, store=[], tool=['agent'], db=None)
+            self.assertEqual(sorted(s['total'] for s in stores), [1, 1])
+            self.assertEqual(len({s['storeId'] for s in stores}), 2)
+            self.assertFalse(any(s['warnings'] for s in stores))
+            (current / (key + '.lino')).write_text('PRIVATE')
+            unreadable, = self.inventory('agent', store=[('agent', current)])
+            self.assertTrue(unreadable['warnings'])
+            self.assertEqual(unreadable['items'], [])
+
     def test_file_writer_metadata(self):
         folder = self.home / 'chats'
         folder.mkdir()

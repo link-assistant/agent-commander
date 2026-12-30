@@ -8,10 +8,10 @@ The [tool registry](../js/src/tools/index.mjs), [Rust tools](../rust/src/tools/m
 
 | Provider | Registered connectors | Linux live connector result | macOS live connector result |
 | --- | --- | --- | --- |
-| agent | file, http, json, pipe, print, pty, stream-json | print, pipe, file, json and stream-json pass (dry run), remaining untested | unavailable |
+| agent | file, http, json, pipe, print, pty, stream-json | print, pipe, file, json and stream-json pass (dry run), HTTP session setup and reconnect pass, remaining untested | unavailable |
 | agy | acp, attach, file, print, pty, remote-agent, stream-json | ACP setup rejected, remaining untested | unavailable |
 | antigravity | acp, attach, file, print, pty, remote-agent, stream-json | ACP setup rejected, remaining untested | unavailable |
-| claude | acp, background, file, mcp, pipe, print, pty, sdk, stream-json | stream-json initialization passes, print tested with simulated model error, remaining untested | unavailable |
+| claude | acp, background, file, mcp, pipe, print, pty, sdk, stream-json | stream-json initialization and MCP discovery pass, print tested with simulated model error, remaining untested | unavailable |
 | codex | acp, app-server, app-server-unix, app-server-ws, attach, cloud, file, mcp, pipe, print, pty, queue, sdk | app-server pass (offline RPC), remaining untested | unavailable |
 | gemini | a2a, acp, file, pipe, print, pty, sdk | ACP setup rejected, print tested with simulated model error, remaining untested | unavailable |
 | opencode | acp, attach, file, http, http-async, http-v2, pipe, print, pty, sdk, sdk-v2 | ACP setup passes, remaining untested | unavailable |
@@ -24,27 +24,33 @@ Packages include @openai/codex, @anthropic-ai/claude-code, @link-assistant/agent
 
 | Provider | Linux direct CLI | Linux shell | Linux PTY output | Linux interactive TUI | macOS direct / shell / PTY / TUI |
 | --- | --- | --- | --- | --- | --- |
-| agent | P 3 | P 3 | P 3 | U | X / X / X / X |
-| agy | P 3 | P 3 | P 2 | U | X / X / X / X |
-| antigravity | P 3 | P 3 | P 3 | U | X / X / X / X |
-| claude | P 3 | U | U | U | X / X / X / X |
-| codex | P 3 | P 1 | P 1 | U | X / X / X / X |
-| gemini | P 3 | P 3 | P 3 | U | X / X / X / X |
-| opencode | P 3 | P 3 | P 3 | U | X / X / X / X |
-| pi | P 3 | P 3 | P 3 | U | X / X / X / X |
-| qwen | P 2 | P 1 | P 1 | U | X / X / X / X |
+| agent | P 3 | P 3 | P 3 | U offline exit | X / X / X / X |
+| agy | P 3 | P 3 | P 2 | P sign-in | X / X / X / X |
+| antigravity | P 3 | P 3 | P 3 | P sign-in | X / X / X / X |
+| claude | P 3 | U | U | U offline exit | X / X / X / X |
+| codex | P 3 | P 1 | P 1 | P sign-in | X / X / X / X |
+| gemini | P 3 | P 3 | P 3 | P trust selection | X / X / X / X |
+| opencode | P 3 | P 3 | P 3 | P standalone | X / X / X / X |
+| pi | P 3 | P 3 | P 3 | P TTY, ambiguous image | X / X / X / X |
+| qwen | P 2 | P 1 | P 1 | P provider selection | X / X / X / X |
 
 For each sampled provider the startup probe reported zero missed eligible samples, ambiguous identities, access warnings or nonzero exits. It cannot measure false positives outside the known launch subtree or false negatives between samples. Claude's two short launches are indeterminate. The host initially lacked pi and antigravity commands. I installed @earendil-works/pi-coding-agent 1.12.0 in a temporary prefix and used an isolated antigravity symlink to agy. Before same-image alias verification all nine alias samples were ambiguous with identity warnings. All nine passed on rerun. A mismatched image remains unverified. There was no usable Docker daemon or local macOS host. All provider rows above have these additional live cells unless overridden below.
 
 | Mode | Linux | macOS |
 | --- | --- | --- |
 | Cold start, isolated home, headless version command | As above | X |
-| External terminal, multiple tabs, nested agent | U | X |
-| Background service, shared daemon, simultaneous clients, reconnect | U | X |
+| External terminal, multiple tabs, nested agent | OpenCode concurrent PTYs and Codex launching Claude MCP pass. External terminal emulator untested | X |
+| Background service, shared daemon, simultaneous clients, reconnect | Agent shared HTTP server pass, other shared daemons U | X |
 | Package wrapper | P for the sampled installed launch chain only | X |
-| Container | X | X |
+| Container | Same-container Linux startup as above. Separate namespace launch unavailable | X |
 | Recorded launch, fresh turn, offline replay | Codex RPC below, others U | X |
 | Resume, attach, fork, idle, stale history, client exit | Codex resume and fork pass, remaining U | X |
+
+### Terminal and container checks
+
+The interactive column comes from separate PTY runs with empty workspaces, isolated homes, no credentials and an unavailable loopback proxy. Compare monitor-agent --pid PID --diagnose --json with ps -p PID -o pid,ppid,sid,pgid,tpgid,tty,comm. Agent and Claude exited 1 offline. Pi’s rewritten process title left executable identity ambiguous. Two OpenCode --standalone clients on separate terminals shared one home. Each had a private server. After one client exited the other pair remained. A replacement terminal and a separate ACP writer produced one store and one record, with no client assignment. After both terminals exited the record remained visible. An explicit --session launch matched the requested ID without proving ownership.
+
+The Linux probes ran inside Docker. The Docker socket was absent and unshare -Ur was denied, preventing a second container boundary check. In an isolated Codex home, configure an MCP server with command claude and arguments mcp serve. Start the app-server, initialize, start a read-only thread and issue mcpServerStatus/list. The live server reported 22 Claude tools. On both --record and --history, each live server’s parent, start ticks, working directory token and PID, mount and network namespace tokens matched procfs. A zombie Claude row lacked namespace data. Neither server was assigned a session. No tool was invoked.
 
 ### Multiplexer and session setup
 
@@ -67,6 +73,10 @@ Missing stores each generated a warning. No provider error payload was retained.
 ### Connector evidence
 
 With a temporary empty home, `AGENT_COMMANDER_NATIVE_DRY_RUN=1 node --test js/test/connectors-native-real.test.mjs` passed six cases against the installed Agent 0.30.0 CLI including both stream output formats. This verifies real parser and streaming behavior without model access. The native, RPC, HTTP, SDK and general connector suites passed all 56 local cases including PTY input and Qwen terminal file exchange after building node-pty. Those tests use controlled peers or simulated provider responses. They do not verify authenticated endpoints.
+
+### Shared Agent HTTP service
+
+Run `python3 -I experiments/issue-154-agent.py` with Bun, Node and the source installation of Agent 0.30.0. Two real HTTP connectors created distinct sessions on one loopback Agent server. The old legacy-only path missed both. After adding the LiNo root, both full IDs matched during concurrent use, after one disconnect, on resume, after the last disconnect and after server closure. All five samples stayed unmatched to a PID with unknown activity. The server runs under a generic Bun harness. These observations verify the protocol and native files, without establishing CLI identity. The [automated regression](../experiments/issue-156-monitor.py) also checks coexisting roots, parent links, repeated homes and invalid headers.
 
 ### Offline turns with a simulated model
 

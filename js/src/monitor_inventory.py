@@ -230,11 +230,20 @@ def codex_queue(db, tables, records):
             records.setdefault(tid, dict(threadId=tid, source='queued_items'))['queueCount'] = n
 
 
+def agent_paths(env):
+    home = Path(env.get('HOME') or Path.home())
+    root = Path(env.get('XDG_DATA_HOME') or home / '.local/share') / 'link-assistant-agent'
+    return root / 'api-cache/sessions/session', root / 'storage/session'
+
+
 def store_path(tool, env):
     home = Path(env.get('HOME') or Path.home())
     data = Path(env.get('XDG_DATA_HOME') or home / '.local/share')
+    if tool == 'agent':
+        current, legacy = agent_paths(env)
+        return legacy if not current.exists() and legacy.exists() else current
     return {'codex': Path(env.get('CODEX_HOME') or home / '.codex'),
-            'opencode': data / 'opencode/opencode.db', 'agent': data / 'link-assistant-agent/storage/session',
+            'opencode': data / 'opencode/opencode.db',
             'claude': Path(env.get('CLAUDE_CONFIG_DIR') or home / '.claude') / 'projects',
             'gemini': home / '.gemini/tmp', 'qwen': home / '.qwen/projects',
             'pi': Path(env.get('PI_CODING_AGENT_DIR') or home / '.pi/agent') / 'sessions',
@@ -259,6 +268,27 @@ def log_paths(root, store):
                 pending.append(Path(entry.path))
             elif entry.is_file(follow_symlinks=False):
                 yield Path(entry.path)
+
+
+def agent_header(path, sid):
+    # The v1 writer emits identity and optional parent links before the fields.
+    # Read only those duplets. Payload values may contain prompts or credentials.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise PermissionError
+        lines = [f.readline(1024).decode().strip() for _ in range(6)]
+        if not (lines[1].startswith(f'{sid}: agent.session ') and
+                lines[2] == f'{sid}.record: agent.session-record.v1 {sid}'):
+            raise ValueError
+        prefix = f'{sid}.parentID: agent.parent-session '
+        if lines[5].startswith(prefix):
+            parent = lines[5][len(prefix):]
+            if (not full_id('agent', parent) or parent == sid or
+                    f.readline(1024).decode().strip() != f'{sid}.parentID-link: {sid} {sid}.parentID'):
+                raise ValueError
+            return parent
+    return None
 
 
 def log_record(tool, path, records):
@@ -304,10 +334,15 @@ def log_record(tool, path, records):
         sid = header.get('id', sid)
     if not full_id(tool, sid):
         return
+    parent = None
+    if tool == 'agent':
+        parent = agent_header(path, sid) if path.suffix == '.lino' else header.get('parentID')
     item = records.setdefault(sid, dict(sessionId=sid, source=path.suffix[1:]))
     if info.st_mtime < item.get('lastFileUpdate', 0):
         return
     item.update(lastFileUpdate=info.st_mtime, recordedStatus=recorded(header.get('status')))
+    if tool == 'agent':
+        item['parentSessionId'] = parent if full_id(tool, parent) else None
     if path.suffix == '.jsonl':
         if tool == 'qwen' and path.stem == sid:
             try:
@@ -417,6 +452,9 @@ def describe_record(item, tool, path, nodes, api, when):
         if tool == 'codex' and any(row['_env'].get(k) and Path(row['_env'][k]) != path
                                    for k in ('CODEX_SQLITE_HOME', 'CODEX_ROLLOUT_HOME')):
             continue
+        if tool == 'agent' and all(p.exists() for p in agent_paths(row['_env'])):
+            # Generation evidence does not choose between coexisting stores.
+            continue
         if store_path(tool, row['_env']).absolute() != path.absolute():
             continue
         if item.get('threadId'):
@@ -453,6 +491,11 @@ def inventory(args, rows, graph):
                     for key in ('CODEX_SQLITE_HOME', 'CODEX_ROLLOUT_HOME'):
                         if env.get(key) and Path(env[key]).is_absolute():
                             requested.append((tool, Path(env[key])))
+                if tool == 'agent':
+                    paths = [p for p in agent_paths(env) if p.is_absolute() and p.exists()]
+                    if paths:
+                        requested.extend((tool, p) for p in paths)
+                        continue
                 path = args.db if tool == 'opencode' and args.db else store_path(tool, env)
                 if path.is_absolute() and (path.exists() or args.tool or args.db and tool == 'opencode'):
                     requested.append((tool, path))
