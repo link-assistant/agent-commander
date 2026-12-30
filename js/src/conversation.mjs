@@ -35,7 +35,7 @@ async function dispatch({ op, data, format }) {
   if (op === 'run') {
     return run(data);
   }
-  const codec = await import('@link-assistant/conversation/conversation');
+  const codec = await import('./vendor/conversation/src/conversation.js');
   switch (op) {
     case 'session':
       return codec.importJsonl(data, format);

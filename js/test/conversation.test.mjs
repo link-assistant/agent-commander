@@ -14,7 +14,7 @@ import {
   encodeYaml,
   exportSession,
   decodeXml,
-} from '@link-assistant/conversation/conversation';
+} from '../src/vendor/conversation/src/conversation.js';
 
 const unix = { skip: process.platform === 'win32', timeout: 30000 };
 const source = JSON.stringify({

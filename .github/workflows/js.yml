@@ -170,6 +170,9 @@ jobs:
         working-directory: js
         run: npm ci
 
+      - name: Install the packed monitor with npm 12 and remote dependencies disabled
+        run: bash scripts/js/registry-install.sh
+
       - name: Check npm package size
         working-directory: js
         run: node ../scripts/shared/package-check.mjs measure js
