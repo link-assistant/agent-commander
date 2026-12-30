@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.27.0
+
+### Minor Changes
+
+- 452ff6f: Support registry-only installation, improve process and session diagnostics, and expose execution and accounting evidence.
+
 ## 0.26.0
 
 ### Minor Changes
