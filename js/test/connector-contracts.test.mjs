@@ -25,7 +25,10 @@ test('each registered route has a reviewed contract and rejects mismatched trans
       ].join(' ')
     )
     .sort();
-  assert.deepEqual(actual, expected.trim().split('\n'));
+  for (const newline of ['\n', '\r\n']) {
+    const fixture = expected.replace(/\r?\n/g, newline);
+    assert.deepEqual(actual, fixture.trim().split(/\r?\n/));
+  }
   for (const { tool, id } of routes) {
     const result = await probeConnector({
       tool,
