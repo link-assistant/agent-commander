@@ -609,9 +609,7 @@ export class AgentController {
     this.outputStream = createOutputStream({
       format: 'json',
       onMessage: (data) => {
-        if (onMessage) {
-          onMessage(data.message);
-        }
+        const result = onMessage?.(data.message);
         this.watchAuthRefusal(data.message);
         if (this.permissionRelay) {
           // Relay native permission requests to the consumer and forward the
@@ -620,6 +618,7 @@ export class AgentController {
             this.permissionRelay.handleMessage({ message: data.message })
           ).catch(() => {});
         }
+        return result;
       },
     });
   }
@@ -863,27 +862,14 @@ export class AgentController {
    */
   outputHandlers(onOutput) {
     const { outputStream } = this;
-    if (onOutput) {
-      return {
-        onStdout: (chunk) => {
-          onOutput({ type: 'stdout', data: chunk });
-          if (outputStream) {
-            outputStream.process({ chunk });
-          }
-        },
-        onStderr: (chunk) => {
-          onOutput({ type: 'stderr', data: chunk });
-        },
-      };
-    }
-    if (outputStream) {
-      return {
-        onStdout: (chunk) => {
-          outputStream.process({ chunk });
-        },
-      };
-    }
-    return {};
+    return {
+      onStdout: async (chunk) => {
+        outputStream?.process({ chunk });
+        await outputStream?.drain();
+        await onOutput?.({ type: 'stdout', data: chunk });
+      },
+      onStderr: (chunk) => onOutput?.({ type: 'stderr', data: chunk }),
+    };
   }
 
   /**
@@ -904,6 +890,7 @@ export class AgentController {
       {
         attached,
         monitorTool: tool,
+        capture: this.config.capture,
         inheritStdio: inheritStdio && !this.protocolRun,
         pipeStdin: this.streamingInput,
         env,
@@ -1156,6 +1143,19 @@ export class AgentController {
     };
   }
 
+  async flushCapture(capture) {
+    // Flush output stream if we have one
+    this.outputStream?.flush();
+    await this.outputStream?.drain().catch(() => {
+      if (capture && !capture.stdout.errors.includes('callback')) {
+        capture.stdout.errors.push('callback');
+      }
+    });
+    if (capture) {
+      capture.droppedRecords = this.outputStream?.records.dropped ?? 0;
+    }
+  }
+
   /**
    * Wait for an unisolated run to complete and collect its output.
    * @param {Object} stopOptions - Stop options
@@ -1176,24 +1176,27 @@ export class AgentController {
         closeTimeoutMs: this.closeTimeoutMs,
       });
       const timedOut = await this.deadlineFinished?.();
-      const { stdout, stderr, signal } = this.processHandle.getOutput();
+      const { stdout, stderr, signal, capture } =
+        this.processHandle.getOutput();
 
       // Combine stdout and stderr for plain output
       const plainOutput = stdout + (stderr ? `\n${stderr}` : '');
 
-      // Flush output stream if we have one
-      this.outputStream?.flush();
-
+      await this.flushCapture(capture);
       const parsedOutput = this.parsedOutput(stdout);
+      const output =
+        capture?.stdout.truncated && parsedOutput
+          ? parsedOutput.map((m) => JSON.stringify(m)).join('\n')
+          : stdout;
 
       // Extract session ID if tool supports it
       if (toolConfig?.extractSessionId) {
-        this.sessionId = toolConfig.extractSessionId({ output: stdout });
+        this.sessionId = toolConfig.extractSessionId({ output });
       }
 
       // Extract usage if tool supports it
       const usage = toolConfig?.extractUsage
-        ? toolConfig.extractUsage({ output: stdout })
+        ? toolConfig.extractUsage({ output })
         : null;
 
       this.clearSignalHandler();
@@ -1213,6 +1216,7 @@ export class AgentController {
         structuredOutputRequested: this.structuredOutputRequested,
         authRefusal: this.authRefusal,
       });
+      metadata.capture = capture;
       await this.applySessionFileFacts(metadata, parsedOutput);
       if (timedOut) {
         Object.assign(metadata, {
@@ -1227,6 +1231,7 @@ export class AgentController {
       return {
         exitCode: timedOut ? null : exitCode,
         ...(timedOut ? { errorType: 'timeout' } : {}),
+        capture,
         output: {
           plain: plainOutput,
           parsed: parsedOutput,

@@ -1,3 +1,4 @@
+import { RecordWindow } from '../capture.mjs';
 /**
  * JSON Output Stream processor
  * Processes NDJSON output from CLI tools
@@ -26,8 +27,12 @@ export class JsonOutputStream {
 
     this.buffer = '';
     this.scanner = createJsonRecordScanner();
-    this.messages = [];
-    this.errors = [];
+    this.records = new RecordWindow();
+    this.messages = this.records.items;
+    this.invalid = new RecordWindow();
+    this.errors = this.invalid.items;
+    this.discard = false;
+    this.pending = [];
     this.lineCount = 0;
   }
 
@@ -43,10 +48,19 @@ export class JsonOutputStream {
     const { chunk } = options;
     const data = typeof chunk === 'string' ? chunk : chunk.toString();
 
-    this.buffer += data;
+    if (this.discard && !data.includes('\n')) {
+      return [];
+    }
+    this.buffer += this.discard ? data.slice(data.indexOf('\n') + 1) : data;
+    this.discard = false;
 
     const boundary = this.buffer.lastIndexOf('\n');
     if (boundary < 0) {
+      if (this.buffer.length > 4 * 1024 * 1024) {
+        this.buffer = '';
+        this.discard = true;
+        this.records.dropped++;
+      }
       return [];
     }
     const complete = this.buffer.slice(0, boundary + 1);
@@ -97,13 +111,23 @@ export class JsonOutputStream {
     const newMessages = [];
     for (const event of events) {
       if (event.type === 'json' || event.type === 'value') {
-        this.messages.push(event.value);
+        this.records.push(event.value);
         newMessages.push(event.value);
-        this.onMessage({ message: event.value, lineNumber: this.lineCount });
+        const result = this.onMessage({
+          message: event.value,
+          lineNumber: this.lineCount,
+        });
+        if (result?.then) {
+          this.pending.push(
+            Promise.resolve(result).catch(() => {
+              this.callbackFailed = true;
+            })
+          );
+        }
       } else if (event.type === 'invalid') {
         // Looked like JSON but failed to parse
         const error = { line: event.raw, lineNumber: this.lineCount };
-        this.errors.push(error);
+        this.invalid.push(error);
         this.onError({ error, lineNumber: this.lineCount });
       }
     }
@@ -115,6 +139,12 @@ export class JsonOutputStream {
    * Get all collected messages
    * @returns {Object[]} Array of all parsed messages
    */
+  async drain() {
+    await Promise.all(this.pending.splice(0));
+    if (this.callbackFailed) {
+      throw new Error('Message callback failed');
+    }
+  }
   getMessages() {
     return [...this.messages];
   }
@@ -133,8 +163,12 @@ export class JsonOutputStream {
   reset() {
     this.buffer = '';
     this.scanner = createJsonRecordScanner();
-    this.messages = [];
-    this.errors = [];
+    this.records = new RecordWindow();
+    this.messages = this.records.items;
+    this.invalid = new RecordWindow();
+    this.errors = this.invalid.items;
+    this.discard = false;
+    this.pending = [];
     this.lineCount = 0;
   }
 

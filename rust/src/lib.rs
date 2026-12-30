@@ -11,6 +11,7 @@
 
 pub mod api_status;
 pub mod background_tasks;
+pub mod capture;
 mod claude_schema;
 pub mod claude_transcript;
 pub mod cli_parser;
@@ -844,6 +845,9 @@ impl Agent {
                     || self.options.launch.json_schema_file.is_some(),
                 auth_refusal: outcome.auth_refusal,
             });
+            let [out, err] = handle.capture();
+            metadata.capture =
+                serde_json::json!({"stdout":out,"stderr":err,"childExitCode":exit_code});
             if self.options.tool == "codex" && !self.options.pricing.is_empty() {
                 codex_pricing::apply_estimate(
                     &mut metadata,

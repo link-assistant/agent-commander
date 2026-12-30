@@ -16,6 +16,9 @@ pub struct ParseError {
 pub struct JsonOutputStream {
     pub(super) lino: bool,
     buffer: String,
+    discard: bool,
+    pub dropped: usize,
+    retained: usize,
     scanner: JsonRecordScanner,
     messages: Vec<Value>,
     errors: Vec<ParseError>,
@@ -48,6 +51,9 @@ impl JsonOutputStream {
         Self {
             lino: false,
             buffer: String::new(),
+            discard: false,
+            dropped: 0,
+            retained: 0,
             scanner: JsonRecordScanner::new(),
             messages: Vec::new(),
             errors: Vec::new(),
@@ -93,10 +99,24 @@ impl JsonOutputStream {
     /// # Returns
     /// Vector of messages parsed from this chunk
     pub fn process(&mut self, chunk: &str) -> Vec<Value> {
+        let chunk = if self.discard {
+            let Some((_, rest)) = chunk.split_once('\n') else {
+                return Vec::new();
+            };
+            self.discard = false;
+            rest
+        } else {
+            chunk
+        };
         self.buffer.push_str(chunk);
 
         // Keep the last incomplete line in the buffer
         let Some(last_newline) = self.buffer.rfind('\n') else {
+            if self.buffer.len() > 4 * 1024 * 1024 {
+                self.buffer.clear();
+                self.discard = true;
+                self.dropped += 1;
+            }
             return Vec::new();
         };
         let rest = self.buffer.split_off(last_newline + 1);
@@ -153,7 +173,13 @@ impl JsonOutputStream {
         let mut new_messages = Vec::new();
         for event in events {
             match event {
-                JsonRecordEvent::Json { value, .. } => {
+                JsonRecordEvent::Json { value, raw } => {
+                    if self.retained + raw.len() > 8 * 1024 * 1024 || self.messages.len() >= 4096 {
+                        self.dropped += self.messages.len();
+                        self.messages.clear();
+                        self.retained = 0;
+                    }
+                    self.retained += raw.len();
                     self.messages.push(value.clone());
                     if let Some(ref callback) = self.on_message {
                         callback(&value, self.line_count);
@@ -169,6 +195,11 @@ impl JsonOutputStream {
                     if let Some(ref callback) = self.on_error {
                         callback(&error);
                     }
+                    if self.errors.len() >= 64 {
+                        self.errors.remove(0);
+                    }
+                    let mut error = error;
+                    error.line = error.line.chars().take(4096).collect();
                     self.errors.push(error);
                 }
                 JsonRecordEvent::Text(_) => {}
@@ -195,6 +226,9 @@ impl JsonOutputStream {
         self.messages.clear();
         self.errors.clear();
         self.line_count = 0;
+        self.discard = false;
+        self.dropped = 0;
+        self.retained = 0;
     }
 
     /// Filter messages by type

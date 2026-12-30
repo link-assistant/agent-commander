@@ -1,3 +1,4 @@
+import { capturePipe } from './capture.mjs';
 import { monitorRecord } from './monitor-record.mjs';
 /**
  * Execute commands using the runtime's Node-compatible child_process API.
@@ -96,19 +97,20 @@ export async function executeCommand(command, options = {}) {
   }
 
   const handle = await startCommand(command, {
+    capture: options.capture,
     attached,
     onStdout,
     onStderr,
     env,
   });
   const exitCode = await handle.waitForExit();
-  const { stdout, stderr, signal } = handle.getOutput();
+  const { stdout, stderr, signal, capture } = handle.getOutput();
 
   if (onExit) {
     onExit(exitCode);
   }
 
-  return { exitCode, signal, stdout, stderr, command };
+  return { exitCode, signal, stdout, stderr, command, capture };
 }
 
 // A descendant can redirect both pipes and survive the wrapper.
@@ -121,6 +123,30 @@ async function closeDescendants(pid, signalGroup) {
   if (isProcessGroupAlive(pid)) {
     signalGroup('SIGKILL');
   }
+}
+
+function readPipes(child, monitor, options, attached) {
+  const { onStdout, onStderr } = options;
+  const stdout = capturePipe(
+    'stdout',
+    options.capture,
+    onStdout,
+    attached && process.stdout,
+    monitor
+  );
+  const stderr = capturePipe(
+    'stderr',
+    options.capture,
+    onStderr,
+    attached && process.stderr
+  );
+  const readers = Promise.all([
+    stdout.read(child.stdout),
+    stderr.read(child.stderr),
+  ]);
+  const capture = { stdout: stdout.stats, stderr: stderr.stats };
+
+  return { stdout, stderr, capture, readers };
 }
 
 /**
@@ -141,8 +167,6 @@ async function closeDescendants(pid, signalGroup) {
 export async function startCommand(command, options = {}) {
   const {
     attached = true,
-    onStdout,
-    onStderr,
     pipeStdin = false,
     inheritStdio = false,
     pipeDrainMs = DEFAULT_PIPE_DRAIN_MS,
@@ -150,8 +174,6 @@ export async function startCommand(command, options = {}) {
   } = options;
   const { spawn } = await import('node:child_process');
 
-  let stdout = '';
-  let stderr = '';
   let exitCode = null;
   let signal = null;
   let hasExited = false;
@@ -174,25 +196,12 @@ export async function startCommand(command, options = {}) {
   // A write after the tool exited fails with EPIPE; it must not crash the host.
   child.stdin?.on('error', () => {});
 
-  child.stdout?.setEncoding('utf8').on('data', (chunk) => {
-    const data = chunk.toString();
-    stdout += data;
-    monitor?.write(data);
-    if (attached) {
-      process.stdout.write(data);
-    }
-    onStdout?.(data);
-  });
-
-  child.stderr?.setEncoding('utf8').on('data', (chunk) => {
-    const data = chunk.toString();
-    stderr += data;
-    if (attached) {
-      process.stderr.write(data);
-    }
-    onStderr?.(data);
-  });
-
+  const { stdout, stderr, capture, readers } = readPipes(
+    child,
+    monitor,
+    options,
+    attached
+  );
   const finish = (exit) => {
     if (hasExited) {
       return;
@@ -223,9 +232,9 @@ export async function startCommand(command, options = {}) {
 
   child.on('error', (error) => {
     if (!hasExited) {
-      stderr += error.message;
+      stderr.append(Buffer.from(error.code ?? 'spawn failed'));
       if (attached) {
-        process.stderr.write(error.message);
+        process.stderr.write(error.code ?? 'spawn failed');
       }
       finish({ code: 1 });
     }
@@ -250,6 +259,7 @@ export async function startCommand(command, options = {}) {
   });
 
   child.on('close', async (code, exitSignal) => {
+    await readers;
     monitor?.close();
     if (!hasExited) {
       await closeDescendants(child.pid, signalGroup);
@@ -263,7 +273,14 @@ export async function startCommand(command, options = {}) {
   return {
     command,
     waitForExit: () => exitPromise,
-    getOutput: () => ({ stdout, stderr, exitCode, signal, hasExited }),
+    getOutput: () => ({
+      stdout: stdout.tail(),
+      stderr: stderr.tail(),
+      capture,
+      exitCode,
+      signal,
+      hasExited,
+    }),
     process: child,
     /**
      * Signal the whole process group, then escalate to SIGKILL. The group is

@@ -27,6 +27,7 @@ pub struct StdoutMessageReader {
     scanner: JsonRecordScanner,
     messages: Vec<Value>,
     scanned: usize,
+    retained: usize,
 }
 
 impl StdoutMessageReader {
@@ -39,9 +40,17 @@ impl StdoutMessageReader {
     /// for the next call.
     pub fn read(&mut self, stdout: &str) -> &[Value] {
         let end = stdout.trim_end_matches(char::REPLACEMENT_CHARACTER).len();
+        if end < self.scanned || !stdout.is_char_boundary(self.scanned) {
+            *self = Self::new();
+        }
         if end > self.scanned {
             for event in self.scanner.write(&stdout[self.scanned..end]) {
-                if let JsonRecordEvent::Json { value, .. } = event {
+                if let JsonRecordEvent::Json { value, raw } = event {
+                    if self.messages.len() >= 4096 || self.retained + raw.len() > 8 * 1024 * 1024 {
+                        self.messages.clear();
+                        self.retained = 0;
+                    }
+                    self.retained += raw.len();
                     match value {
                         Value::Array(values) => self.messages.extend(values),
                         value => self.messages.push(value),
@@ -129,7 +138,7 @@ pub async fn watch_process_exit(
         return Ok(finish(handle.wait_for_exit().await?, false, None));
     }
     let mut reader = StdoutMessageReader::new();
-    let mut checked = 0;
+    let mut checked: usize = 0;
     let mut sizes = None;
     let mut result_at: Option<Instant> = None;
     let mut idle_at: Option<Instant> = None;
@@ -142,11 +151,15 @@ pub async fn watch_process_exit(
         if result_at.is_none() && sizes == Some(lengths) {
             continue;
         }
+        if handle.capture()[0].truncated && sizes != Some(lengths) {
+            reader = StdoutMessageReader::new();
+            checked = 0;
+        }
         sizes = Some(lengths);
         let stdout = handle.peek_stdout();
         let messages = reader.read(&stdout);
         if options.fail_fast_on_auth_error {
-            let refusal = messages[checked..]
+            let refusal = messages[checked.min(messages.len())..]
                 .iter()
                 .find(|event| auth_refusal_status(event).is_some())
                 .cloned();

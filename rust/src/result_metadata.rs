@@ -49,6 +49,8 @@ pub struct ResultMetadata {
     pub stage: String,
     #[serde(default)]
     pub accounting: Value,
+    #[serde(default)]
+    pub capture: Value,
     /// The caller stopped the process after its final result
     pub terminated_after_result: bool,
     pub session_id: Option<String>,
@@ -774,6 +776,7 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
             .rev()
             .find_map(|m| m["attemptId"].as_str())
             .map(str::to_owned),
+        capture: Value::Null,
         accounting: json!({"currency":"USD","reported":reported,"billed":null,"estimated":null,"pricingVersion":null,"warnings":[],"model":observed_model,
             "coverage":usage.and_then(|u|u["costCoverage"].as_str()).unwrap_or_else(|| if reported.is_some() {"complete"}else{"unknown"})}),
         tool: options.tool.to_string(),
