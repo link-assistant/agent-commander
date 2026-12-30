@@ -1,5 +1,37 @@
 # Reading a monitor-agent report
 
+Run **`monitor-agent`** with no arguments for a read-only inspection. The first columns show the parent forest and socket counts by PID. The second pair expands each entry with evidence, peer names, transport and direction. The causes and timeline below use boot, PID and start identities. Use `--width 80` with `--human` to force wrapping when piping through a pager.
+
+```sh
+monitor-agent
+monitor-agent --human --pid 1234 --local-detail
+monitor-agent --diagnose --json
+monitor-agent --diagnose --lino
+```
+
+A terminal or multiplexer provides context for adjacent tabs, helpers and sibling shells. An unreadable login boundary breaks the verified parent chain. A current parent of PID 1 does not identify the first launcher. Brackets delimit reconstructed arguments. Only selected options, command names and basenames are visible. `[omitted]` covers untrusted arguments including shell payloads and option values. Original quoting cannot be recovered. Local details may contain personal paths. Keep them private.
+
+## Recording and replay
+
+```sh
+mkdir -m 700 "$HOME/.commander-events"
+export AGENT_COMMANDER_HISTORY="$HOME/.commander-events/history"
+monitor-agent --record "$AGENT_COMMANDER_HISTORY" --watch 2 --count 10
+monitor-agent --history "$AGENT_COMMANDER_HISTORY" --pid 1234 --json
+```
+
+Only explicit recording writes a journal. Set the environment variable on Commander launchers to capture short-lived launches, ID changes and exits between polls. For external programs the monitor uses passive observations. An exit between samples, descriptor handoff, failed stop, socket activation or reuse may need an independent producer record. A missing sample alone establishes neither an exit nor a restart. A peer, listener or historical session cannot establish that a request used a connection. No survivor classification authorizes cleanup.
+
+The journal requires a private owner directory and uses locked, atomic replacement with mode 0600. It retains the newest 2,048 events. `timeline` reports the oldest retained observation, gaps, dropped records, denied reads, conflicting origins, restart links, survivors and the oldest unexplained survivor. A cold start leaves earlier causes unknown. A history is bounded evidence, so copy it privately before it rolls over if longer retention is needed.
+
+A provider adapter can supply `--events FILE`, an owner-only JSON document with an `events` array (8 MiB input limit). Each entry needs a Unix time in seconds, an event kind and a generation copied from the monitor. This synthetic example links a replacement to a manager and prior generation.
+
+```json
+{"events":[{"kind":"restart","at":1780000000,"node":"0123456789abcdef0123:421:950","previous":"0123456789abcdef0123:420:500","manager":"0123456789abcdef0123:419:400","trigger":"upgrade","policy":"shared","route":"daemon"}]}
+```
+
+See [the accepted event vocabulary](../js/src/monitor_timeline.py) for lifecycle, signal, request, lease, socket, inheritance and handoff fields. Supply full request, session, thread or turn IDs only from launch or protocol evidence. Adapter records are marked reported. Only allowlisted values survive validation. Inspect `timeline.links` for all parents of each event. Inferred links, observations, unverified origins and contradictions have distinct labels. The default view does not contact a running service.
+
 Use `monitor-agent --tool codex --tool pi --tree --watch 2 --count 3 --json` for three read-only snapshots. Omit `--json` for Links Notation. Use `--pid` to inspect a specific process, including a protected process whose executable could not be identified. On macOS the monitor refuses maintenance operations.
 
 ## Reading the evidence
@@ -8,7 +40,7 @@ Use `monitor-agent --tool codex --tool pi --tree --watch 2 --count 3 --json` for
 - `role` distinguishes a CLI, an attached client, a connector host, a server, a managed daemon, a supervisor and other processes. `instance` is a truncated hash of the observed configuration or data home. Treat this as a grouping hint. A matching directory, CPU usage or modification time cannot establish ownership.
 - `request` distinguishes fresh, resume, attach and fork. `requestedId` is a CLI choice, `selector` indicates a choice like latest and `sourceId` identifies a fork parent. `session` is a single resolved ID. Read `associations` for shared processes. Entries carry source, activity and Unix time in seconds. A thread can be known even when its canonical session is unknown. The timestamp is the source modification time for files, the supplied observation time for dated records and the time of inspection otherwise.
 - `activity` distinguishes active, idle, connected-idle, historical, ambiguous and unavailable. A socket connection alone leaves the turn unknown. `observed` in an association means an ID was seen without a fresh turn state. `health` is a separate conservative cleanup classification. For example, an open task can keep a waiting process protected between turns.
-- Check `inferred`, `ambiguous`, `missing`, `unavailable`, `storage` and `unresolvedSockets`. A parent launcher can suggest a relationship. A denied descriptor, inaccessible home, exited peer or missing session event can limit the result. The monitor never joins by time alone. Paths, argv, environment, credentials and transcript bodies stay out of normal reports. Session IDs and process names can themselves be sensitive.
+- Check `inferred`, `ambiguous`, `missing`, `unavailable`, `storage` and `unresolvedSockets`. A parent launcher can suggest a relationship. A denied descriptor, inaccessible home, exited peer or missing session event can limit the result. The monitor never joins by time alone. Full paths, raw argv, environment, credentials and transcript bodies stay out of normal reports. Session IDs and process names can themselves be sensitive.
 
 ## Coverage by tool
 
@@ -44,9 +76,10 @@ monitor-agent --tool codex --home-evidence --native --coverage
 monitor-agent --pid 1234 --native --coverage --verbose --json
 ```
 
-- Add `--coverage`, `--strict`, `--forest` or `--sockets` for a snapshot object in JSON or Links Notation. Otherwise the default row array remains available. These views, `--native` and `--home-evidence` are passive and cannot be combined with maintenance or a status port.
+- Add `--coverage`, `--strict`, `--forest` or `--sockets` for a snapshot object in JSON or Links Notation. Use an explicit standalone `--json` or `--lino` for the original row array. These views, `--native` and `--home-evidence` are passive and cannot be combined with maintenance or a status port.
 - `--forest` gives one node per visible generation with a parent reference, boundary or sampling gap. It includes selected roots, their ordinary descendants and visible ancestors. An explicit root limits the subtree. Socket peers stay separate. A reparented process can only be identified after an earlier observation.
-- `--sockets` gives descriptor counts per local endpoint. Both visible ends can appear. A listener, reciprocal Unix reference or reverse established TCP tuple is evidence for the reported relation. Direction remains unknown without supporting evidence. External endpoints are opaque. `--local-detail` adds only loopback port numbers. Watch changes compare endpoint and peer generations. A detach can mean loss of visibility.
+- `--sockets` gives descriptor counts per local endpoint. Both visible ends can appear. A listener, reciprocal Unix reference or reverse established TCP tuple is evidence for the reported relation. Direction remains unknown without supporting evidence. External endpoints are opaque. `--local-detail` adds loopback ports and, in diagnostics, normalized working directory, executable, script and home paths when visible. Watch changes compare endpoint and peer generations. A detach can mean loss of visibility.
+- `coverage.evidence` counts unique affected nodes per reason in the selection. Compare `missingBinding`, `missingProvider`, `unverifiableIdentity` and `conflictingIdentities` with `coverage.host.evidence`. A verified package executable, including a manifest-matched `opencode.exe`, still needs an independent session binding.
 - `coverage` separates races and departed rows from denied observations, parser errors, conflicts and missing sources. Check socket visibility before interpreting zero confirmed peers. `--verbose` writes counts to stderr. `--strict` exits unsuccessfully after emitting incomplete snapshots. Ordinary collection keeps partial results.
 - `--native` checks the owner’s Claude sessions PID registry when its PID and generation or creation timestamp can be checked. OpenCode reads up to 128 full IDs from a visible session table as stored history only. Other tools expose the available file, launcher and service observations in the matrix above. `binding` explains the missing source, unsupported registry or denial and how to supply a verified mapping. No passive lookup contacts a live server.
 - `processHealth`, `lifecycle`, `turnActivity`, `transport` and `maintenance` explain protection even on read-only macOS. Legacy `health=active` includes live tasks waiting between turns. Check `turnActivity=running` for a running turn. `maintenance.eligible` describes idle-leaf selection before the count limit. The explicit orphan-tree check is separate.
