@@ -78,7 +78,7 @@ pub fn assess_evidence(meta: &ResultMetadata, facts: &Value) -> Value {
         "error":meta.error_message.as_deref().map(safe_error)})
 }
 
-fn safe_error(error: &str) -> String {
+pub(crate) fn safe_error(error: &str) -> String {
     static SECRET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"(?i)(bearer|basic|token|password|api[_-]?key|secret)\b["'\s:=]+[^\s,"']+|(?:https?|wss?)://[^/\s]+@"#).expect("constant pattern")
     });
@@ -125,6 +125,86 @@ pub fn verified_session_facts(path: &Path, expected: &Value) -> Option<Value> {
     Some(json!({"limitReached":record["limitReached"]==true,"resetAt":record["resetAt"].as_i64()}))
 }
 
+pub(crate) fn apply_run_facts(meta: &mut ResultMetadata, options: &crate::AgentOptions) {
+    if let Some(error) = &mut meta.error_message {
+        for value in [
+            options.prompt.as_ref(),
+            options.system_prompt.as_ref(),
+            options.append_system_prompt.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(
+            options
+                .extra_env
+                .iter()
+                .chain(options.env.iter().flatten())
+                .filter(|(key, _)| {
+                    let name = key.to_ascii_uppercase();
+                    ["TOKEN", "SECRET", "PASSWORD", "API_KEY", "AUTHORIZATION"]
+                        .iter()
+                        .any(|key| name.contains(key))
+                })
+                .map(|(_, value)| value),
+        )
+        .filter(|s| !s.is_empty())
+        {
+            *error = error.replace(value, "[redacted]");
+        }
+    }
+    meta.accounting["billed"] = json!(options
+        .billed_cost_usd
+        .filter(|c| c.is_finite() && *c >= 0.));
+    meta.accounting["pricingVersion"] = json!(options.pricing_version);
+    if meta.attempt_id.is_none() {
+        meta.attempt_id.clone_from(&options.attempt_id);
+    }
+    if let Some(expected) = &options.session_evidence {
+        #[cfg(unix)]
+        apply_bound_facts(meta, expected);
+        #[cfg(not(unix))]
+        let _ = expected;
+        return;
+    }
+    let rollout = crate::CodexRolloutOptions::for_run_env(&options.extra_env, &options.unset_env);
+    crate::codex_rollout::apply_codex_rollout_usage_limit(meta, &rollout);
+    crate::codex_rollout::apply_codex_rollout_usage_windows(meta, &rollout);
+    crate::codex_rollout::apply_codex_rollout_context_usage(meta, &rollout);
+    crate::claude_transcript::apply_claude_transcript_usage_limit(
+        meta,
+        &crate::ClaudeTranscriptOptions::for_run_env(
+            &options.working_directory,
+            &options.extra_env,
+            &options.unset_env,
+        ),
+    );
+}
+
+#[cfg(unix)]
+fn apply_bound_facts(meta: &mut ResultMetadata, expected: &Value) {
+    if meta.success
+        || meta.limit_reached
+        || expected["sessionId"].as_str() != meta.session_id.as_deref()
+        || meta
+            .attempt_id
+            .as_ref()
+            .is_some_and(|id| expected["attemptId"] != *id)
+    {
+        return;
+    }
+    let Some(facts) = expected["file"]
+        .as_str()
+        .and_then(|file| verified_session_facts(Path::new(file), expected))
+    else {
+        return;
+    };
+    if facts["limitReached"] == true {
+        meta.limit_reached = true;
+        meta.limit_source = Some("verified-session".into());
+        meta.limit_resets_at = facts["resetAt"].as_i64();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +232,19 @@ mod tests {
         let mut expected = json!({"sessionId":"thread","attemptId":"new","writerId":"launch","schema":1,"accountId":"owner"});
         fs::write(file.path(), expected.to_string()).unwrap();
         assert!(verified_session_facts(file.path(), &expected).is_some());
+        expected["file"] = json!(file.path());
+        let mut meta = ResultMetadata {
+            attempt_id: Some("old".into()),
+            session_id: Some("thread".into()),
+            ..Default::default()
+        };
+        apply_bound_facts(&mut meta, &expected);
+        assert!(!meta.limit_reached);
+        expected["limitReached"] = json!(true);
+        fs::write(file.path(), expected.to_string()).unwrap();
+        meta.attempt_id = Some("new".into());
+        apply_bound_facts(&mut meta, &expected);
+        assert_eq!(meta.limit_source.as_deref(), Some("verified-session"));
         expected["accountId"] = json!("wrong");
         assert!(verified_session_facts(file.path(), &expected).is_none());
     }

@@ -188,7 +188,14 @@ export function mainEvents(messages) {
       !event.parentSessionID &&
       !event.subagentId
   );
-  const attempt = main.findLast((event) => event.attemptId)?.attemptId;
+  const attempt =
+    main.findLast(
+      (event) =>
+        event.attemptId &&
+        ['turn.started', 'step_start', 'init', 'agent_start'].includes(
+          event.type
+        )
+    )?.attemptId ?? main.findLast((event) => event.attemptId)?.attemptId;
   const turn = main.findLast(
     (event) =>
       event.type === 'turn.started' &&
@@ -208,7 +215,10 @@ export function terminalEvidence(tool, messages) {
   const protocol = protocolCompletion(tool, main);
   const event = main.findLast((item) => eventState(tool, item) !== null);
   const state = protocol ?? (event ? eventState(tool, event) : null);
-  const kind = event?.type ?? event?.event;
+  const kind =
+    protocol && tool === 'codex' && protocol !== 'incomplete'
+      ? 'turn/completed'
+      : (event?.type ?? event?.event);
   return {
     state,
     event:

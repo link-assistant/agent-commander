@@ -338,6 +338,15 @@ function checkHosting(options) {
 }
 
 export function configure(options) {
+  if (
+    options.privateInput &&
+    (['background', 'print'].includes(options.connector) ||
+      (agyTools.includes(options.tool) && options.connector !== 'stream-json'))
+  ) {
+    unsupported(
+      'This route sends input in argv. Choose an advertised stdin or stream-json connector for private input.'
+    );
+  }
   for (const key of [
     'sessionId',
     'resume',

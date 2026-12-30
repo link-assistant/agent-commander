@@ -138,3 +138,22 @@ export async function verifiedSessionFacts(file, expected) {
     await handle.close();
   }
 }
+
+// Opting into bound evidence excludes all implicit transcript searches.
+export async function applySessionEvidence(metadata, expected) {
+  if (
+    !expected ||
+    expected.sessionId !== metadata.sessionId ||
+    (metadata.attemptId && metadata.attemptId !== expected.attemptId)
+  ) {
+    return;
+  }
+  const facts = await verifiedSessionFacts(expected.file, expected).catch(
+    () => null
+  );
+  if (facts?.limitReached && !metadata.success && !metadata.limitReached) {
+    metadata.limitReached = true;
+    metadata.limitSource = 'verified-session';
+    metadata.limitResetsAt = facts.resetAt;
+  }
+}

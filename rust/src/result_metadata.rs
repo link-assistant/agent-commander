@@ -763,13 +763,20 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
         });
     ResultMetadata {
         outcome: terminal
+            .filter(|state| *state != "completed" || !execution_error.has_error)
             .unwrap_or(if execution_error.has_error {
                 "failed"
             } else {
                 "unknown"
             })
             .into(),
-        terminal_event: crate::completion::terminal_event(options.tool, &messages),
+        terminal_event: if execution_error.has_error
+            && messages.last().is_some_and(|m| m["type"] == "error")
+        {
+            Some("error".into())
+        } else {
+            crate::completion::terminal_event(options.tool, &messages)
+        },
         stage: "execution".into(),
         attempt_id: messages
             .iter()
@@ -815,7 +822,10 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
         sub_agent_calls: extract_sub_agent_calls(&all_messages),
         error_during_execution: execution_error.has_error,
         error_type: execution_error.error_type,
-        error_message: execution_error.message,
+        error_message: execution_error
+            .message
+            .as_deref()
+            .map(crate::run_evidence::safe_error),
         api_error: api.api_error,
         api_error_status: api.api_error_status,
         api_retry_status: api.api_retry_status,

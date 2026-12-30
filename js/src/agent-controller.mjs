@@ -1,3 +1,4 @@
+import { applySessionEvidence } from './run-evidence.mjs';
 import { negotiateCodexFlags } from './codex-flags.mjs';
 /**
  * The run state and operations behind the controller returned by `agent()`.
@@ -1239,6 +1240,14 @@ export class AgentController {
         usage,
         model: this.config.model,
         pricing: this.config.pricing,
+        pricingVersion: this.config.pricingVersion,
+        billedCostUSD: this.config.billedCostUSD,
+        attemptId: this.config.attemptId,
+        diagnostics: {
+          diagnosticPrompt: this.config.prompt,
+          diagnosticSystemPrompt: this.config.systemPrompt,
+          env: buildChildEnvironment(this.childEnvOptions),
+        },
         toolConfig,
         terminatedAfterResult,
         structuredOutputRequested: this.structuredOutputRequested,
@@ -1283,6 +1292,13 @@ export class AgentController {
    */
   async applySessionFileFacts(metadata, parsedOutput) {
     const { tool, json, workingDirectory } = this.config;
+    if (this.config.sessionEvidence !== undefined) {
+      if ((json || tool === 'agent') && isToolSupported({ toolName: tool })) {
+        requireCompletedResult(metadata, tool, parsedOutput || []);
+      }
+      await applySessionEvidence(metadata, this.config.sessionEvidence);
+      return;
+    }
     const runEnv = buildChildEnvironment({
       ...this.childEnvOptions,
       inheritEnv: false,

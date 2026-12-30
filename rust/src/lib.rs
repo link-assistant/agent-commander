@@ -21,7 +21,7 @@ pub mod codex_rollout;
 mod compact_json_schema;
 pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
-mod completion;
+pub mod completion;
 pub mod config;
 pub mod connectors;
 pub mod context_usage;
@@ -201,6 +201,11 @@ pub struct AgentOptions {
     pub model: Option<String>,
     /// Codex model IDs mapped to caller-supplied USD rates per million tokens.
     pub pricing: std::collections::HashMap<String, CodexTokenPrice>,
+    /// Caller-owned run identity and private producer envelope (schema 1).
+    pub attempt_id: Option<String>,
+    pub session_evidence: Option<serde_json::Value>,
+    pub billed_cost_usd: Option<f64>,
+    pub pricing_version: Option<String>,
     /// Fallback model to use when the primary model is overloaded (tool-specific)
     pub fallback_model: Option<String>,
     /// Isolation mode: 'none', 'screen', 'docker'
@@ -868,13 +873,6 @@ impl Agent {
             if out.dropped_records > 0 || out.truncated && replay.is_none() {
                 capture::mark_incomplete(&mut metadata, &mut usage);
             }
-            // Codex and Claude can leave a usage limit only in their session
-            // files (hive-mind#3570)
-            let rollout_options =
-                CodexRolloutOptions::for_run_env(&self.options.extra_env, &self.options.unset_env);
-            codex_rollout::apply_codex_rollout_usage_limit(&mut metadata, &rollout_options);
-            codex_rollout::apply_codex_rollout_usage_windows(&mut metadata, &rollout_options);
-            codex_rollout::apply_codex_rollout_context_usage(&mut metadata, &rollout_options);
             if (self.options.json || self.options.tool == "agent")
                 && is_tool_supported(&self.options.tool)
             {
@@ -884,15 +882,7 @@ impl Agent {
                     parsed_output.as_deref().unwrap_or_default(),
                 );
             }
-            claude_transcript::apply_claude_transcript_usage_limit(
-                &mut metadata,
-                &ClaudeTranscriptOptions::for_run_env(
-                    &self.options.working_directory,
-                    &self.options.extra_env,
-                    &self.options.unset_env,
-                ),
-            );
-
+            run_evidence::apply_run_facts(&mut metadata, &self.options);
             let exit_code = if handle.timed_out() {
                 metadata.success = false;
                 metadata.error_during_execution = true;

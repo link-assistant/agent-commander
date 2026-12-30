@@ -575,6 +575,356 @@
         "totalCost": 0.0,
         "costCoverage": "complete"
       }
+    },
+    {
+      "tool": "agent",
+      "name": "agent scopes step replay and retains anonymous equal calls",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "fork",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "retry",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "execute",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          },
+          "subagentId": "agent"
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          },
+          "turn_id": "resume"
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 80,
+        "outputTokens": 8,
+        "stepCount": 8,
+        "totalCost": 2.0
+      }
+    },
+    {
+      "tool": "opencode",
+      "name": "opencode scopes step replay and retains anonymous equal calls",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "fork",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "retry",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "execute",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          },
+          "subagentId": "agent"
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "id": "step",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          },
+          "turn_id": "resume"
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "main",
+          "attemptId": "a",
+          "phase": "plan",
+          "part": {
+            "reason": "stop",
+            "cost": 0.25,
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 80,
+        "outputTokens": 8,
+        "stepCount": 8,
+        "totalCost": 2.0
+      }
+    },
+    {
+      "tool": "claude",
+      "name": "updated snapshot and replayed distinct output deltas",
+      "events": [
+        {
+          "type": "assistant",
+          "message": {
+            "id": "m",
+            "usage": {
+              "input_tokens": 5
+            }
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "id": "m",
+            "usage": {
+              "input_tokens": 9
+            }
+          }
+        },
+        {
+          "type": "assistant",
+          "usageType": "delta",
+          "eventId": "d",
+          "usage": {
+            "output_tokens": 2
+          }
+        },
+        {
+          "type": "assistant",
+          "usageType": "delta",
+          "eventId": "d",
+          "usage": {
+            "output_tokens": 2
+          }
+        },
+        {
+          "type": "assistant",
+          "usageType": "delta",
+          "eventId": "d2",
+          "usage": {
+            "output_tokens": 2
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success"
+        }
+      ],
+      "usage": {
+        "inputTokens": 9,
+        "outputTokens": 4
+      }
     }
   ],
   "metadata": [
@@ -847,7 +1197,8 @@
         }
       ],
       "expected": {
-        "success": false
+        "success": false,
+        "outcome": "failed"
       }
     },
     {
@@ -1089,6 +1440,69 @@
       "expected": {
         "success": false,
         "outcome": "incomplete"
+      }
+    },
+    {
+      "tool": "codex",
+      "name": "retry ignores late completion of prior attempt",
+      "events": [
+        {
+          "type": "turn.started",
+          "attemptId": "prior"
+        },
+        {
+          "type": "turn.started",
+          "attemptId": "retry"
+        },
+        {
+          "type": "turn.failed",
+          "attemptId": "retry"
+        },
+        {
+          "type": "turn.completed",
+          "attemptId": "prior"
+        }
+      ],
+      "expected": {
+        "outcome": "failed",
+        "success": false,
+        "attemptId": "retry"
+      }
+    },
+    {
+      "tool": "codex",
+      "name": "empty JSON stream",
+      "events": [],
+      "expected": {
+        "outcome": "incomplete",
+        "success": false
+      }
+    },
+    {
+      "tool": "agent",
+      "name": "step models change between calls",
+      "events": [
+        {
+          "type": "step_finish",
+          "part": {
+            "reason": "stop",
+            "modelID": "alpha"
+          }
+        },
+        {
+          "type": "step_finish",
+          "part": {
+            "reason": "stop",
+            "modelID": "beta"
+          }
+        }
+      ],
+      "expected": {
+        "observedModels": [
+          "alpha",
+          "beta"
+        ],
+        "observedModel": "beta"
       }
     }
   ]

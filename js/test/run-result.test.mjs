@@ -61,6 +61,11 @@ for (const [i, fixture] of fixtures.entries()) {
       assert.equal(status, success ? 0 : 1, stderr || stdout);
       assert.equal(result.status, fixture.status);
       assert.equal(result.success, success);
+      assert.equal(result.tool, fixture.tool);
+      assert.equal(result.exit_code, 0);
+      if (fixture.outcome) {
+        assert.equal(result.outcome, fixture.outcome);
+      }
       const [{ message, finish_reason }] = result.choices;
       assert.equal(finish_reason, success ? 'stop' : null);
       assert.equal(message.role, 'assistant');

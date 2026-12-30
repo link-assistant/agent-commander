@@ -85,3 +85,15 @@ test('Codex CLI connectors verify installed flags for fresh and resumed turns', 
     }
   }
 });
+test('private input fails before launching an argv-only route', () => {
+  for (const [tool, connector] of [
+    ['claude', 'print'],
+    ['claude', 'background'],
+    ['agy', 'file'],
+  ]) {
+    assert.throws(
+      () => configure({ tool, connector, privateInput: true }),
+      /argv/
+    );
+  }
+});

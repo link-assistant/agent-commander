@@ -26,13 +26,16 @@ export function isRealModelId(modelId) {
  * @returns {string|null}
  */
 function eventModelId(event) {
+  if (event?.type === 'step_finish' && event.part) {
+    return event.part.modelID ?? event.part.model;
+  }
   if (event?.event === 'init') {
     return event.init?.model ?? null;
   }
-  if (event?.type === 'system' && event.subtype === 'init') {
+  if (event.type === 'system' && event.subtype === 'init') {
     return event.model ?? null;
   }
-  if (event?.type === 'assistant') {
+  if (event.type === 'assistant') {
     return event.message?.model ?? null;
   }
   return null;
@@ -51,12 +54,12 @@ export function extractObservedModels(messages = []) {
   const subagent = [];
   let observedModel = null;
   for (const event of messages) {
-    const id = eventModelId(event);
+    const id = event && eventModelId(event);
     if (!isRealModelId(id)) {
       continue;
     }
     const modelId = id.trim();
-    if (event.parent_tool_use_id) {
+    if (event.parent_tool_use_id || event.parentSessionID || event.subagentId) {
       subagent.push(modelId);
     } else {
       main.push(modelId);

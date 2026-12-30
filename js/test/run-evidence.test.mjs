@@ -4,7 +4,11 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { URL } from 'node:url';
-import { assessEvidence, verifiedSessionFacts } from '../src/run-evidence.mjs';
+import {
+  assessEvidence,
+  verifiedSessionFacts,
+  applySessionEvidence,
+} from '../src/run-evidence.mjs';
 
 test('diagnose wrapper, OOM, unknown kill, HTTP 200 errors and uncertain input separately', async () => {
   const fixture = JSON.parse(
@@ -67,6 +71,33 @@ test('session producer envelope must match attempt, writer, account, session and
       null
     );
   }
+  const metadata = {
+    sessionId: expected.sessionId,
+    attemptId: 'old',
+    success: false,
+  };
+  await applySessionEvidence(metadata, { ...expected, file });
+  assert.equal(metadata.limitReached, undefined);
+  metadata.attemptId = expected.attemptId;
+  await applySessionEvidence(metadata, { ...expected, file });
+  assert.equal(metadata.limitSource, 'verified-session');
   await save(2);
   assert.equal(await verifiedSessionFacts(file, expected), null);
+});
+
+test('exported metadata keeps safe text and redacts prompts and credentials', async () => {
+  const { buildNormalizedResultMetadata } = await import('../src/index.mjs');
+  const metadata = buildNormalizedResultMetadata({
+    tool: 'codex',
+    exitCode: 0,
+    parsedOutput: [
+      {
+        type: 'turn.failed',
+        error: { message: 'failed for private-marker with Bearer hidden' },
+      },
+    ],
+    diagnostics: { diagnosticPrompt: 'private-marker' },
+  });
+  assert.match(metadata.errorMessage, /failed for/);
+  assert.doesNotMatch(metadata.errorMessage, /hidden|private-marker/);
 });

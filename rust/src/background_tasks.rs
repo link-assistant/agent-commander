@@ -295,6 +295,9 @@ pub fn extract_observed_models(messages: &[Value]) -> (Vec<String>, Option<Strin
         ) {
             (Some("system"), Some("init")) => event.get("model"),
             (Some("assistant"), _) => event.pointer("/message/model"),
+            (Some("step_finish"), _) => event
+                .pointer("/part/modelID")
+                .or_else(|| event.pointer("/part/model")),
             _ if event["event"] == "init" => event.pointer("/init/model"),
             _ => None,
         }
@@ -304,7 +307,10 @@ pub fn extract_observed_models(messages: &[Value]) -> (Vec<String>, Option<Strin
         let Some(id) = id else {
             continue;
         };
-        if is_main_thread(event) {
+        if is_main_thread(event)
+            && event["subagentId"].is_null()
+            && event["parentSessionID"].is_null()
+        {
             observed_model = Some(id.clone());
             main.push(id);
         } else {

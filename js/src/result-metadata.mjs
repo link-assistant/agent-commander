@@ -5,6 +5,7 @@ import {
   terminalError,
   terminalEvidence,
 } from './completion.mjs';
+import { redact } from './connectors/diagnostics.mjs';
 import { estimateCodexCost } from './codex-pricing.mjs';
 import { assessBackgroundTasks } from './background-tasks.mjs';
 import { firstErrorText } from './error-text.mjs';
@@ -609,22 +610,33 @@ function applyTerminalError(error, terminal, parsedOutput, plainOutput) {
     Object.assign(error, { hasError: true, ...terminalError(terminal.state) });
   }
 }
+function safeError(message, diagnostics) {
+  return message ? redact(message, diagnostics).slice(0, 512) : message;
+}
 function outcomeFields(options, terminal, error, messages) {
+  const failedAfterResult = error.hasError && terminal.state === 'completed';
   return {
     outcome:
-      terminal.state ??
+      (failedAfterResult ? 'failed' : terminal.state) ??
       (error.hasError
         ? error.errorType === 'incomplete_stream'
           ? 'incomplete'
           : 'failed'
         : 'unknown'),
-    terminalEvent: terminal.event,
+    errorMessage: safeError(error.message, options.diagnostics),
+    terminalEvent:
+      failedAfterResult && messages.at(-1)?.type === 'error'
+        ? 'error'
+        : terminal.event,
     stage: options.stage ?? 'execution',
     attemptId:
-      options.attemptId ??
       messages.findLast((m) => m.attemptId)?.attemptId ??
+      options.attemptId ??
       null,
   };
+}
+function validBilledCost(cost) {
+  return Number.isFinite(cost) && cost >= 0 ? cost : null;
 }
 function accountingFields(options, observed, estimate, anthropicTotalCostUSD) {
   const { tool, pricing, model, usage = {} } = options;
@@ -636,7 +648,7 @@ function accountingFields(options, observed, estimate, anthropicTotalCostUSD) {
       usage?.costCoverage ??
       (Number.isFinite(reported) ? 'complete' : 'unknown'),
     reported,
-    billed: options.billedCostUSD ?? null,
+    billed: validBilledCost(options.billedCostUSD),
     estimated: tool === 'codex' ? estimate : null,
     model: observed.observedModel,
     pricingVersion: options.pricingVersion ?? null,
@@ -772,7 +784,6 @@ export function buildNormalizedResultMetadata(options) {
     subAgentCalls: extractSubAgentCalls(allMessages),
     errorDuringExecution: error.hasError,
     errorType: error.errorType,
-    errorMessage: error.message,
     ...extractApiErrorDetails(messages, authRefusal),
     runningBackgroundTasks: background.runningBackgroundTasks,
     backgroundTasksStopped: background.backgroundTasksStopped,

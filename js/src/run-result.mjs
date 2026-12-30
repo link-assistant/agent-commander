@@ -1,3 +1,4 @@
+import { mainEvents } from './completion.mjs';
 function shellInput(item) {
   return item.command === undefined ? undefined : { command: item.command };
 }
@@ -218,7 +219,7 @@ class Activity {
 /** Build the single response for start-agent --result-json. */
 export function runResult({ output, metadata }) {
   const activity = new Activity();
-  for (const event of output.parsed ?? []) {
+  for (const event of mainEvents(output.parsed ?? [])) {
     if (event) {
       activity.collect(metadata.tool, event, metadata.sessionId);
     }
@@ -238,6 +239,16 @@ export function runResult({ output, metadata }) {
   return {
     success,
     status: !metadata.success ? 'failed' : success ? 'settled' : 'no_work',
+    outcome: metadata.success && !work ? 'no-work' : metadata.outcome,
+    tool: metadata.tool,
+    stage: metadata.stage,
+    attempt_id: metadata.attemptId,
+    terminal_event: metadata.terminalEvent,
+    exit_code: metadata.exitCode,
+    signal: metadata.signal,
+    error_message: metadata.errorMessage,
+    usage: metadata.streamTokenUsage,
+    accounting: metadata.accounting,
     session_id: metadata.sessionId,
     error_type: metadata.errorType,
     choices: [
