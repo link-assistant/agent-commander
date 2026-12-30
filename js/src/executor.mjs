@@ -207,6 +207,7 @@ export async function startCommand(command, options = {}) {
       return;
     }
     ({ exitCode, signal } = normalizeExit(exit));
+    capture.childExitCode = exitCode;
     hasExited = true;
     clearTimeout(drainTimer);
     resolveExit(exitCode);

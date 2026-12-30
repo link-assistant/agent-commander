@@ -1,0 +1,87 @@
+import { URL } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { listConnectors, probeConnector } from '../src/index.mjs';
+import { connectorOutcome } from '../src/completion.mjs';
+import { eventsFor } from '../src/connectors/native-events.mjs';
+import { configure, launchArgs } from '../src/connectors/native-args.mjs';
+
+test('each registered route has a reviewed contract and rejects mismatched transport before launch', async () => {
+  const expected = await readFile(
+    new URL('./fixtures/connector-contracts.txt', import.meta.url),
+    'utf8'
+  );
+  const routes = listConnectors();
+  const actual = routes
+    .map(({ tool, id, protocol, transport, capabilities, ownership }) =>
+      [
+        tool,
+        id,
+        protocol,
+        transport,
+        ownership,
+        capabilities.sort().join(','),
+      ].join(' ')
+    )
+    .sort();
+  assert.deepEqual(actual, expected.trim().split('\n'));
+  for (const { tool, id } of routes) {
+    const result = await probeConnector({
+      tool,
+      connector: id,
+      transport: 'nonexistent',
+      executable: 'must-not-run',
+    });
+    assert.equal(result.available, false, `${tool}/${id}`);
+    assert.equal(result.code, 'unsupported', `${tool}/${id} ${result.message}`);
+    for (const [status, expectedOutcome] of [
+      ['cancelled', 'cancelled'],
+      ['end_turn', 'completed'],
+      ['interrupted', 'interrupted'],
+      ['failed', 'failed'],
+      ['no_work', 'no-work'],
+      ['input_required', 'waiting'],
+      ['unconfirmed', 'unknown'],
+    ]) {
+      assert.equal(connectorOutcome(tool, { status }), expectedOutcome);
+    }
+  }
+});
+
+test('native EOF retains main-turn failure across old and nested notifications', () => {
+  const events = eventsFor({ tool: 'codex' }, () => {});
+  for (const event of [
+    { type: 'turn.started', turn_id: 'a' },
+    { type: 'turn.failed', turn_id: 'a' },
+    { type: 'turn.completed', turn_id: 'b' },
+    { type: 'turn.completed', subagentId: 'c' },
+  ]) {
+    events.frame(event);
+  }
+  assert.equal(events.status().outcome, 'failed');
+});
+test('Codex CLI connectors verify installed flags for fresh and resumed turns', () => {
+  for (const connector of ['print', 'pipe', 'file']) {
+    for (const resume of [undefined, 'thread']) {
+      const options = {
+        tool: 'codex',
+        connector,
+        help: '',
+        subHelp: '--json --effort --service-tier --reasoning-summary',
+        resume,
+        nativeCodexFlags: true,
+        reasoningEffort: 'high',
+        serviceTier: 'fast',
+        reasoningSummary: 'auto',
+      };
+      configure(options);
+      const args = launchArgs(options, 'json', 'hello', []);
+      assert.equal(args.filter((a) => a === '--effort').length, 1);
+      assert.throws(
+        () => configure({ ...options, subHelp: '--json' }),
+        /advertise/
+      );
+    }
+  }
+});

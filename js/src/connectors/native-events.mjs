@@ -207,7 +207,7 @@ export function eventsFor(options, emit, complete) {
   const pending = new Map();
   let session;
   let count = 0;
-  let failure;
+  let failure, outcome, turn;
   let partial = '';
   const terminal = terminalDetector(options);
   const relay = tool === 'qwen' ? 'claude' : tool;
@@ -216,17 +216,29 @@ export function eventsFor(options, emit, complete) {
     // Gemini marks a content chunk with delta:true then emits only status
     // and usage on the terminal result.
     if (tool === 'gemini' && record.delta && text) {
-      partial += text;
+      partial = (partial + text).slice(-4194304);
     } else if (tool === 'gemini' && record.type === 'result') {
       return text ?? partial;
     }
     return text;
   }
-  function frame(record) {
+  function accepts(record) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) {
       throw protocol(`Expected a JSON object from ${tool}`);
     }
     count++;
+    if (record.type === 'turn.started') {
+      turn = record.turn_id;
+    }
+    if (turn && record.turn_id && turn !== record.turn_id) {
+      return;
+    }
+    return true;
+  }
+  function frame(record) {
+    if (!accepts(record)) {
+      return;
+    }
     const id = sessionId(record);
     if (id && id !== session) {
       session = id;
@@ -246,6 +258,7 @@ export function eventsFor(options, emit, complete) {
       emit({ ...event, type: 'usage', usage });
     }
     const state = completionState(tool, [record]);
+    outcome = state ?? outcome;
     const type = ['failed', 'cancelled', 'interrupted', 'no-work'].includes(
       state
     )
@@ -266,7 +279,8 @@ export function eventsFor(options, emit, complete) {
     });
     if (complete && terminal(record)) {
       pending.clear();
-      complete({ ...event, type: 'complete', error: failure });
+      complete({ ...event, type: 'complete', error: failure, outcome });
+      outcome = undefined;
       failure = undefined;
     }
   }
@@ -297,7 +311,7 @@ export function eventsFor(options, emit, complete) {
   return {
     frame,
     respond,
-    status: () => ({ sessionId: session, error: failure, count }),
+    status: () => ({ sessionId: session, error: failure, count, outcome }),
   };
 }
 

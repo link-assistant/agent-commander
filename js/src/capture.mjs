@@ -23,7 +23,7 @@ function rotated(options, name, stats) {
     file = undefined;
     directory ??= await mkdtemp(join(options.directory, 'capture-'));
     const path = join(directory, `${name}-${offset}`);
-    file = await open(path, 'wx', 0o600);
+    file = await (options.openFile ?? open)(path, 'wx', 0o600);
     stats.files.push({ path, offset });
     position = 0;
     if (stats.files.length > count) {
@@ -78,11 +78,13 @@ export function capturePipe(name, options = {}, callback, display, monitor) {
     stats.truncated = stats.offset > 0;
   }
   async function attempt(stage, operation) {
-    if (!stats.errors.includes(stage)) {
+    if (stage === 'callback' || !stats.errors.includes(stage)) {
       try {
         await operation();
       } catch {
-        stats.errors.push(stage);
+        if (!stats.errors.includes(stage)) {
+          stats.errors.push(stage);
+        }
       }
     }
   }

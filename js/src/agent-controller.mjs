@@ -982,7 +982,8 @@ export class AgentController {
           : 'Agent was not started with liveInput'
       );
     }
-    this.messagesAtLastInput = this.currentMessages().length;
+    this.messagesAtLastInput =
+      this.currentMessages().length + (this.outputStream?.records.dropped ?? 0);
     return this.processHandle.writeStdin(stringifyNdjsonLine({ value: frame }));
   }
 
@@ -1016,7 +1017,13 @@ export class AgentController {
         this.processHandle.getOutput?.().hasExited !== true &&
         !hasFinalResult(
           this.config.tool,
-          this.currentMessages().slice(this.messagesAtLastInput)
+          this.currentMessages().slice(
+            Math.max(
+              0,
+              this.messagesAtLastInput -
+                (this.outputStream?.records.dropped ?? 0)
+            )
+          )
         )
       ) {
         if (
@@ -1147,6 +1154,23 @@ export class AgentController {
     };
   }
 
+  applyCapture(metadata, capture, usage) {
+    metadata.capture = capture;
+    if (
+      capture?.droppedRecords ||
+      (capture?.stdout.truncated && !this.outputStream)
+    ) {
+      metadata.accounting.coverage = 'partial';
+      metadata.accounting.estimated = null;
+      metadata.publicPricingEstimate = null;
+      metadata.pricingInfo = null;
+      if (usage && typeof usage === 'object') {
+        usage.costCoverage = 'partial';
+        usage.totalCost = null;
+      }
+    }
+  }
+
   async flushCapture(capture) {
     // Flush output stream if we have one
     this.outputStream?.flush();
@@ -1220,13 +1244,14 @@ export class AgentController {
         structuredOutputRequested: this.structuredOutputRequested,
         authRefusal: this.authRefusal,
       });
-      metadata.capture = capture;
+      this.applyCapture(metadata, capture, usage);
       await this.applySessionFileFacts(metadata, parsedOutput);
       if (timedOut) {
         Object.assign(metadata, {
           exitCode: null,
           success: false,
           errorDuringExecution: true,
+          outcome: 'interrupted',
           errorType: 'timeout',
           errorMessage: 'The agent exceeded its run deadline.',
         });

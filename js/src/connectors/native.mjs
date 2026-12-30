@@ -96,7 +96,7 @@ function openOnce(options, emit, fail) {
       fail(exited(code, signal, stderr));
       return;
     }
-    const { count, sessionId, error } = events.status();
+    const { count, sessionId, error, outcome } = events.status();
     if (format !== 'text' && !count) {
       fail(protocol('No native JSON output before EOF'));
       return;
@@ -106,6 +106,7 @@ function openOnce(options, emit, fail) {
       type: 'complete',
       sessionId,
       exitCode: code,
+      outcome: format === 'text' ? 'unknown' : (outcome ?? 'incomplete'),
       error,
       launchOnly: options.connector === 'background',
     });

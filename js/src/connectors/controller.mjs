@@ -1,10 +1,11 @@
+import { RecordWindow } from '../capture.mjs';
 import { configure } from './registry.mjs';
 import { connectAgent } from './session.mjs';
 import { ConnectorError } from './diagnostics.mjs';
 
 /** Compatibility surface for callers opting into connector events via agent(). */
 export function connectorController(options) {
-  const events = [];
+  const events = new RecordWindow();
   let connection;
   const current = () => {
     if (!connection) {
@@ -50,7 +51,8 @@ export function connectorController(options) {
     cancel: () => current().cancel(),
     detach: () => current().detach(),
     getSessionId: () => connection?.sessionId,
-    getMessages: () => events.slice(),
+    getMessages: () => events.items.slice(),
+    getDroppedRecords: () => events.dropped,
     getToolConfig: () => connection?.info,
   };
 }

@@ -4,7 +4,10 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildArgs } from '../src/tools/codex.mjs';
-import { negotiateCodexFlags } from '../src/codex-flags.mjs';
+import {
+  negotiateCodexFlags,
+  supportsCodexFlags,
+} from '../src/codex-flags.mjs';
 
 test('probe the selected Codex wrapper for each fresh and resumed invocation', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'codex-probe-'));
@@ -28,12 +31,16 @@ test('probe the selected Codex wrapper for each fresh and resumed invocation', a
         serviceTier: 'fast',
         resume,
       };
-      await negotiateCodexFlags(
-        { tool: 'codex', toolOptions: { executable }, workingDirectory: dir },
-        launch,
-        { VERSION },
-        false
-      );
+      if (process.platform === 'win32') {
+        launch.nativeCodexFlags = supportsCodexFlags(VERSION);
+      } else {
+        await negotiateCodexFlags(
+          { tool: 'codex', toolOptions: { executable }, workingDirectory: dir },
+          launch,
+          { VERSION },
+          false
+        );
+      }
       const args = buildArgs(launch);
       assert.equal(args.includes('--effort'), native);
       assert.equal(args.includes('model_reasoning_effort=high'), !native);

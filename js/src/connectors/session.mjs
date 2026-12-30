@@ -1,3 +1,4 @@
+import { connectorOutcome } from '../completion.mjs';
 import { monitorRecord } from '../monitor-record.mjs';
 import { ConnectorError, deadline, diagnostic } from './diagnostics.mjs';
 import { requireFeatures, selectConnector } from './registry.mjs';
@@ -37,6 +38,12 @@ class Session {
   #emit = (event) => {
     if (this.#closing) {
       return;
+    }
+    if (event.type === 'complete') {
+      event = {
+        ...event,
+        outcome: connectorOutcome(this.#options.tool, event),
+      };
     }
     this.sessionId = event.sessionId ?? this.sessionId;
     if (this.info.id !== 'queue') {
@@ -205,7 +212,12 @@ class Session {
         clearTimeout(this.#timer);
         this.#reject(error);
         this.#pending = undefined;
-        this.#sent = sent;
+        if (['unsupported', 'invalid'].includes(error.code)) {
+          this.#sent = sent;
+        } else {
+          // Delivery may have succeeded. Do not submit the same input again.
+          this.#ended = true;
+        }
       }
       throw error;
     }

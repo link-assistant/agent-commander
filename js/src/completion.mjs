@@ -260,3 +260,42 @@ export function requireCompletedResult(metadata, tool, messages) {
   }
   return metadata;
 }
+
+// Protocol acknowledgements, process exits and terminal native records carry
+// different evidence. Keep an unrecognised status unknown.
+export function connectorOutcome(tool, event) {
+  if (event.launchOnly || event.queued) {
+    return 'unknown';
+  }
+  const status = String(event.status ?? '').toLowerCase();
+  const state = event.outcome ?? completionState(tool, [event.native]);
+  const special = specialState(status);
+  if (
+    special ||
+    ['cancelled', 'interrupted', 'waiting', 'no-work'].includes(state)
+  ) {
+    return special ?? state;
+  }
+  if (
+    event.error ||
+    ['failed', 'error', 'rejected'].includes(status) ||
+    state === 'failed'
+  ) {
+    return 'failed';
+  }
+  return exitOutcome(event, status, state);
+}
+function exitOutcome(event, status, state) {
+  if (event.signal) {
+    return 'interrupted';
+  }
+  if (Number.isInteger(event.exitCode) && event.exitCode !== 0) {
+    return 'failed';
+  }
+  if (
+    ['handled', 'completed', 'success', 'end_turn', 'stop'].includes(status)
+  ) {
+    return 'completed';
+  }
+  return state ?? 'unknown';
+}

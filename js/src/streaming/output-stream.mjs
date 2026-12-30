@@ -32,7 +32,8 @@ export class JsonOutputStream {
     this.invalid = new RecordWindow();
     this.errors = this.invalid.items;
     this.discard = false;
-    this.pending = [];
+    this.pending = new Set();
+    this.callbackFailed = false;
     this.lineCount = 0;
   }
 
@@ -113,17 +114,7 @@ export class JsonOutputStream {
       if (event.type === 'json' || event.type === 'value') {
         this.records.push(event.value);
         newMessages.push(event.value);
-        const result = this.onMessage({
-          message: event.value,
-          lineNumber: this.lineCount,
-        });
-        if (result?.then) {
-          this.pending.push(
-            Promise.resolve(result).catch(() => {
-              this.callbackFailed = true;
-            })
-          );
-        }
+        this.notify(event.value);
       } else if (event.type === 'invalid') {
         // Looked like JSON but failed to parse
         const error = { line: event.raw, lineNumber: this.lineCount };
@@ -139,9 +130,27 @@ export class JsonOutputStream {
    * Get all collected messages
    * @returns {Object[]} Array of all parsed messages
    */
+  notify(message) {
+    try {
+      const result = this.onMessage({ message, lineNumber: this.lineCount });
+      if (result?.then) {
+        const pending = this.pending;
+        const task = Promise.resolve(result)
+          .catch(() => {
+            this.callbackFailed = true;
+          })
+          .finally(() => pending.delete(task));
+        pending.add(task);
+      }
+    } catch {
+      this.callbackFailed = true;
+    }
+  }
+
   async drain() {
-    await Promise.all(this.pending.splice(0));
+    await Promise.all(this.pending);
     if (this.callbackFailed) {
+      this.callbackFailed = false;
       throw new Error('Message callback failed');
     }
   }
@@ -168,7 +177,8 @@ export class JsonOutputStream {
     this.invalid = new RecordWindow();
     this.errors = this.invalid.items;
     this.discard = false;
-    this.pending = [];
+    this.pending = new Set();
+    this.callbackFailed = false;
     this.lineCount = 0;
   }
 
