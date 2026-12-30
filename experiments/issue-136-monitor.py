@@ -331,7 +331,7 @@ base_url="http://localhost/api/openai/v1"
 
     def test_coverage(self):
         with patch.object(sys, 'platform', 'linux'), \
-             patch.object(subprocess,'check_output',return_value='bad\n10 1 0 0 60 S sh\n'), \
+             patch.object(subprocess,'check_output',return_value='bad\n10 1 0 0 60 S ? sh\n'), \
              patch.dict(namespace,current_start=lambda *a,**kw:None),patch.object(Path,'exists',return_value=False):
             table = api.process_table(api.invocation)
             self.assertEqual(table.counts['malformed'],1)

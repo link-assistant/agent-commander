@@ -300,7 +300,7 @@ def safe_tree(row, rows):
     return targets
 
 
-def signal_tree(row, targets, sig, refresh, idle=False, excluded=()):
+def signal_tree(row, targets, sig, refresh, idle=False, excluded=(), explicit=None):
     # Pin process identity across the final check and signal. Never kill a
     # whole shared shell group or use an unverified PID fallback.
     handles = {}
@@ -312,6 +312,20 @@ def signal_tree(row, targets, sig, refresh, idle=False, excluded=()):
             return []
         refresh(fresh)
         root = fresh.get(row['pid'])
+        for target in targets:
+            current = fresh.get(target['pid'])
+            if (not current or identity(current) != identity(target) or protected(current, fresh, excluded)
+                    or any(current.get(k) != target.get(k) for k in
+                           ('ppid', 'tool', 'name', 'launcher', 'tty', '_ttyNr', '_image', '_script',
+                            'executableEvidence', 'session', 'threadId', 'turnId', 'role', 'instance',
+                            'requestedId', 'sourceId', 'health'))):
+                return []
+        if explicit:
+            # Only a single pinned PID can override idle and orphan protections.
+            if set(handles) != {row['pid']} or not explicit(fresh, root):
+                return []
+            signal.pidfd_send_signal(handles[row['pid']], sig)
+            return list(handles)
         if not root or any(p.get('health') == 'active' or p.get('role') in SERVICES
                            for p in ancestors(root, fresh)):
             return []
@@ -325,13 +339,8 @@ def signal_tree(row, targets, sig, refresh, idle=False, excluded=()):
         if idle and (any(p['ppid'] == row['pid'] for p in fresh.values()) or
                      fresh.get(row['pid'], {}).get('_ticks') != row['_ticks']):
             return []
-        for target in targets:
-            current = fresh.get(target['pid'])
-            if not current or identity(current) != identity(target) or protected(current, fresh, excluded) or any(current[k] != target[k] for k in ('start','ppid','tool','name','launcher')):
-                return []
-            if blocked(current) or any(current.get(k) != target.get(k) for k in
-                                       ('session', 'threadId', 'turnId', 'role', 'instance', 'requestedId', 'sourceId', 'health')):
-                return []
+        if any(blocked(fresh[pid]) for pid in handles):
+            return []
         for fd in handles.values():
             signal.pidfd_send_signal(fd, sig)
         return list(handles)
@@ -459,7 +468,7 @@ def measure(rows, previous):
 
 
 def node(row):
-    return {k: row[k] for k in ('pid', 'start', 'ppid', 'name', 'launcher', 'tool', 'session',
+    return {k: row[k] for k in ('pid', 'start', 'ppid', 'tty', 'name', 'launcher', 'tool', 'session',
                                 'prompt', 'title', 'message', 'health', 'inferred', 'role', 'activity',
                                 'associations', 'hostBoot', 'requestedSelector', 'selectorKind', 'threadId', 'turnId',
                                 'processHealth', 'lifecycle', 'turnActivity', 'transport', 'maintenance', 'observedAt', 'ambiguous', 'unavailable', 'missing', 'instance') if k in row}
@@ -527,6 +536,65 @@ def idle_actions(args, report, rows, excluded, refresh=None):
         remaining -= 1
 
 
+def explicit_block(row, rows, excluded):
+    if row['pid'] in (1, os.getpid(), os.getppid()) or row in ancestors(rows.get(os.getpid()), rows):
+        return 'PID 1, monitor or calling process'
+    if protected(row, rows, excluded):
+        return 'explicitly protected subtree'
+    if (not row.get('start') or not row.get('hostBoot') or not row.get('_image') or
+            'generationChanged' in row.get('_warnings', ())):
+        return 'unverifiable process identity'
+    if row['state'].startswith('Z'):
+        return 'zombie'
+    if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+        return 'Linux pidfd support required'
+
+
+def explicit_action(args, parser, report, rows, excluded, refresh):
+    if len(report) != 1:
+        parser.error(f'expected exactly one target, matched {len(report)}. Refine selectors or use --kill-pid')
+    row = report[0]
+    reason = explicit_block(row, rows, excluded)
+    if reason:
+        if args.apply:
+            parser.error('refusing to signal: ' + reason)
+        row.update(action='protected', reason=reason)
+        return
+    row.update(action='would signal', reason='explicit single-process selection', signal=args.signal)
+    if not args.apply:
+        return
+
+    def recheck(fresh, current):
+        matches = select_rows(args, fresh)
+        return (len(matches) == 1 and matches[0] is current and
+                not explicit_block(current, fresh, excluded))
+
+    sent = signal_tree(row, [row], getattr(signal, args.signal), refresh, explicit=recheck)
+    if not sent:
+        parser.error('target identity, protection or selector match changed, refusing to signal')
+    row['action'] = sent
+
+
+def target_options(args, parser):
+    if args.kill_pid is not None:
+        if len(args.kill_pid) != 1 or args.kill_pid[0] <= 1:
+            parser.error('--kill-pid requires one PID greater than 1')
+        args.kill_pid = args.kill_pid[0]
+    args.targeted = args.kill or args.kill_pid is not None
+    for key in ('tty', 'role', 'session'):
+        for value in getattr(args, key) or []:
+            if not value or value == 'null':
+                parser.error(f'--{key} requires a nonempty value')
+            args.match.append(([key], value))
+    if args.targeted and (args.pid or not (args.kill_pid or args.match or args.name or args.tool)):
+        parser.error('use --kill-pid or --kill with a selector. --pid is inspection only')
+    if (args.targeted or args.match) and (args.kill_idle is not None or args.kill_orphaned_agents or
+            args.update or args.prune_snapshots or args.repair_claude or args.port):
+        parser.error('explicit selectors cannot be combined with other maintenance or --port')
+    if args.match and args.apply and not args.targeted:
+        parser.error('selectors are read-only without --kill or --kill-pid')
+
+
 def positive(value):
     number = float(value)
     if not 0 < number < float('inf'):
@@ -557,6 +625,15 @@ def main():
     parser.add_argument('--count', type=int, help='stop watch after N reports')
     parser.add_argument('--sample', type=positive, metavar='SECONDS', help='measure recent CPU')
     parser.add_argument('--sort', choices=['deadest', 'liveliest', 'cpu', 'age'])
+    parser.add_argument('--kill-pid', type=int, action='append', metavar='PID',
+                        help='preview signalling one PID, including connected clients (Linux, --apply to execute)')
+    parser.add_argument('--kill', action='store_true',
+                        help='preview signalling exactly one matching process, overriding idle protection')
+    parser.add_argument('--tty', action='append', help='exact controlling terminal, e.g. tty1 or pts/2')
+    parser.add_argument('--role', action='append', help='exact process or tree role')
+    parser.add_argument('--session', action='append', help='exact resolved session ID')
+    parser.add_argument('--match', type=feature_selector, action='append', default=[], metavar='FIELD=VALUE',
+                        help='match a public process field, e.g. transport=connected or binding.status=bound (repeat for AND)')
     parser.add_argument('--kill-idle', type=int, metavar='N', help='select up to N deadest idle leaves')
     parser.add_argument('--max-cpu', type=float, default=0.1)
     parser.add_argument('--min-age', type=int, default=60, help='minimum idle cleanup age in seconds')
@@ -580,6 +657,7 @@ def main():
     parser.add_argument('--update', choices=sorted(TOOLS - {'pi'}), action='append')
     parser.add_argument('--apply', action='store_true', help='execute requested maintenance (default dry run)')
     args = parser.parse_args()
+    target_options(args, parser)
     bare = not (set(sys.argv[1:]) - {'--host-notation'})
     args.diagnose |= bool(args.human or args.record or args.history or args.events or
                           bare or (args.text and args.forest))
@@ -589,11 +667,11 @@ def main():
     args.sockets |= args.local_detail
     args.graph = args.forest or args.sockets or args.coverage or args.strict
     if (args.graph or args.home_evidence or args.native) and (
-            args.apply or args.kill_idle or args.kill_orphaned_agents or args.update or
+            args.targeted or args.apply or args.kill_idle or args.kill_orphaned_agents or args.update or
             args.repair_claude or args.prune_snapshots or args.port):
         parser.error('passive diagnostics cannot be combined with maintenance or --port')
     if sys.platform == 'darwin':
-        if args.kill_idle or args.kill_orphaned_agents or args.update or args.prune_snapshots or args.repair_claude or args.apply:
+        if args.targeted or args.kill_idle or args.kill_orphaned_agents or args.update or args.prune_snapshots or args.repair_claude or args.apply:
             parser.error('macOS supports read-only diagnostics only')
     elif not sys.platform.startswith('linux') or not Path('/proc/self/stat').exists():
         parser.error('requires macOS or Linux procfs and procps')
@@ -664,8 +742,10 @@ def inspect_rows(args, parser, rows):
             row.update(tool=entries[0][0]['tool'], role='connector')
     selected = {pid for pid, row in rows.items() if row['tool'] or pid in (args.pid or [])
                 or row['name'] in (args.name or [])}
+    if getattr(args, 'kill_pid', None) in rows:
+        selected.add(args.kill_pid)
     selected.update(s['pid'] for s in sessions if isinstance(s.get('pid'), int) and s['pid'] in rows)
-    if args.kill_orphaned_agents or getattr(args, 'forest', False):
+    if args.kill_orphaned_agents or getattr(args, 'forest', False) or getattr(args, 'match', None):
         selected.update(rows)
     if selected:
         observe_files(rows, selected)
@@ -746,19 +826,16 @@ def inspect_rows(args, parser, rows):
 
 def snapshot(args, parser, rows, history, previous=None):
     sessions = inspect_rows(args, parser, rows)
-    report = []
-    for row in rows.values():
-        selected = ((not (args.tool or args.name) and (row['tool'] or args.pid))
-                    or row['tool'] in (args.tool or [])
-                    or row['name'] in (args.name or []))
-        if (selected and (not args.pid or row['pid'] in args.pid) and
-                (args.root is None or any(p['pid'] == args.root for p in ancestors(row, rows)))):
-            row['_reported'] = True
-            report.append(row)
-    maintenance(list(rows.values()) if args.forest else report, rows, args)
+    report = select_rows(args, rows)
+    for row in report:
+        row['_reported'] = True
     excluded = set(args.protect_pid or [])
     def refresh(fresh):
+        if args.targeted and previous is not None:
+            measure(fresh, previous)
         inspect_rows(args, parser, fresh)
+    if args.targeted:
+        explicit_action(args, parser, report, rows, excluded, refresh)
     if args.kill_idle:
         idle_actions(args, report, rows, excluded, refresh)
     for row in report:
@@ -788,7 +865,7 @@ def snapshot(args, parser, rows, history, previous=None):
     if args.verbose:
         for row in report:
             print(f"pid={row['pid']} start={row['start']} ppid={row['ppid']} "
-                  f"role={row['role']} activity={row['activity']} health={row['health']} recentCpu={row.get('recentCpu')} "
+                  f"tty={row.get('tty') or '-'} role={row['role']} activity={row['activity']} health={row['health']} recentCpu={row.get('recentCpu')} "
                   f"action={row.get('action')}", file=sys.stderr)
         print(f'scanned={len(rows)} selected={len(report)} sources={len(sources)}', file=sys.stderr)
     graph = graph_report(args, rows, report, sources, previous)

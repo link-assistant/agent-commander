@@ -47,6 +47,9 @@ const EQUALS_OPTION_KEYS = new Set([
 ]);
 // Flags that never take a value, so they do not swallow the next argument.
 const FLAG_OPTION_KEYS = new Set([
+  'help',
+  'h',
+  'version',
   'show-config',
   'no-config',
   'trust-project-config',
@@ -57,23 +60,45 @@ const FLAG_OPTION_KEYS = new Set([
   'no-gateway-standalone-web-search',
 ]);
 
+const START_KEYS = new Set([
+  ...EQUALS_OPTION_KEYS,
+  ...FLAG_OPTION_KEYS,
+  'isolated',
+]);
+
+function optionKey(arg, onUnknown) {
+  const key = arg
+    .slice(2)
+    .replace(/^(?:lino-)?schema(?==|$)/, 'json-schema')
+    .replace(/^result(?==|$)/, 'result-lino');
+  const [name] = key.split('=');
+  if (
+    !onUnknown ||
+    START_KEYS.has(key) ||
+    (key.includes('=') && EQUALS_OPTION_KEYS.has(name)) ||
+    (key.startsWith('no-') && booleans.has(key.slice(3)))
+  ) {
+    return key;
+  }
+  onUnknown(new Error(`unknown option '${arg.split('=')[0]}'`));
+  return key;
+}
+
 /**
  * Parse command line arguments
  * @param {string[]} args - Process arguments
+ * @param {Function} [onUnknown] - Check start-agent options and short flags
  * @returns {Object} Parsed options
  */
-export function parseArgs(args) {
+export function parseArgs(args, onUnknown) {
   const options = {};
   const positional = [];
 
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
+    const arg = onUnknown ? shortOption(args[i]) : args[i];
 
     if (arg.startsWith('--')) {
-      const key = arg
-        .slice(2)
-        .replace(/^(?:lino-)?schema(?==|$)/, 'json-schema')
-        .replace(/^result(?==|$)/, 'result-lino');
+      const key = optionKey(arg, onUnknown);
       if (key === 'web-access' || key === 'no-web-access') {
         setOptionValue(
           options,
@@ -112,6 +137,16 @@ export function parseArgs(args) {
 
   options._positional = positional;
   return options;
+}
+
+function shortOption(arg) {
+  if (arg === '-v' || arg === '-h') {
+    return arg === '-v' ? '--version' : '--help';
+  }
+  if (/^-[^-]/.test(arg)) {
+    throw new Error(`unknown option '${arg.split('=')[0]}'`);
+  }
+  return arg;
 }
 
 function parseBooleanFlag(options, key) {
@@ -223,10 +258,24 @@ function parsePermissionFlags(parsed) {
  * Parse start-agent CLI arguments
  * @param {string[]} args - Process arguments
  * @param {boolean} [explicitOnly] - Omit implied defaults and group native options for merging
+ * @param {Function} [onUnknown] - Defer connector-specific options to the host parser
  * @returns {Object} Parsed configuration
  */
-export function parseStartAgentArgs(args, explicitOnly = false) {
-  const parsed = parseArgs(args);
+export function parseStartAgentArgs(
+  args,
+  explicitOnly = false,
+  onUnknown = (error) => {
+    throw error;
+  }
+) {
+  const parsed = parseArgs(args, onUnknown);
+  if (parsed.version) {
+    return { version: true };
+  }
+  return startConfiguration(parsed, explicitOnly);
+}
+
+function startConfiguration(parsed, explicitOnly) {
   const webAccess = getOptionValues(parsed, 'web-access').at(-1);
 
   const options = {
@@ -494,6 +543,7 @@ Options:
   --background-wait-ms <ms>        Extra wait for background tasks
   --detached                       Run in detached mode
   --dry-run                        Show command without executing
+  --version, -v                    Show the package version
   --help, -h                       Show this help message
 
 Examples:

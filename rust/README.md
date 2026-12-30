@@ -7,6 +7,10 @@ Rust bindings and CLI tools for controlling AI coding agents through their nativ
 
 This crate provides the same core behavior as the JavaScript package: command building, process control, isolation wrappers, JSON streaming helpers, model aliasing, and read-only planning mode.
 
+Run `start-agent --version` or `start-agent -v` for the installed package version. Unknown launcher options are errors. Use `--tool-arg` or `--docker-arg` for a forwarded option.
+
+Use `monitor-agent --tree --human` to see controlling terminals. The [monitor guide](https://github.com/link-assistant/agent-commander/blob/main/docs/monitor.md#selecting-one-process-on-linux) explains how to preview and signal one Linux process by PID, tty or other fields.
+
 ## Links Notation configuration
 
 Commander reads ordered relations and nested LiNo objects at every configuration layer. Use `--args-lino` for a command argument document. Structured reports default to LiNo. For example, `--result` collects one LiNo response, `--result-json` collects JSON and `--show-config --format json` prints JSON for existing scripts. Native agent protocols retain their own formats.

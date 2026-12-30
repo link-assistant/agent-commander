@@ -286,8 +286,8 @@ class Monitor(unittest.TestCase):
             send.assert_not_called()
 
     def test_mac(self):
-        lines = ('12 1 0.1 0.2 01:05 0:01.20 S /bin/codex\n'
-                 '13 12 0.1 0.2 00:06 0:00.20 S /bin/claude\n')
+        lines = ('12 1 0.1 0.2 01:05 0:01.20 S ttys002 /bin/codex\n'
+                 '13 12 0.1 0.2 00:06 0:00.20 S ?? /bin/claude\n')
         namespace = api.process_table.__globals__
         with patch.object(sys, 'platform', 'darwin'), patch.object(subprocess, 'check_output', return_value=lines), \
                 patch.dict(namespace, current_start=lambda pid, **_: 'macos:123.000001' if pid == 12 else None,

@@ -401,3 +401,14 @@ test(
     assert.match(run('--text'), /\bstart=/);
   }
 );
+
+test(
+  'monitor reports tty and parent scope and signals only a pinned match',
+  unix,
+  () => {
+    const fixtures = fileURLToPath(
+      new URL('../../experiments/issue-151-monitor.py', import.meta.url)
+    );
+    execFileSync('python3', ['-I', fixtures]);
+  }
+);

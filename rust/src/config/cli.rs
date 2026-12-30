@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 pub enum StartAction {
     /// Print help without reading configuration.
     Help,
+    /// Print the installed crate version.
+    Version,
     /// Use the registered connector host selected by scoped settings.
     Connector,
     /// Print the redacted configuration or standalone check result.
@@ -67,16 +69,74 @@ impl EffectiveConfig {
     }
 }
 
+fn check_start_options(parsed: &ParsedArgs) -> Result<(), String> {
+    for key in parsed.flags.iter().chain(parsed.options.keys()) {
+        if !schema::known(key)
+            && !key
+                .strip_prefix("no-")
+                .is_some_and(|k| schema::BOOLS.contains(&k))
+            && !matches!(
+                key.as_str(),
+                "config"
+                    | "config-lino"
+                    | "check-config"
+                    | "no-config"
+                    | "show-config"
+                    | "trust-project-config"
+                    | "profile"
+                    | "format"
+                    | "isolated"
+                    | "tool"
+                    | "working-directory"
+                    | "help"
+                    | "h"
+                    | "version"
+            )
+        {
+            let name = key.split('=').next().unwrap_or_default();
+            return Err(format!("unknown option '--{name}'"));
+        }
+    }
+    for arg in &parsed.positional {
+        if arg.starts_with('-') && !matches!(arg.as_str(), "-" | "-v" | "-h") {
+            let name = arg.split('=').next().unwrap_or_default();
+            return Err(format!("unknown option '{name}'"));
+        }
+    }
+    Ok(())
+}
+
 /// Resolve CLI arguments, including optional discovery. No agent is started.
 pub fn configure_start(args: &[String]) -> Result<StartAction, String> {
     let parsed = crate::parse_args(args);
+    // A connector selected in a settings file has its own strict parser.
+    // Let that parser see its host-specific options when launching.
+    let checked = check_start_options(&parsed);
+    if !parsed.options.contains_key("tool")
+        || !parsed.options.contains_key("working-directory")
+        || ["help", "h", "version", "check-config", "show-config"]
+            .iter()
+            .any(|k| parsed.has_flag(k))
+        || parsed
+            .positional
+            .iter()
+            .any(|s| matches!(s.as_str(), "-h" | "-v"))
+    {
+        checked.clone()?;
+    }
+    if parsed.has_flag("version") || parsed.positional.iter().any(|arg| arg == "-v") {
+        return Ok(StartAction::Version);
+    }
     if parsed
         .get("format")
         .is_some_and(|v| !matches!(v.as_str(), "lino" | "json"))
     {
         return Err("--format expects lino or json".into());
     }
-    if parsed.has_flag("help") || parsed.has_flag("h") {
+    if parsed.has_flag("help")
+        || parsed.has_flag("h")
+        || parsed.positional.iter().any(|arg| arg == "-h")
+    {
         return Ok(StartAction::Help);
     }
     for key in ["config", "config-lino", "profile", "check-config", "format"] {
@@ -118,6 +178,7 @@ pub fn configure_start(args: &[String]) -> Result<StartAction, String> {
     {
         return Ok(StartAction::Connector);
     }
+    checked?;
     let legacy = crate::cli_parser::start_options(parsed.clone());
     if !legacy.generation_option_errors.is_empty() {
         return Err(legacy.generation_option_errors.join("\n"));
