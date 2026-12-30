@@ -174,6 +174,10 @@ class Monitor(unittest.TestCase):
             self.assertEqual(current['originalLauncher'], 'unknown')
             self.assertTrue(any(e['kind']=='restart' and e['confidence']=='reported'
                                 for e in graph['timeline']['links']))
+            graph['nodes'] = []
+            api.timeline(graph, {}, args, None)
+            self.assertEqual({e['node'] for e in graph['timeline']['events']}, {one, two, three})
+            self.assertEqual(graph['timeline']['survivors'], [])
             origins = [dict(node=three, kind='spawn', parent=p) for p in (one, two)]
             self.assertTrue(api.explain({}, origins, set(), False)['conflict'])
 

@@ -240,6 +240,13 @@ def timeline(graph, rows, args, previous):
     # Include prior generations, launchers, clients and service managers even
     # after they left the process table. Never join two generations by PID.
     focus = {generation(n) for n in graph['nodes']} - {None}
+    # A historical PID may have exited before this inspection. Include each
+    # retained lifetime as a separate root without making any causal join.
+    missing = set(args.pid or []) - rows.keys()
+    if args.root and args.root not in rows:
+        missing.add(args.root)
+    if missing:
+        focus.update(e['node'] for e in events if int(e['node'].split(':')[1]) in missing)
     links = defaultdict(set)
     for event in events:
         for key in ('parent', 'owner', 'manager', 'previous', 'peer', 'client'):
