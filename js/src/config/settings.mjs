@@ -49,6 +49,8 @@ const durations = new Set([
   'background-wait-ms',
 ]);
 const choices = {
+  'reasoning-summary': ['auto', 'none', 'concise', 'detailed'],
+  'service-tier': ['default', 'flex', 'fast', 'ultrafast'],
   isolation: ['none', 'screen', 'docker'],
   'approval-mode': ['never', 'on-request', 'on-failure', 'untrusted'],
 };
@@ -60,6 +62,8 @@ const strings = [
   'model',
   'fallback-model',
   'reasoning-effort',
+  'reasoning-summary',
+  'service-tier',
   'mcp-config',
   'json-schema',
   'gateway-base-url',

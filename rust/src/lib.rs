@@ -11,15 +11,17 @@
 
 pub mod api_status;
 pub mod background_tasks;
+pub mod capture;
 mod claude_schema;
 pub mod claude_transcript;
 pub mod cli_parser;
+mod codex_flags;
 mod codex_pricing;
 pub mod codex_rollout;
 mod compact_json_schema;
 pub use codex_pricing::CodexTokenPrice;
 pub mod command_builder;
-mod completion;
+pub mod completion;
 pub mod config;
 pub mod connectors;
 pub mod context_usage;
@@ -46,6 +48,8 @@ pub mod live_input;
 pub mod permissions;
 pub mod result_close;
 pub mod result_metadata;
+pub mod run_evidence;
+pub mod run_handle;
 pub mod streaming;
 pub mod structured_output;
 pub mod tool_overrides;
@@ -197,6 +201,11 @@ pub struct AgentOptions {
     pub model: Option<String>,
     /// Codex model IDs mapped to caller-supplied USD rates per million tokens.
     pub pricing: std::collections::HashMap<String, CodexTokenPrice>,
+    /// Caller-owned run identity and private producer envelope (schema 1).
+    pub attempt_id: Option<String>,
+    pub session_evidence: Option<serde_json::Value>,
+    pub billed_cost_usd: Option<f64>,
+    pub pricing_version: Option<String>,
     /// Fallback model to use when the primary model is overloaded (tool-specific)
     pub fallback_model: Option<String>,
     /// Isolation mode: 'none', 'screen', 'docker'
@@ -472,6 +481,9 @@ impl Agent {
             self.options.launch.web_access,
             self.options.resume.as_deref(),
         )?;
+        if self.options.tool == "codex" {
+            codex_flags::flags(&self.options.launch, &self.options.extra_args)?;
+        }
         let launch =
             notation::native_launch(&self.options.launch, &self.options.working_directory)?;
         let private_settings = launch.mcp_config != self.options.launch.mcp_config
@@ -599,6 +611,8 @@ impl Agent {
             overrides: self.options.tool_overrides.clone(),
             ..Default::default()
         };
+        command_options.launch.native_codex_flags =
+            codex_flags::negotiate(&self.options, &child_env, start_options.dry_run).await;
         command_options.launch.web_environment_prepared =
             self.options.launch.web_access.is_some() && !start_options.dry_run;
 
@@ -782,6 +796,8 @@ impl Agent {
             // Process output through stream if available
             // A caller's parser replaces the streamed messages too.
             let overrides = &self.options.tool_overrides;
+            let replay = handle.evidence();
+            let stdout = replay.as_deref().unwrap_or(stdout);
             let mut parsed_output = overrides.parse_output.as_ref().map(|parse| parse(stdout));
             if let (None, Some(stream)) = (&parsed_output, self.output_stream.as_mut()) {
                 stream.process(stdout);
@@ -827,7 +843,7 @@ impl Agent {
                 }
             }
 
-            let usage = match &overrides.extract_usage {
+            let mut usage = match &overrides.extract_usage {
                 Some(extract) => extract(stdout),
                 None => extract_usage_value(&self.options.tool, stdout),
             };
@@ -844,6 +860,8 @@ impl Agent {
                     || self.options.launch.json_schema_file.is_some(),
                 auth_refusal: outcome.auth_refusal,
             });
+            let [out, err] = handle.capture();
+            metadata.capture = serde_json::json!({"stdout":out,"stderr":err,"childExitCode":handle.child_exit_code});
             if self.options.tool == "codex" && !self.options.pricing.is_empty() {
                 codex_pricing::apply_estimate(
                     &mut metadata,
@@ -852,13 +870,9 @@ impl Agent {
                     stdout,
                 );
             }
-            // Codex and Claude can leave a usage limit only in their session
-            // files (hive-mind#3570)
-            let rollout_options =
-                CodexRolloutOptions::for_run_env(&self.options.extra_env, &self.options.unset_env);
-            codex_rollout::apply_codex_rollout_usage_limit(&mut metadata, &rollout_options);
-            codex_rollout::apply_codex_rollout_usage_windows(&mut metadata, &rollout_options);
-            codex_rollout::apply_codex_rollout_context_usage(&mut metadata, &rollout_options);
+            if out.dropped_records > 0 || out.truncated && replay.is_none() {
+                capture::mark_incomplete(&mut metadata, &mut usage);
+            }
             if (self.options.json || self.options.tool == "agent")
                 && is_tool_supported(&self.options.tool)
             {
@@ -868,18 +882,11 @@ impl Agent {
                     parsed_output.as_deref().unwrap_or_default(),
                 );
             }
-            claude_transcript::apply_claude_transcript_usage_limit(
-                &mut metadata,
-                &ClaudeTranscriptOptions::for_run_env(
-                    &self.options.working_directory,
-                    &self.options.extra_env,
-                    &self.options.unset_env,
-                ),
-            );
-
+            run_evidence::apply_run_facts(&mut metadata, &self.options);
             let exit_code = if handle.timed_out() {
                 metadata.success = false;
                 metadata.error_during_execution = true;
+                metadata.outcome = "interrupted".into();
                 metadata.error_type = Some("timeout".into());
                 metadata.error_message = Some("The agent exceeded its run deadline.".into());
                 metadata.exit_code = None;

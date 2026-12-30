@@ -51,6 +51,8 @@ const STRINGS: &[&str] = &[
     "model",
     "fallback-model",
     "reasoning-effort",
+    "reasoning-summary",
+    "service-tier",
     "mcp-config",
     "json-schema",
     "resume",

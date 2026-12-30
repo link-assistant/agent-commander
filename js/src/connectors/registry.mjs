@@ -240,6 +240,7 @@ function checkRoute(adapter, options) {
       `Unknown connector ${connector} for ${tool}`
     );
   }
+  checkProtocol(adapter, options);
   const remote =
     adapter.requiresEndpoint ??
     ['http', 'websocket', 'unix'].includes(adapter.transport);
@@ -260,7 +261,6 @@ function checkRoute(adapter, options) {
       `${connector} cannot use this endpoint`
     );
   }
-  checkProtocol(adapter, options);
   checkFeatures(adapter, options);
   requireFeatures(options, adapter.capabilities);
 }
@@ -280,12 +280,17 @@ function checkProtocol(adapter, options) {
   }
   if (
     (options.reasoningEffort !== undefined ||
+      options.reasoningSummary !== undefined ||
+      options.serviceTier !== undefined ||
       options.maxConcurrentThreads !== undefined) &&
-    (tool !== 'codex' || connector !== 'app-server')
+    (tool !== 'codex' ||
+      (connector !== 'app-server' &&
+        (options.maxConcurrentThreads !== undefined ||
+          !['print', 'pipe', 'file'].includes(connector))))
   ) {
     throw new ConnectorError(
       'unsupported',
-      'Codex reasoning and concurrency settings require a private app-server'
+      'Use a private app-server for concurrency or a local Codex CLI for reasoning'
     );
   }
 }

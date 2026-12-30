@@ -6,6 +6,23 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
+// Keep the embedded worker out of argv (Linux has a per-argument limit).
+const WORKER: &str = concat!(
+    include_str!("../monitor_args.py"),
+    "\n",
+    include_str!("../monitor_os.py"),
+    "\n",
+    include_str!("../monitor_evidence.py"),
+    "\n",
+    include_str!("../monitor_report.py"),
+    "\n",
+    include_str!("../monitor_timeline.py"),
+    "\n",
+    include_str!("../monitor_view.py"),
+    "\n",
+    include_str!("../monitor.py")
+);
+
 fn main() -> io::Result<ExitCode> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let args = normalize_arguments(&args).map_err(io::Error::other)?;
@@ -13,17 +30,7 @@ fn main() -> io::Result<ExitCode> {
         .args([
             "-I",
             "-c",
-            concat!(
-                include_str!("../monitor_args.py"),
-                "\n",
-                include_str!("../monitor_os.py"),
-                "\n",
-                include_str!("../monitor_evidence.py"),
-                "\n",
-                include_str!("../monitor_report.py"),
-                "\n",
-                include_str!("../monitor.py")
-            ),
+            &format!("import sys;exec(sys.stdin.buffer.read({}))", WORKER.len()),
             "--host-notation",
         ])
         .args(args)
@@ -33,6 +40,7 @@ fn main() -> io::Result<ExitCode> {
     // Keep the worker's watch mode streaming. Only private codec requests are
     // framed as JSON. Report data, help text and diagnostics pass through.
     let mut writer = child.stdin.take().expect("piped stdin");
+    writer.write_all(WORKER.as_bytes())?;
     let reader = BufReader::new(child.stdout.take().expect("piped stdout"));
     let mut output = io::stdout().lock();
     for line in reader.lines() {

@@ -1,5 +1,6 @@
 // A live, owner-only association. Never persist the native envelope, paths,
 // arguments or prompts. Diagnostics must not change the result of a launch.
+import { mainTurnFilter } from './completion.mjs';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -135,7 +136,28 @@ function identifiers(event, tool, previous) {
   };
 }
 
-export function monitorRecord(tool, pid) {
+function journal(base, kind, extra = {}) {
+  if (!process.env.AGENT_COMMANDER_HISTORY) {
+    return;
+  }
+  try {
+    const launcher =
+      kind === 'spawn'
+        ? { pid: process.pid, ...identity(process.pid) }
+        : undefined;
+    const script = fileURLToPath(
+      new URL('./monitor_timeline.py', import.meta.url)
+    );
+    execFileSync('python3', ['-I', script, '--publish-launch'], {
+      input: JSON.stringify({ ...base, kind, launcher, ...extra }),
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+  } catch {
+    // Private history is optional and never changes the child result.
+  }
+}
+
+export function monitorRecord(tool, pid, launched = false) {
   if (!tool || !pid || !['linux', 'darwin'].includes(process.platform)) {
     return;
   }
@@ -147,11 +169,20 @@ export function monitorRecord(tool, pid) {
   } catch {
     return;
   }
+  if (launched) {
+    journal(base, 'spawn');
+  }
   let previous = {},
     closed;
   const scanner = createJsonRecordScanner();
+  const current = mainTurnFilter();
   function publish(event) {
-    if (closed || !event || typeof event !== 'object') {
+    if (
+      closed ||
+      !event ||
+      typeof event !== 'object' ||
+      !current(event.native ?? event)
+    ) {
       return;
     }
     const next = identifiers(event, tool, previous);
@@ -175,6 +206,7 @@ export function monitorRecord(tool, pid) {
         { mode: 0o600, flag: 'wx' }
       );
       renameSync(`${path}.tmp`, path);
+      journal(base, 'turn', next);
       previous = next;
     } catch {
       // A read-only home disables this evidence source.
@@ -183,6 +215,9 @@ export function monitorRecord(tool, pid) {
   }
   return {
     publish,
+    exit(exitCode, signal) {
+      journal(base, 'exit', { exitCode, signal });
+    },
     write(chunk) {
       for (const event of scanner.write(chunk)) {
         if (event.type === 'json') {

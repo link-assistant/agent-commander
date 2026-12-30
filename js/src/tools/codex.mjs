@@ -1,3 +1,4 @@
+import { codexFlags } from '../codex-flags.mjs';
 import { nativeUsage } from './usage.mjs';
 import { validateWebAccess } from '../web-access.mjs';
 /**
@@ -20,7 +21,6 @@ import {
   jsonSchemaArg,
   normalizeAdditionalDirectories,
   normalizeAttachments,
-  normalizeReasoningEffort,
   resolveGateway,
 } from './launch-options.mjs';
 import { pushRepeatedFlag } from './cli-args.mjs';
@@ -130,6 +130,7 @@ export function buildArgs(options) {
   // variadic, so each path gets its own flag and a flag always follows.
   pushRepeatedFlag(args, '--image', normalizeAttachments(attachments));
 
+  args.push(...codexFlags(options));
   pushRepeatedFlag(args, '-c', configOverrides(options));
 
   if (model) {
@@ -159,20 +160,8 @@ export function buildArgs(options) {
  * @param {Object} options - buildArgs options
  * @returns {string[]} Override values, in flag order
  */
-function configOverrides({
-  reasoningEffort,
-  mcpConfig,
-  gateway,
-  webAccess,
-  workingDirectory,
-}) {
+function configOverrides({ mcpConfig, gateway, webAccess, workingDirectory }) {
   const overrides = [];
-  if (reasoningEffort) {
-    overrides.push(
-      `model_reasoning_effort=${normalizeReasoningEffort(reasoningEffort)}`
-    );
-  }
-
   if (mcpConfig !== undefined && mcpConfig !== null) {
     overrides.push(codexMcpServersOverride(mcpConfig, workingDirectory));
   }
@@ -316,6 +305,8 @@ export const codexTool = {
   supportsResume: true,
   supportsReadOnly: true, // Supports --sandbox read-only
   supportsAsk: false, // --ask-for-approval is coupled with the sandbox; not a relayable JSON handshake
+  supportsReasoningSummary: true,
+  supportsServiceTier: true,
   supportsReasoningEffort: true, // -c model_reasoning_effort=<level>
   reasoningEfforts,
   supportsMcpConfig: true, // -c mcp_servers={...}

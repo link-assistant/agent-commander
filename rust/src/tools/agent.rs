@@ -322,7 +322,14 @@ pub struct AgentUsage {
     pub reasoning_tokens: u64,
     pub cache_read_tokens: u64,
     pub cache_write_tokens: u64,
+    /// Sum of observed step costs for legacy callers. Check coverage before using it.
+    #[serde(skip)]
     pub total_cost: f64,
+    #[serde(rename = "totalCost")]
+    pub complete_cost: Option<f64>,
+    pub reported_cost: Option<f64>,
+    pub priced_steps: u64,
+    pub cost_coverage: &'static str,
     pub step_count: u64,
 }
 
@@ -338,42 +345,46 @@ pub fn extract_usage(output: &str) -> AgentUsage {
     let messages = parse_output(output);
     let mut usage = AgentUsage::default();
 
-    for msg in messages {
-        // Look for step_finish events which contain token usage
-        if msg.get("type").and_then(|t| t.as_str()) == Some("step_finish") {
-            if let Some(part) = msg.get("part") {
-                usage.step_count += 1;
-
-                if let Some(tokens) = part.get("tokens") {
-                    if let Some(input) = tokens.get("input").and_then(|v| v.as_u64()) {
-                        usage.input_tokens += input;
-                    }
-                    if let Some(output) = tokens.get("output").and_then(|v| v.as_u64()) {
-                        usage.output_tokens += output;
-                    }
-                    if let Some(reasoning) = tokens.get("reasoning").and_then(|v| v.as_u64()) {
-                        usage.reasoning_tokens += reasoning;
-                    }
-
-                    // Handle cache tokens
-                    if let Some(cache) = tokens.get("cache") {
-                        if let Some(read) = cache.get("read").and_then(|v| v.as_u64()) {
-                            usage.cache_read_tokens += read;
-                        }
-                        if let Some(write) = cache.get("write").and_then(|v| v.as_u64()) {
-                            usage.cache_write_tokens += write;
-                        }
-                    }
-                }
-
-                // Add cost from step_finish
-                if let Some(cost) = part.get("cost").and_then(|v| v.as_f64()) {
-                    usage.total_cost += cost;
-                }
-            }
+    let mut steps = std::collections::BTreeMap::new();
+    let mut anonymous = Vec::new();
+    for msg in &messages {
+        if msg["type"] != "step_finish" || !msg["part"].is_object() {
+            continue;
+        }
+        let part = &msg["part"];
+        let id = part
+            .get("id")
+            .or_else(|| msg.get("stepId"))
+            .or_else(|| msg.get("eventId"))
+            .unwrap_or_else(|| &msg["id"]);
+        if let Some(key) = super::usage::scoped_id(msg, id) {
+            steps.insert(key, part);
+        } else {
+            anonymous.push(part);
         }
     }
-
+    for part in anonymous.into_iter().chain(steps.into_values()) {
+        usage.step_count += 1;
+        let tokens = &part["tokens"];
+        usage.input_tokens += super::usage::count(tokens, super::usage::INPUT);
+        usage.output_tokens += super::usage::count(tokens, super::usage::OUTPUT);
+        usage.reasoning_tokens += super::usage::count(tokens, super::usage::REASONING);
+        usage.cache_read_tokens += super::usage::count(tokens, super::usage::CACHE_READ);
+        usage.cache_write_tokens += super::usage::count(tokens, super::usage::CACHE_WRITE);
+        if let Some(cost) = part["cost"].as_f64().filter(|c| *c >= 0.0) {
+            usage.priced_steps += 1;
+            usage.total_cost += cost;
+            usage.reported_cost = Some(usage.total_cost);
+        }
+    }
+    usage.cost_coverage = if usage.priced_steps == 0 {
+        "unknown"
+    } else if usage.priced_steps == usage.step_count {
+        usage.complete_cost = usage.reported_cost;
+        "complete"
+    } else {
+        "partial"
+    };
     usage
 }
 

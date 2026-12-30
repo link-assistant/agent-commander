@@ -25,6 +25,9 @@ pub fn apply_estimate(
         |id| Some(id.clone()),
     );
     let Some(price) = model.as_ref().and_then(|id| prices.get(id)) else {
+        if !prices.is_empty() {
+            metadata.accounting["warnings"] = serde_json::json!(["unknown-model"]);
+        }
         return;
     };
     let Some(tokens) = metadata.stream_token_usage.as_ref() else {
@@ -67,6 +70,7 @@ pub fn apply_estimate(
         .map(|(count, rate)| (count / 1_000_000.0) * rate)
         .sum();
     if total_cost_usd.is_finite() {
+        metadata.accounting["estimated"] = Value::from(total_cost_usd);
         metadata.public_pricing_estimate = Some(total_cost_usd);
         metadata.pricing_info = Some(PricingInfo {
             total_cost_usd,

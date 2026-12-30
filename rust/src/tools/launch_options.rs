@@ -7,6 +7,10 @@ use serde_json::Value;
 pub struct LaunchOptions {
     /// Native reasoning effort / variant level (`--reasoning-effort`)
     pub reasoning_effort: Option<String>,
+    pub reasoning_summary: Option<String>,
+    pub service_tier: Option<String>,
+    /// Only set after probing the selected executable.
+    pub native_codex_flags: bool,
     /// Native output token budget (`--max-output-tokens`)
     pub max_output_tokens: Option<u64>,
     /// Native sampling temperature (`--temperature`)
@@ -277,6 +281,9 @@ impl PartialEq for LaunchOptions {
     fn eq(&self, other: &Self) -> bool {
         let Self {
             reasoning_effort,
+            reasoning_summary,
+            service_tier,
+            native_codex_flags,
             max_output_tokens,
             temperature,
             mcp_config,
@@ -304,6 +311,9 @@ impl PartialEq for LaunchOptions {
         };
         same_temperature
             && reasoning_effort == &other.reasoning_effort
+            && reasoning_summary == &other.reasoning_summary
+            && service_tier == &other.service_tier
+            && native_codex_flags == &other.native_codex_flags
             && max_output_tokens == &other.max_output_tokens
             && mcp_config == &other.mcp_config
             && strict_mcp_config == &other.strict_mcp_config
@@ -452,6 +462,11 @@ pub fn check_launch_options_against(
     capabilities: &LaunchCapabilities,
 ) -> Result<(), String> {
     type Pick = fn(&LaunchCapabilities) -> bool;
+    if tool == "codex" {
+        crate::codex_flags::flags(launch, &[])?;
+    } else if launch.reasoning_summary.is_some() || launch.service_tier.is_some() {
+        return Err("Reasoning summary and service tier require Codex".into());
+    }
     if let Some(value) = launch.max_output_tokens {
         validate_max_output_tokens(value)?;
     }

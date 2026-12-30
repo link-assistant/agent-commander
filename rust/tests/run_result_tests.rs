@@ -43,6 +43,11 @@ fn start_agent_reports_activity_and_outcome() {
         assert_eq!(output.status.code(), Some(i32::from(!success)), "{result}");
         assert_eq!(result["status"], fixture["status"]);
         assert_eq!(result["success"], success);
+        assert_eq!(result["tool"], fixture["tool"]);
+        assert_eq!(result["exit_code"], 0);
+        if let Some(expected) = fixture.get("outcome") {
+            assert_eq!(&result["outcome"], expected);
+        }
         let choice = &result["choices"][0];
         assert_eq!(choice["finish_reason"], json!(success.then_some("stop")));
         let message = &choice["message"];

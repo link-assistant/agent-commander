@@ -40,6 +40,8 @@ pub(super) fn controller_options(
         docker: options.docker,
         launch: LaunchOptions {
             reasoning_effort: options.reasoning_effort,
+            reasoning_summary: options.reasoning_summary,
+            service_tier: options.service_tier,
             max_output_tokens: options.max_output_tokens,
             temperature: options.temperature,
             mcp_config: options.mcp_config,

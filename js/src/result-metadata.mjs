@@ -1,4 +1,11 @@
-import { completionState, outcomeMessages } from './completion.mjs';
+import {
+  completionState,
+  outcomeMessages,
+  mainEvents,
+  terminalError,
+  terminalEvidence,
+} from './completion.mjs';
+import { redact } from './connectors/diagnostics.mjs';
 import { estimateCodexCost } from './codex-pricing.mjs';
 import { assessBackgroundTasks } from './background-tasks.mjs';
 import { firstErrorText } from './error-text.mjs';
@@ -539,6 +546,9 @@ function publicPricingEstimate({ tool, usage, ...codexOptions }) {
     return null;
   }
 
+  if (usage.costCoverage) {
+    return null;
+  }
   const cost =
     typeof usage.totalCost === 'number'
       ? usage.totalCost
@@ -588,6 +598,67 @@ function refineRunError(
   }
 }
 
+function applyTerminalError(error, terminal, parsedOutput, plainOutput) {
+  if (
+    !error.hasError &&
+    terminal.state !== 'completed' &&
+    (terminal.state ||
+      (Array.isArray(parsedOutput) &&
+        parsedOutput.length === 0 &&
+        !plainOutput.trim()))
+  ) {
+    Object.assign(error, { hasError: true, ...terminalError(terminal.state) });
+  }
+}
+function safeError(message, diagnostics) {
+  return message ? redact(message, diagnostics).slice(0, 512) : message;
+}
+function outcomeFields(options, terminal, error, messages) {
+  const failedAfterResult = error.hasError && terminal.state === 'completed';
+  return {
+    outcome:
+      (failedAfterResult ? 'failed' : terminal.state) ??
+      (error.hasError
+        ? error.errorType === 'incomplete_stream'
+          ? 'incomplete'
+          : 'failed'
+        : 'unknown'),
+    errorMessage: safeError(error.message, options.diagnostics),
+    terminalEvent:
+      failedAfterResult && messages.at(-1)?.type === 'error'
+        ? 'error'
+        : terminal.event,
+    stage: options.stage ?? 'execution',
+    attemptId:
+      messages.findLast((m) => m.attemptId)?.attemptId ??
+      options.attemptId ??
+      null,
+  };
+}
+function validBilledCost(cost) {
+  return Number.isFinite(cost) && cost >= 0 ? cost : null;
+}
+function accountingFields(options, observed, estimate, anthropicTotalCostUSD) {
+  const { tool, pricing, model, usage = {} } = options;
+  const reported =
+    usage?.reportedCost ?? usage?.totalCost ?? anthropicTotalCostUSD;
+  return {
+    currency: 'USD',
+    coverage:
+      usage?.costCoverage ??
+      (Number.isFinite(reported) ? 'complete' : 'unknown'),
+    reported,
+    billed: validBilledCost(options.billedCostUSD),
+    estimated: tool === 'codex' ? estimate : null,
+    model: observed.observedModel,
+    pricingVersion: options.pricingVersion ?? null,
+    warnings:
+      pricing && !pricing[observed.observedModel ?? model]
+        ? ['unknown-model']
+        : [],
+  };
+}
+
 /**
  * Build stable, caller-facing metadata from tool-specific agent output.
  * @param {Object} options - Metadata inputs
@@ -629,9 +700,10 @@ export function buildNormalizedResultMetadata(options) {
     plainOutput,
     toolConfig,
   });
-  const messages = allMessages.filter((event) => !event?.parent_tool_use_id);
+  const messages = mainEvents(allMessages);
   const usageLimit = detectUsageLimit({ plainOutput, messages, tool });
-  const completed = completionState(tool, messages) === 'completed';
+  const terminal = terminalEvidence(tool, messages);
+  const completed = terminal.state === 'completed';
   // Stopping a process after its completed result is the caller's own
   // signal, not the tool's verdict (hive-mind#3015 interpretClaudeExitCode).
   const exitForgiven = terminatedAfterResult && completed;
@@ -642,6 +714,7 @@ export function buildNormalizedResultMetadata(options) {
     messages: outcomeMessages(tool, messages),
     toolConfig,
   });
+  applyTerminalError(error, terminal, parsedOutput, plainOutput);
   const background = assessBackgroundTasks({
     messages: allMessages,
     output: plainOutput,
@@ -672,6 +745,7 @@ export function buildNormalizedResultMetadata(options) {
     tool,
     exitCode,
     signal,
+    ...outcomeFields(options, terminal, error, messages),
     success:
       (exitCode === 0 || exitForgiven) &&
       !usageLimit.reached &&
@@ -689,6 +763,12 @@ export function buildNormalizedResultMetadata(options) {
     usageWindows: extractUsageWindows(messages),
     contextUsage: extractContextUsage(allMessages),
     anthropicTotalCostUSD,
+    accounting: accountingFields(
+      options,
+      observed,
+      estimate,
+      anthropicTotalCostUSD
+    ),
     publicPricingEstimate: estimate,
     pricingInfo: pricingInfoFor(tool, estimate),
     resultSummary: extractResultSummary({ messages, plainOutput }),
@@ -704,7 +784,6 @@ export function buildNormalizedResultMetadata(options) {
     subAgentCalls: extractSubAgentCalls(allMessages),
     errorDuringExecution: error.hasError,
     errorType: error.errorType,
-    errorMessage: error.message,
     ...extractApiErrorDetails(messages, authRefusal),
     runningBackgroundTasks: background.runningBackgroundTasks,
     backgroundTasksStopped: background.backgroundTasksStopped,

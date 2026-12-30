@@ -1,0 +1,237 @@
+"""Terminal view and safe process labels. No rendering of raw argv or environment."""
+import textwrap
+import itertools
+
+TERMINALS = {'warp', 'warpterminal', 'terminal', 'iterm2', 'kitty', 'alacritty',
+             'wezterm-gui', 'gnome-terminal-server', 'konsole', 'tmux', 'tmux: server',
+             'screen', 'xterm', 'ghostty', 'windows terminal'}
+COMMANDS = {'exec', 'run', 'app-server', 'daemon', 'pid-update-loop', 'update-loop',
+            'serve', 'server', 'attach', 'mcp', 'mcp-server', 'acp', 'resume', 'fork',
+            'proxy', 'start', 'status', 'stop', 'restart', 'web'}
+ROLES = {'daemon': 'managed server', 'supervisor': 'updater', 'cli': 'agent CLI',
+         'client': 'attached client', 'helper': 'non-agent helper', 'executor': 'shell/runtime'}
+
+
+def label(value):
+    # Prevent terminal control sequences, newline injection and accidental
+    # framing of an RPC request back to either host.
+    return re.sub(r'[^a-zA-Z0-9._+:/() -]', '?', str(value or 'unknown'))[:96]
+
+
+def safe_invocation(row, args):
+    if not args or not args[0]:
+        return
+    first = Path(args[0]).name
+    name = label(first) if re.fullmatch(r'[-.\w+]{1,64}', first) else '[omitted]'
+    shown = [name]
+    script = row.get('_scriptIndex')
+    hidden = False
+    value = False
+    for i, arg in enumerate(args[1:49], 1):
+        if hidden:
+            shown.append('[omitted]')
+        elif value:
+            shown.append('unix://' if value == '--listen' and arg == 'unix://' else '[omitted]')
+            value = False
+        elif script == i:
+            shown.append(label(Path(arg).name))
+        elif first.lstrip('-') in ('bash', 'sh', 'zsh', 'fish', 'dash') and re.fullmatch('-[il]*c', arg):
+            shown.append(arg)
+            hidden = True
+        elif row.get('tool') and (arg in SWITCHES | COMMANDS or arg == '--managed-daemon'):
+            shown.append(arg)
+        elif row.get('tool') and arg in VALUES | CODEX_VALUES:
+            shown.append(arg)
+            value = arg
+        else:
+            shown.append('[omitted]')
+            hidden = True
+    if len(args) > 49:
+        shown.append(f'[{len(args)-49} more omitted]')
+    row['_safeArgv'] = shown
+
+
+def view_fields(node, row, parent, local):
+    image = row.get('_image')
+    node['executable'] = label(image.name) if image else None
+    node['package'] = row.get('_package') if row.get('executableEvidence') == 'package' else None
+    node['argv'] = row.get('_safeArgv', [])
+    node['parentName'] = label(parent['name']) if parent and node['parentState'] != 'generation gap' else None
+    node['startedAt'] = row.get('_created')
+    if local:
+        node['paths'] = {k: os.path.normpath(v) for k, v in
+                         (('cwd', row.get('_cwd')), ('executable', image), ('home', row.get('_home')),
+                          ('script', row.get('_script'))) if v and Path(v).is_absolute()}
+
+
+def diagnostic_roots(rows, included, report, args):
+    if args.root:
+        return
+    if not args.pid and not args.tool and not args.name:
+        included.update(r['pid'] for r in rows.values() if r['name'].lower() in TERMINALS)
+    # A denied login breaks generation verification, but the OS boundary
+    # can still provide context. Never convert these hints into parent edges.
+    for row in report:
+        seen = set()
+        while row and row['pid'] not in seen:
+            seen.add(row['pid'])
+            if row['name'].lower() in TERMINALS:
+                included.add(row['pid'])
+            parent = rows.get(row['ppid'])
+            if parent and row.get('start') and float(born(parent)) > float(born(row)):
+                break
+            row = parent
+    # Follow verified local peers without turning a socket into a parent.
+    pending = list(included)
+    while pending:
+        for peer in rows[pending.pop()].get('peers', ()):
+            if peer not in included:
+                included.add(peer)
+                pending.append(peer)
+
+
+def walk_nodes(nodes):
+    children = defaultdict(list)
+    for row in nodes:
+        children[row['ppid'] if row['parentState'] == 'visible' else None].append(row)
+    seen = set()
+    for root in children[None] + nodes:
+        pending = [(root, 0)]
+        while pending:
+            node, depth = pending.pop()
+            if node['pid'] not in seen:
+                seen.add(node['pid'])
+                yield node, depth
+                pending.extend((c, depth+1) for c in reversed(children[node['pid']]))
+
+
+def id_lines(node, retained):
+    for item in node.get('associations', []) + node.get('retained', []):
+        if item['activity'] in ('requested', 'inferred'):
+            continue
+        ids = ' '.join(f'{field}={item[field]}' for field in ('sessionId', 'threadId', 'turnId')
+                       if item.get(field))
+        if not ids:
+            continue
+        if item['activity'] == 'historical':
+            key = (node.get('instance'), ids)
+            if key in retained:
+                continue
+            retained.add(key)
+            group = 'retained'
+        else:
+            group = 'current' if not node.get('ambiguous') else 'conflicting'
+        yield f"{group} {ids} ({item['source']})"
+
+
+def process_lines(node, depth, retained, why):
+    name = label(node['name'])
+    role = ROLES.get(node['role'], node['role'])
+    if name.lower() in TERMINALS:
+        role = 'terminal/multiplexer'
+    yield '  ' * min(8, depth) + ('+- ' if depth else '') + f"{name} [{node['pid']}] {role}"
+    parent = node.get('parentName') or 'unknown'
+    yield f"parent {parent} [{node['ppid']}] {node['parentState']}"
+    yield f"original launcher {node.get('originalLauncher', 'unknown')}"
+    yield 'argv ' + (' '.join('[omitted]' if arg == '[omitted]' else f'[{arg}]'
+                              for arg in node['argv']) or 'unknown')
+    yield (f"image {node['executable'] or 'unknown'} package {node['package'] or 'unknown'} "
+           f"script {label(node.get('launcher'))} ({node.get('executableEvidence', 'OS')})")
+    when = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(node['startedAt'])) if node['startedAt'] else 'unknown'
+    yield f"{when} elapsed {node['uptime']}s start={node['start']} boot={node.get('hostBoot')}"
+    yield f"protection {node['maintenance']['reason']}"
+    if node.get('unavailable'):
+        yield node['unavailable']
+    if node.get('binding'):
+        yield f"binding {node['binding']['status']} / {node['binding']['native']}"
+    if node.get('reparented'):
+        yield f"reparented from [{node['previousPpid']}]"
+    if why:
+        yield why['reason']
+        for field in ('lastOwner', 'lastClient', 'lastTurn', 'restartSource'):
+            if why[field]:
+                yield f'{field} {why[field]}'
+    for key, value in node.get('paths', {}).items():
+        yield f'{key} {ascii(value)}'
+    yield from id_lines(node, retained)
+
+
+def human_view(graph, width):
+    width = max(40, width)
+    left = (width - 3) * 3 // 5
+    right = width - 3 - left
+    nodes = graph['nodes']
+    names = {n['pid']: label(n['name']) for n in nodes}
+    timeline = graph['timeline']
+    coverage = graph['coverage']
+    def wrapped(lines, size):
+        for line in lines:
+            yield from textwrap.wrap(line, size, subsequent_indent='  ', break_on_hyphens=False)
+    def show(line):
+        print(*wrapped([line], width), sep='\n')
+    show(f"Coverage {'complete' if coverage['complete'] else 'partial'} | {len(nodes)} selected / "
+         f"{coverage['processes']['enumerated']} enumerated | sockets {coverage['sockets']['visibility']}")
+    show(f"Verified connections {timeline['connections']} | listeners {timeline['listeners']} | "
+         f"unresolved endpoints {timeline['unresolved']}")
+    show('Observation start %.3f | dropped %d | gaps %d' %
+         (timeline['observationStart'], timeline['dropped'], timeline['gaps']))
+    if timeline['coldStart'] or timeline['gaps'] or timeline['dropped']:
+        show('Cold start or recording gap. Earlier launches unknown. Use --record FILE --watch 2 in a private directory.')
+    if timeline['denied'] or coverage['sockets']['visibility'] == 'partial':
+        show('Partial visibility. Check same-user procfs or lsof access and OS privacy permissions.')
+    show('Arguments in brackets. Values, prompts and unknown arguments omitted. Use --human --pid N to focus.')
+    show('Oldest unexplained survivor ' + (timeline['oldestUnexplained'] or 'unknown'))
+    edges = defaultdict(list)
+    for edge in graph['edges']:
+        edges[edge['node']['pid']].append(edge)
+    reasons = {s['node']: s for s in timeline['survivors'] if s['node']}
+    retained = set()
+    def columns(a, b):
+        for x, y in itertools.zip_longest(wrapped(a, left), wrapped(b, right), fillvalue=''):
+            print(f'{x:<{left}} | {y}'.rstrip())
+    columns(['OS parent forest'], ['Network / sockets'])
+    for node, depth in walk_nodes(nodes):
+        pid = node['pid']
+        role = ROLES.get(node['role'], node['role'])
+        if node['name'].lower() in TERMINALS:
+            role = 'terminal/multiplexer'
+        counts = Counter(edge['relation'] for edge in edges[pid])
+        summary = ', '.join(f'{n} {k}' for k, n in counts.items()) or node['transport']
+        columns(['  ' * min(depth, 8) + ('+- ' if depth else '') +
+                 f"{label(node['name'])} [{pid}] {role}"], [f'[{pid}] {summary}'])
+    columns(['Process evidence'], ['Direction and peers'])
+    for node, depth in walk_nodes(nodes):
+        pid = node['pid']
+        connections = Counter()
+        for e in edges[pid]:
+            peer = (e['peer'] or {}).get('pid')
+            target = f"{names.get(peer, 'unknown')} [{peer}]" if peer else e['relation']
+            connections[f"{e['direction']} {e['transport']} {target} ({e['evidence']})"] += 1
+        network = [f"[{pid}] {count} x {key}" for key, count in connections.items()]
+        columns(process_lines(node, depth, retained, reasons.get(generation(node))),
+                network or [f"[{pid}] {node['transport']}"])
+    show('Launch and service causes')
+    causal = defaultdict(list)
+    for link in timeline['links']:
+        if link['kind'] in ('spawn', 'fork', 'create', 'reuse', 'restart', 'request', 'lease', 'handoff'):
+            causal[link['target']].append(link)
+    for survivor in timeline['survivors']:
+        show(f"{survivor['node'] or 'unknown'} {survivor['reason']}")
+        seen = set()
+        pending = [(survivor['node'], 1)]
+        while pending:
+            key, depth = pending.pop()
+            if key in seen:
+                continue
+            seen.add(key)
+            prefix = '  ' * min(depth, 6) + '+- '
+            if not causal[key]:
+                show(prefix + 'earlier cause unknown')
+            for link in causal[key]:
+                show(f"{prefix}{link['kind']} via {link['relation']} {link['source']} ({link['confidence']})")
+                pending.append((link['source'], depth+1))
+    show('Causal timeline | observed parents and sockets do not establish launch or request routing')
+    for e in timeline['events']:
+        refs = ' '.join(f'{k}={v}' for k, v in e.items() if k not in
+                        ('at', 'source', 'kind', 'confidence', 'node', 'id'))
+        show(f"{e['at']:.3f} {e['node']} {e['kind']} {refs} ({e.get('source')} / {e.get('confidence')})")

@@ -1,3 +1,4 @@
+import { supportsCodexFlags } from '../codex-flags.mjs';
 import { execFile } from 'node:child_process';
 import { access, constants } from 'node:fs/promises';
 import { isAbsolute, delimiter, resolve } from 'node:path';
@@ -17,7 +18,12 @@ export function redact(text, options = {}) {
   const credentials = Object.entries(options.env ?? {})
     .filter(([key]) => /TOKEN|SECRET|PASSWORD|API_KEY|AUTHORIZATION/i.test(key))
     .map(([, value]) => value);
-  for (const value of [options.token, ...credentials]) {
+  for (const value of [
+    options.token,
+    options.diagnosticPrompt,
+    options.diagnosticSystemPrompt,
+    ...credentials,
+  ]) {
     if (value && safe.includes(value)) {
       safe = safe.replaceAll(value, '[redacted]');
     }
@@ -33,7 +39,11 @@ export function redact(text, options = {}) {
 
 export function diagnostic(error, options) {
   const code = error?.code ?? error?.cause?.code;
-  const message = redact(error?.message ?? error, options);
+  const message = redact(error?.message ?? error, {
+    ...options,
+    diagnosticPrompt: options?.prompt,
+    diagnosticSystemPrompt: options?.systemPrompt,
+  });
   if (message.includes('PTY support is unavailable')) {
     return new ConnectorError('dependency', message);
   }
@@ -159,7 +169,10 @@ export async function inspectBinary(options, adapter) {
   if (!(adapter.needsBinary ?? adapter.transport === 'stdio')) {
     return;
   }
-  options.version = parseToolVersion(await inspect(options, ['--version']));
+  const version = await inspect(options, ['--version']);
+  options.version = parseToolVersion(version);
+  options.nativeCodexFlags =
+    options.tool === 'codex' && supportsCodexFlags(version);
   options.help = await inspect(options, ['--help']);
   options.subHelp = '';
   const name = { codex: 'exec', opencode: 'run' }[options.tool];

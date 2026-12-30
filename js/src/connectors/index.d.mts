@@ -56,6 +56,8 @@ export interface ConnectorOptions {
   protocol?: string;
   transport?: string;
   reasoningEffort?: string;
+  reasoningSummary?: 'auto' | 'concise' | 'detailed' | 'none';
+  serviceTier?: 'default' | 'flex' | 'fast' | 'ultrafast';
   endpoint?: string;
   executable?: string;
   workingDirectory?: string;

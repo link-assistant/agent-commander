@@ -1,3 +1,4 @@
+import { RecordWindow } from './capture.mjs';
 /**
  * Close a process that lingers after its final result (hive-mind#1280, #3015).
  *
@@ -37,21 +38,23 @@ export function waitingForInput(messages, output) {
  */
 export function createStdoutMessageReader(readStdout) {
   const scanner = createJsonRecordScanner();
-  const messages = [];
+  const messages = new RecordWindow();
   let scanned = 0;
   return () => {
     const stdout = readStdout() || '';
     if (stdout.length > scanned) {
       for (const event of scanner.write(stdout.slice(scanned))) {
         if (event.type === 'json') {
-          messages.push(
-            ...(Array.isArray(event.value) ? event.value : [event.value])
-          );
+          for (const item of Array.isArray(event.value)
+            ? event.value
+            : [event.value]) {
+            messages.push(item);
+          }
         }
       }
       scanned = stdout.length;
     }
-    return messages;
+    return messages.items;
   };
 }
 
@@ -63,7 +66,13 @@ export function createStdoutMessageReader(readStdout) {
  */
 export function hasFinalResult(tool, messages) {
   const state = completionState(tool, messages);
-  return state === 'completed' || state === 'failed';
+  return [
+    'completed',
+    'failed',
+    'cancelled',
+    'interrupted',
+    'no-work',
+  ].includes(state);
 }
 
 /**

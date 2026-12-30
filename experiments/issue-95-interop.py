@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as work:
             run(writer, 'export', 'opencode', source, output)
             assert json.loads(run(reader, 'import', output, '@.json')) == expected
             print(f'{writer[0]} -> {reader[0]} {fmt} OK')
-    standalone = [['node', ROOT / 'js/node_modules/@link-assistant/conversation/bin/conversation.js']]
+    standalone = [['node', ROOT / 'js/src/vendor/conversation/bin/conversation.js']]
     if os.environ.get('CONVERSATION_RUST_BIN'):
         standalone.append([os.environ['CONVERSATION_RUST_BIN']])
     for i, cli in enumerate(standalone):

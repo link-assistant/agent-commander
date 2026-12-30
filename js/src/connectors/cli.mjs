@@ -30,6 +30,8 @@ const flags = {
     'format',
     'check-config',
     'reasoning-effort',
+    'reasoning-summary',
+    'service-tier',
     'endpoint',
     'token-env',
     'username',

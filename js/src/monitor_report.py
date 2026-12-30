@@ -64,7 +64,8 @@ def diagnostics(row, sessions):
     if row.get('tool'):
         row['binding'] = dict(source=BINDINGS[canonical(row['tool'])],
                               mode=row.get('request', row['role']),
-                              status='conflict' if row.get('ambiguous') else
+                              status='unavailable' if identity_unknown(row) else
+                              'conflict' if row.get('ambiguous') else
                               'bound' if bound else row.get('missing', 'absent'),
                               native=row.get('nativeBinding', 'not requested'),
                               supply='--sessions with tool, pid, start, hostBoot and full sessionId')
@@ -118,6 +119,8 @@ def forest(report, rows, args, previous):
     included = {row['pid'] for row in report}
     if args.root in rows:
         included.add(args.root)
+    if getattr(args, 'diagnose', False):
+        diagnostic_roots(rows, included, report, args)
     children = defaultdict(list)
     for row in rows.values():
         children[row['ppid']].append(row)
@@ -129,7 +132,8 @@ def forest(report, rows, args, previous):
                 included.add(child['pid'])
                 pending.append(child['pid'])
     if not args.root:
-        for row in report:
+        for pid in list(included):
+            row = rows[pid]
             included.update(p['pid'] for p in ancestors(row, rows))
     nodes = []
     for pid in sorted(included):
@@ -158,23 +162,42 @@ def forest(report, rows, args, previous):
         old = (previous or {}).get(pid)
         if old and identity(old) == identity(row) and old['ppid'] != row['ppid']:
             node_data.update(reparented=True, previousPpid=old['ppid'])
+        if getattr(args, 'diagnose', False):
+            view_fields(node_data, row, parent, args.local_detail)
         nodes.append(node_data)
     return nodes
 
 
+def identity_unknown(row):
+    return ('unverifiableIdentity' in row.get('evidenceWarnings', ()) or
+            row.get('executableEvidence') in ('unverified', 'name-only', 'inaccessible', 'unknown-wrapper'))
+
+
+def evidence_counts(report):
+    evidence = Counter(missingBinding=0, missingProvider=0, conflictingIdentities=0,
+                       unverifiableIdentity=0, malformed=0, stale=0, unreadable=0)
+    for row in report:
+        reasons = set(row.get('evidenceWarnings', ()))
+        if identity_unknown(row):
+            reasons.add('unverifiableIdentity')
+        elif row.get('ambiguous'):
+            reasons.add('conflictingIdentities')
+        if row.get('missing'):
+            reasons.add('missingBinding')
+        evidence.update(reasons)
+    return dict(evidence)
+
+
 def coverage(rows, report, edges):
     processes = dict(getattr(rows, 'counts', dict(enumerated=len(rows), validated=len(rows))))
-    evidence = Counter(missingProvider=0, conflictingIdentities=0, malformed=0, stale=0, unreadable=0)
+    report = list({row['pid']: row for row in report}.values())
+    evidence = evidence_counts(report)
     sockets = Counter(observed=len(edges), confirmed=0, unresolvedType=0, unresolvedPeer=0, denied=0)
-    for row in rows.values():
-        if row.get('ambiguous'):
-            evidence['conflictingIdentities'] += 1
-        if row.get('missing'):
-            evidence['missingProvider'] += 1
-        evidence.update(row.get('evidenceWarnings', []))
-        sockets.update(row.get('_warnings', []))
+    for row in report:
+        reasons = set(row.get('_warnings', ()))
         if 'descriptors' in row.get('unavailable', ''):
-            sockets['denied'] += 1
+            reasons.add('denied')
+        sockets.update(reasons)
     for edge in edges:
         sockets['unresolvedType'] += int(edge['transport'] == 'unknown')
         sockets['unresolvedPeer'] += int(bool(edge.get('uncertainty')))
@@ -185,7 +208,9 @@ def coverage(rows, report, edges):
                      ('enumerated', 'validated', 'exited', 'departed', 'observed', 'confirmed'))
     sockets['visibility'] = ('not sampled' if not report else 'partial' if any(
         row.get('unavailable') or row.get('_warnings') for row in report) else 'observed')
-    return dict(complete=not incomplete, selected=len(report), processes=processes,
+    host = dict(processes=processes, launches=dict(records), evidence=evidence_counts(rows.values()))
+    return dict(complete=not incomplete and sockets['visibility'] != 'partial',
+                selected=len(report), processes=processes, host=host,
                 sockets=dict(sockets), evidence=dict(evidence), launches=dict(records))
 
 
@@ -223,6 +248,8 @@ def graph_report(args, rows, report, sources, previous):
         graph['sources'] = [{k: v for k, v in s.items() if k in
                              ('pid', 'start', 'hostBoot', 'direct', 'observed', 'spawned', 'descendants')}
                             for s in sources]
+    if getattr(args, 'diagnose', False):
+        timeline(graph, rows, args, previous)
     return graph
 
 

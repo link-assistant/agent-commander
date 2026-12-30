@@ -1,5 +1,6 @@
 // One-shot and continuous native clients use argv arrays, never shell strings.
 // The existing autonomous-launch defaults do not apply to an explicit connector.
+import { codexFlags } from '../codex-flags.mjs';
 export const agyTools = ['agy', 'antigravity'];
 export const allTools = [
   'claude',
@@ -246,6 +247,10 @@ function checkSession(options) {
 
 function checkSessionFlags(options) {
   if (options.tool === 'codex') {
+    const flags = codexFlags(options);
+    for (let i = 0; i < flags.length; i += 2) {
+      requiredFlag(`${options.subHelp}\n${options.help}`, flags[i]);
+    }
     return;
   }
   const flags = [];
@@ -333,6 +338,15 @@ function checkHosting(options) {
 }
 
 export function configure(options) {
+  if (
+    options.privateInput &&
+    (['background', 'print'].includes(options.connector) ||
+      (agyTools.includes(options.tool) && options.connector !== 'stream-json'))
+  ) {
+    unsupported(
+      'This route sends input in argv. Choose an advertised stdin or stream-json connector for private input.'
+    );
+  }
   for (const key of [
     'sessionId',
     'resume',
@@ -524,7 +538,7 @@ export function launchArgs(options, format, text, attachments) {
   const { tool, model, endpoint, subHelp } = options;
   const args = [];
   if (tool === 'codex') {
-    args.push('exec');
+    args.push('exec', ...codexFlags(options));
     addCodex(args, options);
   } else {
     if (tool === 'opencode') {

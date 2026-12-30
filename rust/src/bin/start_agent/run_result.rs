@@ -251,7 +251,9 @@ impl Activity {
 pub fn response(result: &AgentResult) -> Value {
     let mut activity = Activity::default();
     let metadata = &result.metadata;
-    for event in result.parsed_output.as_deref().unwrap_or_default() {
+    for event in agent_commander::completion::main_events(
+        result.parsed_output.as_deref().unwrap_or_default(),
+    ) {
         match metadata.tool.as_str() {
             "opencode" | "agent" => activity.step(event),
             "codex" if event["method"].is_string() => {
@@ -278,6 +280,16 @@ pub fn response(result: &AgentResult) -> Value {
     json!({
         "success": success,
         "status": if !metadata.success { "failed" } else if success { "settled" } else { "no_work" },
+        "outcome": if metadata.success && !work { "no-work" } else { metadata.outcome.as_str() },
+        "tool": metadata.tool,
+        "stage": metadata.stage,
+        "attempt_id": metadata.attempt_id,
+        "terminal_event": metadata.terminal_event,
+        "exit_code": metadata.exit_code,
+        "signal": metadata.signal,
+        "error_message": metadata.error_message,
+        "usage": metadata.stream_token_usage,
+        "accounting": metadata.accounting,
         "session_id": metadata.session_id,
         "error_type": metadata.error_type,
         "choices": [{

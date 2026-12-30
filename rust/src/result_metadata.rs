@@ -39,6 +39,18 @@ pub struct ResultMetadata {
     /// Signal that ended the process (`SIGTERM`, `SIGKILL`, ...), if any
     pub signal: Option<String>,
     pub success: bool,
+    #[serde(default)]
+    pub outcome: String,
+    #[serde(default)]
+    pub terminal_event: Option<String>,
+    #[serde(default)]
+    pub attempt_id: Option<String>,
+    #[serde(default)]
+    pub stage: String,
+    #[serde(default)]
+    pub accounting: Value,
+    #[serde(default)]
+    pub capture: Value,
     /// The caller stopped the process after its final result
     pub terminated_after_result: bool,
     pub session_id: Option<String>,
@@ -646,6 +658,9 @@ fn extract_session_id(explicit_session_id: Option<String>, messages: &[Value]) -
 }
 
 fn public_pricing_estimate(tool: &str, usage: Option<&Value>) -> Option<f64> {
+    if usage?.get("costCoverage").is_some() {
+        return None;
+    }
     if tool != "agent" && tool != "opencode" {
         return None;
     }
@@ -661,9 +676,7 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
         || parse_json_messages(options.plain_output),
         <[Value]>::to_vec,
     );
-    let messages: Vec<_> = all_messages
-        .iter()
-        .filter(|event| event["parent_tool_use_id"].is_null())
+    let messages: Vec<_> = crate::completion::main_events(&all_messages)
         .cloned()
         .collect();
     let signal = options
@@ -689,11 +702,18 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
         options.plain_output,
         outcome_messages(options.tool, &messages),
     );
-    if !execution_error.has_error && completion == Some("incomplete") {
+    let terminal = completion.or_else(|| {
+        (options.parsed_output.is_some()
+            && messages.is_empty()
+            && options.plain_output.trim().is_empty())
+        .then_some("incomplete")
+    });
+    if let Some(state) = terminal.filter(|s| *s != "completed" && !execution_error.has_error) {
+        let (code, message) = crate::completion::terminal_error(state);
         execution_error = ExecutionError {
             has_error: true,
-            error_type: Some("incomplete_stream".into()),
-            message: Some("Process exited before the native completion event".into()),
+            error_type: Some(code),
+            message: Some(message),
         };
     }
     let background = assess_background_tasks(
@@ -728,7 +748,44 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
     let (observed_models, observed_model) = extract_observed_models(&all_messages);
     let api = extract_api_error_details(&messages, options.auth_refusal.as_ref());
 
+    let usage = options.usage.as_ref();
+    let reported = usage
+        .and_then(|u| {
+            u["reportedCost"]
+                .as_f64()
+                .or_else(|| u["totalCost"].as_f64())
+        })
+        .or_else(|| {
+            first_number(
+                &messages,
+                &["total_cost_usd", "totalCostUsd", "anthropicTotalCostUSD"],
+            )
+        });
     ResultMetadata {
+        outcome: terminal
+            .filter(|state| *state != "completed" || !execution_error.has_error)
+            .unwrap_or(if execution_error.has_error {
+                "failed"
+            } else {
+                "unknown"
+            })
+            .into(),
+        terminal_event: if execution_error.has_error
+            && messages.last().is_some_and(|m| m["type"] == "error")
+        {
+            Some("error".into())
+        } else {
+            crate::completion::terminal_event(options.tool, &messages)
+        },
+        stage: "execution".into(),
+        attempt_id: messages
+            .iter()
+            .rev()
+            .find_map(|m| m["attemptId"].as_str())
+            .map(str::to_owned),
+        capture: Value::Null,
+        accounting: json!({"currency":"USD","reported":reported,"billed":null,"estimated":null,"pricingVersion":null,"warnings":[],"model":observed_model,
+            "coverage":usage.and_then(|u|u["costCoverage"].as_str()).unwrap_or_else(|| if reported.is_some() {"complete"}else{"unknown"})}),
         tool: options.tool.to_string(),
         exit_code: Some(options.exit_code),
         signal,
@@ -765,7 +822,10 @@ pub fn build_normalized_result_metadata(options: BuildMetadataOptions<'_>) -> Re
         sub_agent_calls: extract_sub_agent_calls(&all_messages),
         error_during_execution: execution_error.has_error,
         error_type: execution_error.error_type,
-        error_message: execution_error.message,
+        error_message: execution_error
+            .message
+            .as_deref()
+            .map(crate::run_evidence::safe_error),
         api_error: api.api_error,
         api_error_status: api.api_error_status,
         api_retry_status: api.api_retry_status,

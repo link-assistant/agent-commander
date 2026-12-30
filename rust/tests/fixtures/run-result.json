@@ -84,5 +84,15 @@
       {"event":"result","result":{"status":"SUCCESS","response":"Done"}}
     ],
     "calls":[["a","read",{"path":"x"},"completed","ok"]]
+  },
+  {
+    "tool":"codex", "status":"failed", "outcome":"interrupted", "content":"",
+    "events":[{"type":"turn.started","attemptId":"fresh"},{"type":"turn.interrupted","attemptId":"fresh"},{"type":"item.completed","attemptId":"old","item":{"type":"agent_message","text":"stale"}}],
+    "calls":[]
+  },
+  {
+    "tool":"pi", "status":"failed", "outcome":"cancelled", "content":"",
+    "events":[{"type":"agent_end","messages":[{"role":"assistant","stopReason":"aborted"}]}],
+    "calls":[]
   }
 ]

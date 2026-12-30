@@ -70,7 +70,7 @@ Common options:
 - `--tool-env <KEY=VALUE>`: add an environment variable to the native tool process, repeatable
 - `--tool-arg <arg>`: append a raw native tool argument, repeatable
 - `--skip-default-safety-flags`: suppress default autonomous safety bypass flags, including Qwen/Gemini `--yolo`
-- `--reasoning-effort <level>`: native reasoning effort (claude `--effort`, codex `model_reasoning_effort`, opencode `--variant`)
+- `--reasoning-effort <level>`: native reasoning effort (claude `--effort`, codex `--effort` with legacy configuration fallback, opencode `--variant`)
 - `--max-output-tokens <count>` for Claude Code and OpenCode
 - `--temperature <number>` for `@link-assistant/agent`
 - `--mcp-config <path|lino|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)

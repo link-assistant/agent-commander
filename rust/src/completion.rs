@@ -1,18 +1,105 @@
 //! Native terminal events, independent of process exit status.
 use serde_json::Value;
+fn special(value: &str) -> Option<&'static str> {
+    match value.to_ascii_lowercase().as_str() {
+        "aborted" | "cancelled" | "canceled" | "turn.cancelled" => Some("cancelled"),
+        "turn.interrupted" | "interrupted" => Some("interrupted"),
+        "input_required" | "waiting_for_input" | "permission_request" | "control_request" => {
+            Some("waiting")
+        }
+        "no_work" | "no-work" => Some("no-work"),
+        _ => None,
+    }
+}
+
+pub(crate) fn child_event(frame: &Value) -> bool {
+    !frame["parent_tool_use_id"].is_null()
+        || !frame["parentSessionID"].is_null()
+        || !frame["subagentId"].is_null()
+}
+
+pub(crate) fn starts_attempt(frame: &Value) -> bool {
+    matches!(
+        frame["type"].as_str(),
+        Some("turn.started" | "step_start" | "init" | "agent_start")
+    )
+}
+
+pub fn main_events(messages: &[Value]) -> impl DoubleEndedIterator<Item = &Value> {
+    let main = messages.iter().filter(|m| !child_event(m));
+    let attempt = main
+        .clone()
+        .rev()
+        .filter(|m| starts_attempt(m))
+        .find_map(|m| m["attemptId"].as_str())
+        .or_else(|| main.clone().rev().find_map(|m| m["attemptId"].as_str()));
+    let active = main.filter(move |m| {
+        attempt.is_none() || m["attemptId"].is_null() || m["attemptId"].as_str() == attempt
+    });
+    let turn = active
+        .clone()
+        .rev()
+        .filter(|m| m["type"] == "turn.started")
+        .find_map(|m| m["turn_id"].as_str());
+    active
+        .filter(move |m| turn.is_none() || m["turn_id"].is_null() || m["turn_id"].as_str() == turn)
+}
+
+pub fn terminal_error(state: &str) -> (String, String) {
+    match state {
+        "incomplete" => (
+            "incomplete_stream".into(),
+            "Process exited before the native completion event".into(),
+        ),
+        "failed" => ("terminal_failure".into(), "Native turn failed".into()),
+        _ => (state.into(), format!("Native turn {state}")),
+    }
+}
+
+pub fn terminal_event(tool: &str, messages: &[Value]) -> Option<String> {
+    main_events(messages)
+        .rev()
+        .find(|m| {
+            completion_state(tool, std::slice::from_ref(*m)).is_some()
+                || m["method"] == "turn/completed"
+        })
+        .and_then(|m| {
+            m.get("type")
+                .or_else(|| m.get("event"))
+                .or_else(|| m.get("method"))
+        })
+        .and_then(Value::as_str)
+        .filter(|s| {
+            s.len() <= 48
+                && s.chars()
+                    .all(|c| c.is_ascii_alphabetic() || "_./-".contains(c))
+        })
+        .map(str::to_owned)
+}
+
 pub fn completion_state(tool: &str, messages: &[Value]) -> Option<&'static str> {
     if let Some(state) = protocol_completion(tool, messages) {
         return Some(state);
     }
     let mut state = None;
-    for event in messages {
-        if event
-            .get("parent_tool_use_id")
-            .is_some_and(|id| !id.is_null())
-        {
+    for event in main_events(messages) {
+        let kind = event["type"].as_str().unwrap_or("");
+        let reason = event["part"]["reason"]
+            .as_str()
+            .or_else(|| event["result"]["status"].as_str())
+            .or_else(|| event["status"].as_str());
+        if let Some(outcome) = special(kind).or_else(|| {
+            if matches!(kind, "result" | "step_finish" | "turn.failed")
+                || event["event"] == "result"
+            {
+                reason.and_then(special)
+            } else {
+                None
+            }
+        }) {
+            state = Some(outcome);
             continue;
         }
-        let kind = event["type"].as_str().unwrap_or("");
         if tool == "gemini"
             && kind.is_empty()
             && event["stats"].is_object()
@@ -37,13 +124,15 @@ pub fn completion_state(tool: &str, messages: &[Value]) -> Option<&'static str> 
                             messages.iter().rev().find(|m| m["role"] == "assistant")
                         })
                         .and_then(|m| m["stopReason"].as_str());
-                    state = Some(if matches!(reason, Some("error" | "aborted")) {
+                    state = Some(if reason == Some("aborted") {
+                        "cancelled"
+                    } else if reason == Some("error") {
                         "failed"
                     } else {
                         "completed"
                     });
                 }
-                "agent_settled" if event["aborted"] == true => state = Some("failed"),
+                "agent_settled" if event["aborted"] == true => state = Some("cancelled"),
                 _ => {}
             },
             "agy" | "antigravity" => {
@@ -119,11 +208,14 @@ pub fn require_completed_result(
     tool: &str,
     messages: &[Value],
 ) {
-    if metadata.success && completion_state(tool, messages) != Some("completed") {
+    let state = completion_state(tool, messages).unwrap_or("incomplete");
+    if metadata.success && state != "completed" {
         metadata.success = false;
         metadata.error_during_execution = true;
-        metadata.error_type = Some("incomplete_stream".into());
-        metadata.error_message = Some("Process exited before the native completion event".into());
+        let (code, message) = terminal_error(state);
+        metadata.outcome = state.into();
+        metadata.error_type = Some(code);
+        metadata.error_message = Some(message);
     }
 }
 
@@ -134,11 +226,12 @@ fn protocol_completion(tool: &str, messages: &[Value]) -> Option<&'static str> {
         "codex" => {
             let turn_id = messages
                 .iter()
-                .find(|m| m["id"] == 3 && m["result"]["turn"].is_object())?["result"]["turn"]["id"]
+                .rfind(|m| m["id"] == 3 && m["result"]["turn"].is_object())?["result"]["turn"]
+                ["id"]
                 .as_str()?;
             let thread_id = messages
                 .iter()
-                .find(|m| m["id"] == 2 && m["result"]["thread"].is_object())?["result"]["thread"]
+                .rfind(|m| m["id"] == 2 && m["result"]["thread"].is_object())?["result"]["thread"]
                 ["id"]
                 .as_str()?;
             let Some(done) = messages.iter().find(|m| {
@@ -151,34 +244,33 @@ fn protocol_completion(tool: &str, messages: &[Value]) -> Option<&'static str> {
             Some(if done["params"]["turn"]["status"] == "completed" {
                 "completed"
             } else {
-                "failed"
+                done["params"]["turn"]["status"]
+                    .as_str()
+                    .and_then(special)
+                    .unwrap_or("failed")
             })
         }
         "pi" => {
             let ack = messages
                 .iter()
-                .find(|m| m["type"] == "response" && m["id"] == "prompt")?;
+                .rfind(|m| m["type"] == "response" && m["id"] == "prompt")?;
             if ack["success"] != true {
                 return Some("failed");
             }
             if ack["data"]["disposition"] == "handled" {
                 return Some("completed");
             }
-            let Some(settled) = messages.iter().find(|m| m["type"] == "agent_settled") else {
+            let Some(settled) = messages.iter().rfind(|m| m["type"] == "agent_settled") else {
                 return Some("incomplete");
             };
-            let failed = messages
+            if settled["aborted"] == true {
+                return Some("cancelled");
+            }
+            messages
                 .iter()
-                .rev()
-                .find(|m| m["type"] == "agent_end")
-                .is_some_and(|end| {
-                    completion_state("pi", std::slice::from_ref(end)) == Some("failed")
-                });
-            Some(if settled["aborted"] == true || failed {
-                "failed"
-            } else {
-                "completed"
-            })
+                .rfind(|m| m["type"] == "agent_end")
+                .and_then(|end| completion_state("pi", std::slice::from_ref(end)))
+                .or(Some("completed"))
         }
         _ => None,
     }

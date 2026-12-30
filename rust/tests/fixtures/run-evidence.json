@@ -1,0 +1,25 @@
+[
+  [
+    { "childExitCode": 137, "wrapperExitCode": 1 },
+    "unknown-sigkill",
+    null,
+    false
+  ],
+  [{ "mainAlive": true, "oomEvents": 2 }, "surviving-oom", null, false],
+  [{ "mainOomKilled": true, "childExitCode": 137 }, "main-oom", null, false],
+  [{ "manualStop": true, "childExitCode": 137 }, "manual-stop", null, false],
+  [
+    { "executed": false, "wrapperExitCode": 124 },
+    "pre-execution-timeout",
+    null,
+    false
+  ],
+  [{ "wrapperExitCode": 1 }, "wrapper-error", null, false],
+  [{ "childExitCode": 124 }, "child-error", null, false],
+  [{ "httpStatus": 200, "providerError": true }, null, "provider-error", false],
+  [{ "httpStatus": 401 }, null, "login", false],
+  [{ "modelUnavailable": true }, null, "model-unavailable", false],
+  [{ "malformed": true }, null, "malformed", false],
+  [{ "networkFailure": true }, null, "transient", false],
+  [{ "httpStatus": 503, "accepted": false }, null, "transient", true]
+]

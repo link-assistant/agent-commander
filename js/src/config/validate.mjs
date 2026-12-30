@@ -118,6 +118,8 @@ function checkCapabilities(options, config, settings, fail) {
   for (const key of [
     'append-system-prompt',
     'fallback-model',
+    'reasoning-summary',
+    'service-tier',
     'verbose',
     'fork-session',
     'session-id',

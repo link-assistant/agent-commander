@@ -24,6 +24,8 @@ export {
   normalizeArguments,
 } from './notation.mjs';
 export * from './connectors/index.mjs';
+export { durableRun } from './run-handle.mjs';
+export { assessEvidence, verifiedSessionFacts } from './run-evidence.mjs';
 import { AgentController } from './agent-controller.mjs';
 import { createOutputStream, createInputStream } from './streaming/index.mjs';
 

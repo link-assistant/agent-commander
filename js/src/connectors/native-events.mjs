@@ -1,3 +1,4 @@
+import { completionState, childEvent, mainTurnFilter } from '../completion.mjs';
 import { emitted as sessionId } from '../monitor-record.mjs';
 import {
   buildPermissionResponse,
@@ -77,6 +78,12 @@ function isTool(record) {
     record.message?.content?.some?.((block) =>
       ['tool_use', 'tool_result'].includes(block?.type)
     )
+  );
+}
+
+function failureMessage(record, text) {
+  return (
+    record.message ?? record.error?.message ?? text ?? 'Agent returned an error'
   );
 }
 
@@ -200,7 +207,8 @@ export function eventsFor(options, emit, complete) {
   const pending = new Map();
   let session;
   let count = 0;
-  let failure;
+  let failure, outcome;
+  const current = mainTurnFilter();
   let partial = '';
   const terminal = terminalDetector(options);
   const relay = tool === 'qwen' ? 'claude' : tool;
@@ -209,17 +217,39 @@ export function eventsFor(options, emit, complete) {
     // Gemini marks a content chunk with delta:true then emits only status
     // and usage on the terminal result.
     if (tool === 'gemini' && record.delta && text) {
-      partial += text;
+      partial = (partial + text).slice(-4194304);
     } else if (tool === 'gemini' && record.type === 'result') {
       return text ?? partial;
     }
     return text;
   }
-  function frame(record) {
+  function accepts(record) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) {
       throw protocol(`Expected a JSON object from ${tool}`);
     }
     count++;
+    if (!current(record)) {
+      if (childEvent(record)) {
+        // Keep subagent data available to consumers, including permission requests,
+        // without adopting the child's IDs or completing the enclosing turn.
+        const nested = { native: record, sessionId: session };
+        if (!handleRequest(record, nested, tool, relay, pending, emit)) {
+          const text = contentOf(record);
+          const usage = usageFor(tool, record);
+          if (usage) {
+            emit({ ...nested, type: 'usage', usage });
+          }
+          emit({ ...nested, type: kindOf(record, text), text });
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+  function frame(record) {
+    if (!accepts(record)) {
+      return;
+    }
     const id = sessionId(record);
     if (id && id !== session) {
       session = id;
@@ -238,23 +268,30 @@ export function eventsFor(options, emit, complete) {
     if (usage) {
       emit({ ...event, type: 'usage', usage });
     }
-    const type = kindOf(record, text);
-    if (type === 'error') {
-      failure =
-        record.message ??
-        record.error?.message ??
-        text ??
-        'Agent returned an error';
+    const state = completionState(tool, [record]);
+    outcome = state ?? outcome;
+    const type = ['failed', 'cancelled', 'interrupted', 'no-work'].includes(
+      state
+    )
+      ? 'error'
+      : kindOf(record, text);
+    if (state === 'completed') {
+      failure = undefined;
+    }
+    if (type === 'error' && !record.parent_tool_use_id) {
+      failure = failureMessage(record, text);
     }
     emit({
       ...event,
       type,
+      outcome: state,
       text,
       requestId: requestIdOf(record),
     });
     if (complete && terminal(record)) {
       pending.clear();
-      complete({ ...event, type: 'complete', error: failure });
+      complete({ ...event, type: 'complete', error: failure, outcome });
+      outcome = undefined;
       failure = undefined;
     }
   }
@@ -285,7 +322,7 @@ export function eventsFor(options, emit, complete) {
   return {
     frame,
     respond,
-    status: () => ({ sessionId: session, error: failure, count }),
+    status: () => ({ sessionId: session, error: failure, count, outcome }),
   };
 }
 

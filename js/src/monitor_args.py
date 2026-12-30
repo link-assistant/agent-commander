@@ -20,7 +20,7 @@ VALUES = {
 }
 CODEX_VALUES = {'-p', '--profile', '-c', '--config', '-C', '--cd', '--ask-for-approval',
                 '-a', '-s', '--sandbox', '-i', '--output-schema', '-o', '--output-last-message',
-                '--enable', '--disable', '--local-provider'}
+                '--enable', '--disable', '--local-provider', '--service-tier', '--reasoning-summary'}
 SWITCHES = {
     '--json', '--verbose', '--compact-json', '--print', '--no-interactive', '--no-session',
     '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '--full-auto',
@@ -75,6 +75,10 @@ def launcher_info(name, args):
                 first = Path(args[0]).resolve(strict=True).name
         except (OSError, RuntimeError):
             return None, 0, None, 'inaccessible'
+    # This is only a candidate. The OS image and the installed bin mapping
+    # must agree before it can participate in any session association.
+    if first == 'opencode.exe' or name == 'opencode.exe':
+        return 'opencode', 1, None, 'executable' if args else 'unverified'
     if first not in RUNTIMES:
         tool = first if first in TOOLS else name if name in TOOLS else None
         return tool, 1, None, 'executable' if tool and args else 'unverified' if tool else None

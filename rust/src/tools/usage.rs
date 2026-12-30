@@ -2,6 +2,30 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+pub fn scoped_id(event: &Value, id: &Value) -> Option<String> {
+    if !id.is_number() && id.as_str().is_none_or(str::is_empty) {
+        return None;
+    }
+    let session = event
+        .get("sessionID")
+        .or_else(|| event.get("session_id"))
+        .or_else(|| event.get("sessionId"))
+        .unwrap_or_else(|| &event["part"]["sessionID"]);
+    Some(
+        serde_json::json!([
+            session,
+            event["thread_id"],
+            event["turn_id"],
+            event["attemptId"],
+            event["phase"],
+            event["subagentId"],
+            event["parent_tool_use_id"],
+            id
+        ])
+        .to_string(),
+    )
+}
+
 pub fn records<'a>(tool: &str, messages: &'a [Value]) -> Vec<&'a Value> {
     if tool == "gemini" {
         if let Some(stats) = messages.iter().rev().find_map(|m| {
@@ -39,7 +63,14 @@ pub fn records<'a>(tool: &str, messages: &'a [Value]) -> Vec<&'a Value> {
             .or_else(|| event.pointer("/result/usage"))
             .or_else(|| event.get("usageMetadata"))
         {
-            if let Some(id) = event.pointer("/message/id").and_then(Value::as_str) {
+            let key = if event["usageType"] == "delta" {
+                &event["eventId"]
+            } else {
+                event
+                    .pointer("/message/id")
+                    .unwrap_or_else(|| &event["eventId"])
+            };
+            if let Some(id) = scoped_id(event, key) {
                 snapshots.insert(id, usage);
             } else {
                 anonymous.push(usage);

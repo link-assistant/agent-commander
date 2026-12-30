@@ -20,7 +20,7 @@ import fcntl
 # Cargo concatenates the same modules. The npm worker uses python -I and
 # loads only these installed siblings, in the same namespace and order.
 if 'process_table' not in globals():
-    for module in ('monitor_args', 'monitor_os', 'monitor_evidence', 'monitor_report'):
+    for module in ('monitor_args', 'monitor_os', 'monitor_evidence', 'monitor_report', 'monitor_timeline', 'monitor_view'):
         source = Path(__file__).with_name(module + '.py')
         exec(compile(source.read_bytes(), str(source), 'exec'), globals())
 
@@ -536,9 +536,14 @@ def positive(value):
 
 def main():
     parser = argparse.ArgumentParser(prog="monitor-agent", description=__doc__, allow_abbrev=False)
+    parser.add_argument('--diagnose', action='store_true', help='all passive views and causal timeline')
+    parser.add_argument('--history', type=Path, help='read an owner-only event journal')
+    parser.add_argument('--record', type=Path, help='record bounded history in a private directory')
+    parser.add_argument('--events', type=Path, help='read owner-only provider or OS adapter events')
+    parser.add_argument('--width', type=int, help='terminal columns')
     parser.add_argument('--forest', action='store_true', help='include visible descendants and distinct parent identities')
     parser.add_argument('--sockets', action='store_true', help='include passive socket topology')
-    parser.add_argument('--local-detail', action='store_true', help='include loopback port numbers')
+    parser.add_argument('--local-detail', action='store_true', help='include loopback ports and diagnostic paths')
     parser.add_argument('--coverage', action='store_true', help='include structured observation counts')
     parser.add_argument('--strict', action='store_true', help='fail after reporting incomplete coverage')
     parser.add_argument('--native', action='store_true', help='inspect native process/session bindings')
@@ -558,8 +563,10 @@ def main():
     parser.add_argument('--protect-pid', type=int, action='append', help='protect a subtree')
     parser.add_argument('--host-notation', action='store_true', help=argparse.SUPPRESS)
     output = parser.add_mutually_exclusive_group()
+    output.add_argument('--lino', action='store_true', help='emit Links Notation')
+    output.add_argument('--human', action='store_true', help='readable diagnostic view')
     output.add_argument('--json', action='store_true', help='emit JSON instead of Links Notation')
-    output.add_argument('--text', action='store_true', help='emit the original key=value rows')
+    output.add_argument('--text', action='store_true', help='key=value rows or a readable --forest')
     parser.add_argument('--verbose', action='store_true')
     parser.add_argument('--pid', action='append', type=int)
     parser.add_argument('--sessions', help='Hive Mind session array in LiNo or JSON, inline or file')
@@ -573,6 +580,12 @@ def main():
     parser.add_argument('--update', choices=sorted(TOOLS - {'pi'}), action='append')
     parser.add_argument('--apply', action='store_true', help='execute requested maintenance (default dry run)')
     args = parser.parse_args()
+    bare = not (set(sys.argv[1:]) - {'--host-notation'})
+    args.diagnose |= bool(args.human or args.record or args.history or args.events or
+                          bare or (args.text and args.forest))
+    if args.diagnose:
+        args.sockets = args.forest = args.native = args.home_evidence = True
+        args.human = not (args.json or args.lino)
     args.sockets |= args.local_detail
     args.graph = args.forest or args.sockets or args.coverage or args.strict
     if (args.graph or args.home_evidence or args.native) and (
@@ -802,7 +815,10 @@ def snapshot(args, parser, rows, history, previous=None):
         if not args.forest:
             graph['rows'] = report
         report = graph
-    if args.json:
+    if args.human:
+        human_view(graph, args.width or shutil.get_terminal_size().columns)
+        sys.stdout.flush()
+    elif args.json:
         print(json.dumps(report), flush=True)
     elif args.host_notation and not args.text:
         print(notation('stringify', report), flush=True)

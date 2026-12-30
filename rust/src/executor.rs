@@ -1,4 +1,5 @@
 //! Execute commands while continuously draining both process pipes.
+use crate::capture::{Capture, Tail};
 use crate::monitor_record::Record;
 use crate::run_deadline::{IsolationTarget, TimedChild};
 use crate::stdio_connector::Protocol;
@@ -30,6 +31,7 @@ pub struct ExecutionResult {
     pub exit_code: i32,
     /// Signal that ended the process (`SIGKILL`), also inferred from 128 + N
     pub signal: Option<String>,
+    pub capture: [Capture; 2],
     pub stdout: String,
     pub stderr: String,
     pub command: String,
@@ -86,7 +88,7 @@ pub fn normalize_exit(status: ExitStatus) -> (i32, Option<&'static str>) {
     (code, signal_from_exit_code(code))
 }
 
-type Buffer = Arc<Mutex<Vec<u8>>>;
+type Buffer = Arc<Mutex<Tail>>;
 type Reader = JoinHandle<io::Result<()>>;
 
 /// Join pipe readers until `deadline`; returns whether all finished. A
@@ -113,20 +115,27 @@ async fn join_readers(
 }
 
 fn read_buffer(buffer: &Buffer) -> String {
-    let bytes = buffer.lock().unwrap_or_else(|e| e.into_inner());
-    String::from_utf8_lossy(&bytes).into_owned()
+    buffer.lock().unwrap_or_else(|e| e.into_inner()).text()
 }
 
 async fn drain<R: AsyncRead + Unpin>(
     mut pipe: R,
     buffer: Buffer,
-    attached: bool,
+    mut attached: bool,
     stderr: bool,
     mut record: Option<Record>,
 ) -> io::Result<()> {
     let mut chunk = [0; 8192];
     loop {
-        let count = pipe.read(&mut chunk).await?;
+        let Ok(count) = pipe.read(&mut chunk).await else {
+            buffer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .stats
+                .errors
+                .push("read".into());
+            break;
+        };
         if count == 0 {
             break;
         }
@@ -138,10 +147,19 @@ async fn drain<R: AsyncRead + Unpin>(
             .unwrap_or_else(|e| e.into_inner())
             .extend_from_slice(&chunk[..count]);
         if attached {
-            if stderr {
-                tokio::io::stderr().write_all(&chunk[..count]).await?;
+            let result = if stderr {
+                tokio::io::stderr().write_all(&chunk[..count]).await
             } else {
-                tokio::io::stdout().write_all(&chunk[..count]).await?;
+                tokio::io::stdout().write_all(&chunk[..count]).await
+            };
+            if result.is_err() {
+                attached = false;
+                buffer
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stats
+                    .errors
+                    .push("display".into());
             }
         }
     }
@@ -202,6 +220,7 @@ pub async fn execute_command(
     Ok(ExecutionResult {
         exit_code,
         signal: handle.signal().map(String::from),
+        capture: handle.capture(),
         stdout: stdout.into(),
         stderr: stderr.into(),
         command: command.into(),
@@ -220,9 +239,11 @@ pub struct ProcessHandle {
     stdout: String,
     stderr: String,
     exit_code: Option<i32>,
+    pub(crate) child_exit_code: Option<i32>,
     signal: Option<&'static str>,
     stdin: Option<ChildStdin>,
     protocol_success: Option<Arc<AtomicBool>>,
+    launch: Option<serde_json::Value>,
 }
 enum RunningChild {
     Direct(Child),
@@ -291,6 +312,12 @@ impl ProcessHandle {
             RunningChild::Direct(child) => child.wait().await?,
             RunningChild::Timed(child) => (&mut child.task).await.map_err(io::Error::other)??,
         };
+        if let Some(mut launch) = self.launch.take() {
+            let (exit, signal) = normalize_exit(status);
+            launch["exitCode"] = serde_json::json!(exit);
+            launch["signal"] = serde_json::json!(signal);
+            crate::monitor_record::journal(launch, "exit");
+        }
         if let Some((stdout, stderr)) = self.readers.take() {
             let mut readers = [Some(stdout), Some(stderr)];
             let deadline = self.pipe_drain.map(|limit| Instant::now() + limit);
@@ -323,6 +350,7 @@ impl ProcessHandle {
         self.stdout = read_buffer(&self.stdout_buffer);
         self.stderr = read_buffer(&self.stderr_buffer);
         let (mut code, signal) = normalize_exit(status);
+        self.child_exit_code = Some(code);
         // A clean child exit alone is insufficient for a protocol turn.
         if code == 0
             && self
@@ -406,11 +434,22 @@ impl ProcessHandle {
         (&self.stdout, &self.stderr, self.exit_code)
     }
     /// Stdout read so far, also while the process runs.
+    /// Capture evidence in stdout, stderr order, independent of process status.
+    pub fn capture(&self) -> [Capture; 2] {
+        [&self.stdout_buffer, &self.stderr_buffer]
+            .map(|b| b.lock().unwrap_or_else(|e| e.into_inner()).stats.clone())
+    }
+    pub(crate) fn evidence(&self) -> Option<String> {
+        self.stdout_buffer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .evidence()
+    }
     pub fn peek_stdout(&self) -> String {
         read_buffer(&self.stdout_buffer)
     }
     pub(crate) fn output_lengths(&self) -> (usize, usize) {
-        let len = |b: &Buffer| b.lock().unwrap_or_else(|e| e.into_inner()).len();
+        let len = |b: &Buffer| b.lock().unwrap_or_else(|e| e.into_inner()).stats.bytes;
         (len(&self.stdout_buffer), len(&self.stderr_buffer))
     }
     pub(crate) fn peek_stderr(&self) -> String {
@@ -518,7 +557,12 @@ async fn drain_connector(
     let mut pipe = BufReader::new(stdout);
     let mut line = Vec::new();
     if protocol.start(&mut stdin).await.is_ok() {
-        while pipe.read_until(b'\n', &mut line).await? != 0 {
+        while (&mut pipe)
+            .take(4 * 1024 * 1024 + 1)
+            .read_until(b'\n', &mut line)
+            .await?
+            != 0
+        {
             if let Some(record) = &mut record {
                 record.write(&line);
             }
@@ -528,6 +572,9 @@ async fn drain_connector(
                 .extend_from_slice(&line);
             if attached {
                 tokio::io::stdout().write_all(&line).await?;
+            }
+            if line.len() > 4 * 1024 * 1024 {
+                break;
             }
             if !line.trim_ascii().is_empty() {
                 match protocol.receive(&line, &mut stdin).await {
@@ -617,6 +664,7 @@ fn process_handle(
         command: command.into(),
         pid: child.id(),
         child: RunningChild::Direct(child),
+        launch: record.as_ref().map(Record::launch),
         readers: pipes.map(|(stdout, stderr)| {
             (
                 if let (Some(protocol), Some(success)) = (protocol, &protocol_success) {
@@ -653,6 +701,7 @@ fn process_handle(
         stdout: String::new(),
         stderr: String::new(),
         exit_code: None,
+        child_exit_code: None,
         signal: None,
         protocol_success,
         stdin,

@@ -153,7 +153,14 @@ function codexProtocol(o, prompt, outputSchema) {
       send({
         id: 3,
         method: 'turn/start',
-        params: { threadId, input, effort: o.reasoningEffort, outputSchema },
+        params: {
+          threadId,
+          input,
+          effort: o.reasoningEffort,
+          summary: o.reasoningSummary,
+          serviceTier: o.serviceTier,
+          outputSchema,
+        },
       });
     } else if (id === 3) {
       turnId = result.turn?.id;
@@ -266,12 +273,17 @@ export async function startConnector(command, options, o) {
     ...options,
     pipeStdin: true,
     onStdout(chunk) {
-      options.onStdout?.(chunk);
+      const processed = options.onStdout?.(chunk);
       if (success !== undefined) {
-        return;
+        return processed;
       }
       const lines = (pending + chunk).split('\n');
       pending = lines.pop();
+      if (pending.length > 4 * 1024 * 1024) {
+        success = false;
+        handle.endStdin();
+        return processed;
+      }
       for (const line of lines) {
         if (!line.trim()) {
           continue;
@@ -286,6 +298,7 @@ export async function startConnector(command, options, o) {
           break;
         }
       }
+      return processed;
     },
   });
   send(protocol.first);

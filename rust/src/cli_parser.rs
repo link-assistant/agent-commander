@@ -170,6 +170,8 @@ pub struct StartAgentOptions {
     pub model: Option<String>,
     pub fallback_model: Option<String>,
     pub reasoning_effort: Option<String>,
+    pub reasoning_summary: Option<String>,
+    pub service_tier: Option<String>,
     /// Native output token budget (`--max-output-tokens`).
     pub max_output_tokens: Option<u64>,
     /// Native sampling temperature (`--temperature`).
@@ -307,6 +309,8 @@ pub(crate) fn start_options(parsed: ParsedArgs) -> StartAgentOptions {
         model: parsed.get("model").cloned(),
         fallback_model: parsed.get("fallback-model").cloned(),
         reasoning_effort: parsed.get("reasoning-effort").cloned(),
+        reasoning_summary: parsed.get("reasoning-summary").cloned(),
+        service_tier: parsed.get("service-tier").cloned(),
         max_output_tokens,
         temperature,
         generation_option_errors,

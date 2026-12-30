@@ -81,7 +81,7 @@ Common options:
 - `--tool-env <KEY=VALUE>`: add an environment variable to the native tool process, repeatable
 - `--tool-arg <arg>`: append a raw native tool argument, repeatable
 - `--skip-default-safety-flags`: suppress default autonomous safety bypass flags, including Qwen/Gemini `--yolo`
-- `--reasoning-effort <level>`: native reasoning effort (claude `--effort`, codex `model_reasoning_effort`, opencode `--variant`)
+- `--reasoning-effort <level>`: native reasoning effort (claude `--effort`, codex `--effort` with legacy configuration fallback, opencode `--variant`)
 - `--max-output-tokens <count>` for Claude Code and OpenCode
 - `--temperature <number>` for `@link-assistant/agent`
 - `--mcp-config <path|lino|json>` and `--strict-mcp-config`: MCP servers (claude, codex, qwen; strict for claude)
@@ -120,7 +120,7 @@ console.log(result.output.plain);
 console.log(result.metadata);
 ```
 
-`result.metadata` is a normalized summary for all six supported tools. It includes success and error classification, session ID, usage-limit reset details, result summary, cost estimates, stream token usage, optional model usage, and sub-agent call summaries.
+`result.metadata` is a normalized summary for Codex, Claude Code, OpenCode, Qwen Code, Gemini CLI, Agent, Pi and Antigravity (agy). It includes success and error classification, session ID, usage-limit reset details, result summary, cost estimates, stream token usage, optional model usage, and sub-agent call summaries.
 
 ### Completion, usage and cancellation
 
@@ -136,7 +136,7 @@ When a failed Codex or Claude run did not print its usage limit, `stop()` reads 
 
 Usage preserves native final totals without adding repeated assistant snapshots. Codex `inputTokens` means fresh input; inclusive input is `inputTokens + cacheReadTokens`. Cache and reasoning fields are reported when supplied. Gemini and Qwen expose token usage and native model usage through the same result contract.
 
-Bundled aliases track a recorded Hive Mind catalogue (v2.39.5: `sonnet` is `claude-sonnet-5-5`, `opus` is `claude-opus-5-5`); exact model IDs pass through for caller-managed live discovery. Omitting `model` leaves selection to the native CLI. Claude's `opus` execution alias stays rolling. Common `resume` works for all six tools; Agent adds `--no-fork`, and OpenCode uses `--session`.
+Bundled aliases track a recorded Hive Mind catalogue (v2.39.5: `sonnet` is `claude-sonnet-5-5`, `opus` is `claude-opus-5-5`); exact model IDs pass through for caller-managed live discovery. Omitting `model` leaves selection to the native CLI. Claude's `opus` execution alias stays rolling. Common `resume` works for all eight tools; Agent adds `--no-fork`, and OpenCode uses `--session`.
 
 See the [parity audit](../docs/case-studies/issue-50/README.md) and [dependency example](../examples/hive-mind-dependency.mjs), which can run against a credential-free fixture for any tool.
 
@@ -318,7 +318,7 @@ const controller = agent({
     executable: '/opt/codex/bin/codex',
     // `null` unsets an inherited variable
     extraEnv: { CODEX_HOME: '/tmp/codex-home', OPENAI_API_KEY: null },
-    extraArgs: ['--config', 'model_reasoning_effort="high"'],
+    reasoningEffort: 'high',
     skipDefaultSafetyFlags: true,
     sandboxMode: 'workspace-write',
     approvalMode: 'never',

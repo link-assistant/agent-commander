@@ -25,10 +25,45 @@ const fn identity(_: u32) -> Option<Value> {
     None
 }
 
+pub fn journal(mut data: Value, kind: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    if std::env::var_os("AGENT_COMMANDER_HISTORY").is_none() {
+        return;
+    }
+    data["kind"] = json!(kind);
+    if kind == "spawn" {
+        let pid = std::process::id();
+        if let Some(mut parent) = identity(pid) {
+            parent["pid"] = json!(pid);
+            data["launcher"] = parent;
+        }
+    }
+    if let Ok(mut worker) = Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            include_str!("monitor_timeline.py"),
+            "--publish-launch",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        if let Some(mut stdin) = worker.stdin.take() {
+            let _ = stdin.write_all(data.to_string().as_bytes());
+        }
+        let _ = worker.wait();
+    }
+}
+
 pub struct Record {
     path: PathBuf,
     data: Value,
     scanner: JsonRecordScanner,
+    attempt: Option<String>,
+    turn: Option<String>,
 }
 
 impl Record {
@@ -44,7 +79,14 @@ impl Record {
             path,
             data,
             scanner: JsonRecordScanner::new(),
+            attempt: None,
+            turn: None,
         })
+    }
+
+    pub(crate) fn launch(&self) -> Value {
+        journal(self.data.clone(), "spawn");
+        self.data.clone()
     }
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {
@@ -55,7 +97,31 @@ impl Record {
         }
     }
 
+    fn current(&mut self, frame: &Value) -> bool {
+        if crate::completion::child_event(frame) {
+            return false;
+        }
+        if let Some(id) = frame["attemptId"].as_str() {
+            if crate::completion::starts_attempt(frame) && self.attempt.as_deref() != Some(id) {
+                self.attempt = Some(id.to_owned());
+                self.turn = None;
+            }
+            if self.attempt.as_deref().is_some_and(|active| active != id) {
+                return false;
+            }
+        }
+        if frame["type"] == "turn.started" {
+            self.turn = frame["turn_id"].as_str().map(str::to_owned);
+        }
+        self.turn.is_none()
+            || frame["turn_id"].is_null()
+            || frame["turn_id"].as_str() == self.turn.as_deref()
+    }
+
     fn observe(&mut self, frame: &Value) {
+        if !self.current(frame) {
+            return;
+        }
         let field = |keys: &[&str]| {
             keys.iter()
                 .find_map(|key| frame.pointer(key).and_then(Value::as_str))
@@ -151,6 +217,7 @@ impl Record {
         if self.data == next {
             return;
         }
+        journal(next.clone(), "turn");
         self.data = next;
         #[cfg(unix)]
         let _ = self.publish();
@@ -203,6 +270,10 @@ mod tests {
         assert!(data["sessionId"].is_null());
         assert_eq!(data["threadId"], "thread123");
         record.write(br#"{"thread_id":"guardian","session_id":"canonical","type":"turn.started","turn_id":"turn123"}"#);
+        record.write(
+            br#"{"thread_id":"child","type":"turn.started","subagentId":"sub","turn_id":"other"}"#,
+        );
+        record.write(br#"{"type":"turn.failed","turn_id":"other"}"#);
         let guardian: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(guardian["sessionId"], "canonical");
         assert_eq!(guardian["threadId"], "guardian");

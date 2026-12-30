@@ -14,11 +14,28 @@ export interface ConfigOptions {
   endpoint?: string;
   sandbox?: boolean | 'read-only' | 'workspace-write' | 'danger-full-access';
   approvalMode?: 'never' | 'on-request' | 'on-failure' | 'untrusted';
+  capture?: {
+    maxBytes?: number;
+    directory?: string;
+    files?: number;
+    fileBytes?: number;
+  };
+  privateInput?: boolean;
+  attemptId?: string;
+  sessionEvidence?: (SessionBinding & { file: string }) | null;
+  pricingVersion?: string;
+  billedCostUSD?: number;
+  pricing?: Record<
+    string,
+    { input: number; cachedInput: number; output: number }
+  >;
   prompt?: string;
   promptFile?: string;
   systemPrompt?: string;
   model?: string;
   reasoningEffort?: string;
+  reasoningSummary?: 'auto' | 'concise' | 'detailed' | 'none';
+  serviceTier?: 'default' | 'flex' | 'fast' | 'ultrafast';
   maxOutputTokens?: number;
   temperature?: number;
   readOnly?: boolean;
@@ -118,3 +135,46 @@ export function createConfigScope(options?: ConfigOptions): {
   agent(options?: ConfigOptions): Controller;
   inspectConfig(options?: ConfigOptions): EffectiveConfig;
 };
+
+export interface SessionBinding {
+  attemptId: string;
+  writerId: string;
+  accountId: string;
+  sessionId: string;
+}
+export function verifiedSessionFacts(
+  file: string,
+  expected: SessionBinding
+): Promise<{ limitReached: boolean; resetAt: number | null } | null>;
+export function assessEvidence(
+  metadata: Record<string, unknown>,
+  external?: Record<string, unknown>
+): Record<string, unknown>;
+export interface RunHandle {
+  requestId: string;
+  attemptId: string;
+  generation?: string;
+  liveness: 'live' | 'exited' | 'unknown';
+  status: string;
+  [key: string]: unknown;
+}
+export function durableRun(request: {
+  action:
+    | 'start'
+    | 'attach'
+    | 'pause'
+    | 'resume'
+    | 'stop'
+    | 'kill'
+    | 'restart'
+    | 'cleanup';
+  directory: string;
+  workingDirectory?: string;
+  requestId?: string;
+  attemptId?: string;
+  containerId?: string;
+  tool?: string;
+  executable?: string;
+  args?: string[];
+  input?: string;
+}): Promise<RunHandle>;

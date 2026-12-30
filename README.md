@@ -245,7 +245,7 @@ Use a foreground run without screen isolation or per-command approval. Validatio
 - `--append-system-prompt <text>` - Append to the default system prompt (Claude only)
 - `--model <name>` - Model to use (e.g., 'sonnet', 'opus', 'grok')
 - `--fallback-model <name>` - Fallback model when default is overloaded (Claude only)
-- `--reasoning-effort <level>` - Native reasoning effort (claude `--effort`, codex `model_reasoning_effort`, opencode `--variant`)
+- `--reasoning-effort <level>` - Native reasoning effort (claude `--effort`, codex `--effort` with legacy configuration fallback, opencode `--variant`)
 - `--max-output-tokens <count>` - Native output token budget (claude, opencode)
 - `--temperature <number>` - Native sampling temperature (agent)
 - `--mcp-config <path|lino|json>` - MCP servers config (claude, codex, qwen)
@@ -1044,6 +1044,8 @@ This is free and unencumbered software released into the public domain. See [LIC
 - [test-anywhere](https://github.com/link-foundation/test-anywhere) - Universal JavaScript testing
 
 ## Monitoring and maintenance
+
+Run `monitor-agent` for the passive parent forest, socket peers and causal timeline. Focus on a process with `monitor-agent --human --pid 1234`. Use `--diagnose --json` for the same evidence as structured data. Scripts that read the original row array can select `--lino` or `--json` explicitly.
 
 Both distributions install `monitor-agent`. Read-only diagnostics support Linux (procfs and procps) and macOS (ps, libproc and lsof). Both need Python 3.9+ with SQLite. Use `--help` for the complete option list. It reports the current user's native and Node/Bun/Deno agent processes, including Pi and agy, with parent PID, CPU and memory percentages, uptime in seconds, process state, session and health. Zombies, confirmed orphans and suspects appear first. Unknown means there is insufficient evidence. A zombie needs its parent to reap it.
 

@@ -34,6 +34,8 @@ const supported = new Set([
   'fork-session',
   'json',
   'reasoning-effort',
+  'reasoning-summary',
+  'service-tier',
   'standalone',
   'continue-session',
   'include-partial-messages',

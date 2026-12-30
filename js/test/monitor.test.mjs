@@ -361,6 +361,13 @@ test('monitor recognizes session events from each native CLI', async () => {
   assert.equal(emitted({ type: 'message', id: 'private' }), undefined);
 });
 
+test('packaged agents, scoped coverage and causal diagnostics', unix, () => {
+  const fixtures = fileURLToPath(
+    new URL('../../experiments/issue-144-monitor.py', import.meta.url)
+  );
+  execFileSync('python3', ['-I', fixtures]);
+});
+
 test('monitor validates passive evidence and topology', unix, () => {
   const fixtures = fileURLToPath(
     new URL('../../experiments/issue-136-monitor.py', import.meta.url)
