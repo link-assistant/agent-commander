@@ -1,3 +1,4 @@
+import { nativeUsage } from './usage.mjs';
 import { parseNotation } from '../notation.mjs';
 import { agentWebArgs, validateWebAccess } from '../web-access.mjs';
 /**
@@ -231,54 +232,7 @@ export function extractSessionId(options) {
  * @returns {Object} Token usage statistics
  */
 export function extractUsage(options) {
-  const { output } = options;
-  const messages = parseOutput({ output });
-
-  const usage = {
-    inputTokens: 0,
-    outputTokens: 0,
-    reasoningTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-    totalCost: 0,
-    stepCount: 0,
-  };
-
-  for (const msg of messages) {
-    // Look for step_finish events which contain token usage
-    if (msg.type === 'step_finish' && msg.part?.tokens) {
-      const tokens = msg.part.tokens;
-      usage.stepCount++;
-
-      // Add token counts
-      if (tokens.input) {
-        usage.inputTokens += tokens.input;
-      }
-      if (tokens.output) {
-        usage.outputTokens += tokens.output;
-      }
-      if (tokens.reasoning) {
-        usage.reasoningTokens += tokens.reasoning;
-      }
-
-      // Handle cache tokens
-      if (tokens.cache) {
-        if (tokens.cache.read) {
-          usage.cacheReadTokens += tokens.cache.read;
-        }
-        if (tokens.cache.write) {
-          usage.cacheWriteTokens += tokens.cache.write;
-        }
-      }
-
-      // Add cost from step_finish
-      if (msg.part.cost !== undefined) {
-        usage.totalCost += msg.part.cost;
-      }
-    }
-  }
-
-  return usage;
+  return nativeUsage('agent', parseOutput(options));
 }
 
 /** Model/provider startup failures that leave the session unable to work (hive-mind#2141). */

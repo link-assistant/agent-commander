@@ -58,7 +58,7 @@ impl StdoutMessageReader {
 pub fn has_final_result(tool: &str, messages: &[Value]) -> bool {
     matches!(
         completion_state(tool, messages),
-        Some("completed" | "failed")
+        Some("completed" | "failed" | "cancelled" | "interrupted" | "no-work")
     )
 }
 

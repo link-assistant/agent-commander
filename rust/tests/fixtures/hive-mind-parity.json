@@ -307,6 +307,274 @@
         "reasoningTokens": 2,
         "cacheReadTokens": 5
       }
+    },
+    {
+      "tool": "agent",
+      "name": "agent unpriced replay",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 10,
+        "totalCost": null,
+        "costCoverage": "unknown"
+      }
+    },
+    {
+      "tool": "agent",
+      "name": "agent partial replay",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0.25
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "1",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0.25
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "1",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 20,
+        "totalCost": null,
+        "reportedCost": 0.25,
+        "costCoverage": "partial"
+      }
+    },
+    {
+      "tool": "agent",
+      "name": "agent free replay",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 10,
+        "totalCost": 0.0,
+        "costCoverage": "complete"
+      }
+    },
+    {
+      "tool": "opencode",
+      "name": "opencode unpriced replay",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 10,
+        "totalCost": null,
+        "costCoverage": "unknown"
+      }
+    },
+    {
+      "tool": "opencode",
+      "name": "opencode partial replay",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0.25
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "1",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0.25
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "1",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            }
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 20,
+        "totalCost": null,
+        "reportedCost": 0.25,
+        "costCoverage": "partial"
+      }
+    },
+    {
+      "tool": "opencode",
+      "name": "opencode free replay",
+      "events": [
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0
+          }
+        },
+        {
+          "type": "step_finish",
+          "sessionID": "s",
+          "part": {
+            "id": "0",
+            "reason": "stop",
+            "tokens": {
+              "input": 10,
+              "output": 1
+            },
+            "cost": 0
+          }
+        }
+      ],
+      "usage": {
+        "inputTokens": 10,
+        "totalCost": 0.0,
+        "costCoverage": "complete"
+      }
     }
   ],
   "metadata": [
@@ -683,6 +951,144 @@
             "sessionId": "child"
           }
         ]
+      }
+    },
+    {
+      "name": "agent explicit failed",
+      "tool": "agent",
+      "events": [
+        {
+          "type": "step_finish",
+          "part": {
+            "reason": "error"
+          }
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "failed"
+      }
+    },
+    {
+      "name": "opencode explicit failed",
+      "tool": "opencode",
+      "events": [
+        {
+          "type": "step_finish",
+          "part": {
+            "reason": "error"
+          }
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "failed"
+      }
+    },
+    {
+      "name": "pi explicit cancelled",
+      "tool": "pi",
+      "events": [
+        {
+          "type": "agent_end",
+          "messages": [
+            {
+              "role": "assistant",
+              "stopReason": "aborted"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "cancelled"
+      }
+    },
+    {
+      "name": "agy explicit failed",
+      "tool": "agy",
+      "events": [
+        {
+          "event": "result",
+          "result": {
+            "status": "ERROR"
+          }
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "failed"
+      }
+    },
+    {
+      "name": "codex explicit interrupted",
+      "tool": "codex",
+      "events": [
+        {
+          "type": "turn.interrupted"
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "interrupted"
+      }
+    },
+    {
+      "name": "claude explicit waiting",
+      "tool": "claude",
+      "events": [
+        {
+          "type": "input_required"
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "waiting"
+      }
+    },
+    {
+      "name": "gemini explicit no-work",
+      "tool": "gemini",
+      "events": [
+        {
+          "type": "no_work"
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "no-work"
+      }
+    },
+    {
+      "name": "qwen explicit failed",
+      "tool": "qwen",
+      "events": [
+        {
+          "type": "result",
+          "is_error": true
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "failed"
+      }
+    },
+    {
+      "name": "stale terminal does not complete new turn",
+      "tool": "codex",
+      "events": [
+        {
+          "type": "turn.started",
+          "turn_id": "b"
+        },
+        {
+          "type": "turn.completed",
+          "turn_id": "a"
+        }
+      ],
+      "expected": {
+        "success": false,
+        "outcome": "incomplete"
       }
     }
   ]

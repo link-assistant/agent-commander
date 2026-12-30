@@ -1,4 +1,10 @@
-import { completionState, outcomeMessages } from './completion.mjs';
+import {
+  completionState,
+  outcomeMessages,
+  mainEvents,
+  terminalError,
+  terminalEvidence,
+} from './completion.mjs';
 import { estimateCodexCost } from './codex-pricing.mjs';
 import { assessBackgroundTasks } from './background-tasks.mjs';
 import { firstErrorText } from './error-text.mjs';
@@ -539,6 +545,9 @@ function publicPricingEstimate({ tool, usage, ...codexOptions }) {
     return null;
   }
 
+  if (usage.costCoverage) {
+    return null;
+  }
   const cost =
     typeof usage.totalCost === 'number'
       ? usage.totalCost
@@ -588,6 +597,56 @@ function refineRunError(
   }
 }
 
+function applyTerminalError(error, terminal, parsedOutput, plainOutput) {
+  if (
+    !error.hasError &&
+    terminal.state !== 'completed' &&
+    (terminal.state ||
+      (Array.isArray(parsedOutput) &&
+        parsedOutput.length === 0 &&
+        !plainOutput.trim()))
+  ) {
+    Object.assign(error, { hasError: true, ...terminalError(terminal.state) });
+  }
+}
+function outcomeFields(options, terminal, error, messages) {
+  return {
+    outcome:
+      terminal.state ??
+      (error.hasError
+        ? error.errorType === 'incomplete_stream'
+          ? 'incomplete'
+          : 'failed'
+        : 'unknown'),
+    terminalEvent: terminal.event,
+    stage: options.stage ?? 'execution',
+    attemptId:
+      options.attemptId ??
+      messages.findLast((m) => m.attemptId)?.attemptId ??
+      null,
+  };
+}
+function accountingFields(options, observed, estimate, anthropicTotalCostUSD) {
+  const { tool, pricing, model, usage = {} } = options;
+  const reported =
+    usage?.reportedCost ?? usage?.totalCost ?? anthropicTotalCostUSD;
+  return {
+    currency: 'USD',
+    coverage:
+      usage?.costCoverage ??
+      (Number.isFinite(reported) ? 'complete' : 'unknown'),
+    reported,
+    billed: options.billedCostUSD ?? null,
+    estimated: tool === 'codex' ? estimate : null,
+    model: observed.observedModel,
+    pricingVersion: options.pricingVersion ?? null,
+    warnings:
+      pricing && !pricing[observed.observedModel ?? model]
+        ? ['unknown-model']
+        : [],
+  };
+}
+
 /**
  * Build stable, caller-facing metadata from tool-specific agent output.
  * @param {Object} options - Metadata inputs
@@ -629,9 +688,10 @@ export function buildNormalizedResultMetadata(options) {
     plainOutput,
     toolConfig,
   });
-  const messages = allMessages.filter((event) => !event?.parent_tool_use_id);
+  const messages = mainEvents(allMessages);
   const usageLimit = detectUsageLimit({ plainOutput, messages, tool });
-  const completed = completionState(tool, messages) === 'completed';
+  const terminal = terminalEvidence(tool, messages);
+  const completed = terminal.state === 'completed';
   // Stopping a process after its completed result is the caller's own
   // signal, not the tool's verdict (hive-mind#3015 interpretClaudeExitCode).
   const exitForgiven = terminatedAfterResult && completed;
@@ -642,6 +702,7 @@ export function buildNormalizedResultMetadata(options) {
     messages: outcomeMessages(tool, messages),
     toolConfig,
   });
+  applyTerminalError(error, terminal, parsedOutput, plainOutput);
   const background = assessBackgroundTasks({
     messages: allMessages,
     output: plainOutput,
@@ -672,6 +733,7 @@ export function buildNormalizedResultMetadata(options) {
     tool,
     exitCode,
     signal,
+    ...outcomeFields(options, terminal, error, messages),
     success:
       (exitCode === 0 || exitForgiven) &&
       !usageLimit.reached &&
@@ -689,6 +751,12 @@ export function buildNormalizedResultMetadata(options) {
     usageWindows: extractUsageWindows(messages),
     contextUsage: extractContextUsage(allMessages),
     anthropicTotalCostUSD,
+    accounting: accountingFields(
+      options,
+      observed,
+      estimate,
+      anthropicTotalCostUSD
+    ),
     publicPricingEstimate: estimate,
     pricingInfo: pricingInfoFor(tool, estimate),
     resultSummary: extractResultSummary({ messages, plainOutput }),

@@ -1,4 +1,48 @@
 /** Native usage records are snapshots, step deltas, or final totals. */
+// IDs are local to the producer. Counters, timestamps and token equality
+// cannot distinguish a replay from another identical billable call.
+function scopedId(event, id) {
+  return (typeof id === 'string' && id.length) || Number.isSafeInteger(id)
+    ? JSON.stringify([
+        event.sessionID ??
+          event.session_id ??
+          event.sessionId ??
+          event.part?.sessionID,
+        event.thread_id,
+        event.turn_id,
+        event.attemptId,
+        event.phase,
+        event.subagentId,
+        event.parent_tool_use_id,
+        id,
+      ])
+    : null;
+}
+
+function stepRecords(messages) {
+  const steps = new Map();
+  const anonymous = [];
+  for (const event of messages) {
+    if (event.type !== 'step_finish' || !event.part) {
+      if (event.usage) {
+        anonymous.push(event.usage);
+      }
+      continue;
+    }
+    const id = scopedId(
+      event,
+      event.part.id ?? event.stepId ?? event.eventId ?? event.id
+    );
+    const record = { ...event.part.tokens, cost: event.part.cost, step: true };
+    if (id) {
+      steps.set(id, record);
+    } else {
+      anonymous.push(record);
+    }
+  }
+  return [...anonymous, ...steps.values()];
+}
+
 function latestSnapshots(messages) {
   const snapshots = new Map();
   const anonymous = [];
@@ -14,7 +58,12 @@ function latestSnapshots(messages) {
     if (!record) {
       continue;
     }
-    const id = event.message?.id;
+    const id = scopedId(
+      event,
+      event.usageType === 'delta'
+        ? event.eventId
+        : (event.message?.id ?? event.eventId)
+    );
     if (id) {
       snapshots.set(id, record);
     } else {
@@ -26,13 +75,7 @@ function latestSnapshots(messages) {
 
 function recordsFor(tool, messages) {
   if (tool === 'opencode' || tool === 'agent') {
-    return messages
-      .map((event) =>
-        event.type === 'step_finish' && event.part?.tokens
-          ? { ...event.part.tokens, cost: event.part.cost, step: true }
-          : event.usage
-      )
-      .filter(Boolean);
+    return stepRecords(messages);
   }
   if (tool === 'gemini') {
     const stats = [...messages]
@@ -148,6 +191,16 @@ const reportsTotalTokens = (tool) => tool === 'qwen' || tool === 'gemini';
 
 function emptyUsage(tool) {
   const usage = { inputTokens: 0, outputTokens: 0 };
+  if (tool === 'agent' || tool === 'opencode') {
+    Object.assign(usage, { stepCount: 0, pricedSteps: 0, reportedCost: null });
+  }
+  if (tool === 'agent') {
+    Object.assign(usage, {
+      reasoningTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    });
+  }
   if (tool === 'claude') {
     Object.assign(usage, { cacheCreationTokens: 0, cacheReadTokens: 0 });
   }
@@ -173,7 +226,10 @@ function addRecordUsage(usage, tool, record) {
   }
   if (record.step) {
     usage.stepCount = (usage.stepCount || 0) + 1;
-    usage.totalCost = (usage.totalCost || 0) + number(record, ['cost']);
+    if (Number.isFinite(record.cost) && record.cost >= 0) {
+      usage.pricedSteps++;
+      usage.reportedCost = (usage.reportedCost ?? 0) + record.cost;
+    }
   }
 }
 
@@ -186,7 +242,19 @@ function finishUsage(usage, tool) {
         ? (usage.cacheReadTokens || 0) + (usage.cacheCreationTokens || 0)
         : 0);
   }
-  if (tool === 'opencode' && usage.cacheCreationTokens !== undefined) {
+  if (usage.pricedSteps !== undefined) {
+    usage.costCoverage = !usage.pricedSteps
+      ? 'unknown'
+      : usage.pricedSteps === usage.stepCount
+        ? 'complete'
+        : 'partial';
+    usage.totalCost =
+      usage.costCoverage === 'complete' ? usage.reportedCost : null;
+  }
+  if (
+    ['agent', 'opencode'].includes(tool) &&
+    usage.cacheCreationTokens !== undefined
+  ) {
     usage.cacheWriteTokens = usage.cacheCreationTokens;
     delete usage.cacheCreationTokens;
   }

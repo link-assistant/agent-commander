@@ -63,7 +63,13 @@ export function createStdoutMessageReader(readStdout) {
  */
 export function hasFinalResult(tool, messages) {
   const state = completionState(tool, messages);
-  return state === 'completed' || state === 'failed';
+  return [
+    'completed',
+    'failed',
+    'cancelled',
+    'interrupted',
+    'no-work',
+  ].includes(state);
 }
 
 /**

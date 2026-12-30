@@ -1,3 +1,4 @@
+import { completionState } from '../completion.mjs';
 import { emitted as sessionId } from '../monitor-record.mjs';
 import {
   buildPermissionResponse,
@@ -77,6 +78,12 @@ function isTool(record) {
     record.message?.content?.some?.((block) =>
       ['tool_use', 'tool_result'].includes(block?.type)
     )
+  );
+}
+
+function failureMessage(record, text) {
+  return (
+    record.message ?? record.error?.message ?? text ?? 'Agent returned an error'
   );
 }
 
@@ -238,17 +245,22 @@ export function eventsFor(options, emit, complete) {
     if (usage) {
       emit({ ...event, type: 'usage', usage });
     }
-    const type = kindOf(record, text);
-    if (type === 'error') {
-      failure =
-        record.message ??
-        record.error?.message ??
-        text ??
-        'Agent returned an error';
+    const state = completionState(tool, [record]);
+    const type = ['failed', 'cancelled', 'interrupted', 'no-work'].includes(
+      state
+    )
+      ? 'error'
+      : kindOf(record, text);
+    if (state === 'completed') {
+      failure = undefined;
+    }
+    if (type === 'error' && !record.parent_tool_use_id) {
+      failure = failureMessage(record, text);
     }
     emit({
       ...event,
       type,
+      outcome: state,
       text,
       requestId: requestIdOf(record),
     });
