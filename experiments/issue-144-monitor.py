@@ -112,25 +112,39 @@ class Monitor(unittest.TestCase):
 
     def test_live_peers_and_arbitrary_wrapper(self):
         # Independent TCP inventory from live descriptors and process handles.
-        with socket.socket() as server:
-            server.bind(('127.0.0.1', 0))
-            server.listen()
-            with subprocess.Popen([sys.executable, '-I', '-c',
-                    'import socket,sys;s=socket.create_connection(("127.0.0.1",int(sys.argv[1])));sys.stdin.read()',
-                    str(server.getsockname()[1])], stdin=subprocess.PIPE) as child:
+        with contextlib.ExitStack() as stack:
+            servers = [stack.enter_context(socket.socket()) for _ in range(2)]
+            for server in servers:
+                server.bind(('127.0.0.1', 0))
+                server.listen()
                 server.settimeout(5)
-                with server.accept()[0]:
-                    rows = api.processes()
-                    self.assertEqual(rows[child.pid]['ppid'], os.getpid())
-                    api.observe_files(rows, {child.pid, os.getpid()})
-                    self.assertIn(child.pid, rows[os.getpid()]['peers'])
-                    self.assertIn(os.getpid(), rows[child.pid]['peers'])
-                    self.assertTrue(rows[os.getpid()]['listening'])
-                    keys = {edge['connectionId'] for pid in (child.pid, os.getpid())
-                            for edge in rows[pid]['_edges'] if edge['relation'] == 'peer' and
-                            edge['peer']['pid'] in (child.pid, os.getpid())}
-                    self.assertEqual(len(keys), 1)
-                child.stdin.close()
+            clients = []
+            for detached, listeners in [(False, servers), (True, servers[:1])]:
+                child = stack.enter_context(subprocess.Popen([
+                    sys.executable, '-I', '-c',
+                    'import socket,sys; peers=[socket.create_connection(("127.0.0.1",int(p))) '
+                    'for p in sys.argv[1:]];sys.stdin.read()',
+                    *[str(server.getsockname()[1]) for server in listeners]],
+                    stdin=subprocess.PIPE, start_new_session=detached))
+                stack.callback(child.stdin.close)
+                clients.append(child.pid)
+                for server in listeners:
+                    stack.enter_context(server.accept()[0])
+                self.assertEqual(os.getsid(child.pid) == child.pid, detached)
+            owner = os.getpid()
+            rows = api.processes()
+            selected = {owner, *clients}
+            api.observe_files(rows, selected)
+            self.assertTrue(rows[owner]['listening'])
+            for pid in clients:
+                self.assertEqual(rows[pid]['ppid'], owner)
+                self.assertIn(pid, rows[owner]['peers'])
+                self.assertIn(owner, rows[pid]['peers'])
+            keys = [edge['connectionId'] for pid in selected
+                    for edge in rows[pid]['_edges'] if edge['relation'] == 'peer' and
+                    edge['peer']['pid'] in selected]
+            self.assertEqual(len(keys), 6)
+            self.assertEqual(len(set(keys)), 3)
 
     def test_between_polls(self):
         # A child and launcher may both exit before the first monitor sample.
