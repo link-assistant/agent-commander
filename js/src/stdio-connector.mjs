@@ -153,7 +153,14 @@ function codexProtocol(o, prompt, outputSchema) {
       send({
         id: 3,
         method: 'turn/start',
-        params: { threadId, input, effort: o.reasoningEffort, outputSchema },
+        params: {
+          threadId,
+          input,
+          effort: o.reasoningEffort,
+          summary: o.reasoningSummary,
+          serviceTier: o.serviceTier,
+          outputSchema,
+        },
       });
     } else if (id === 3) {
       turnId = result.turn?.id;

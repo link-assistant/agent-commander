@@ -4,8 +4,8 @@
 use super::usage::{self, count};
 use crate::streaming::parse_json_records;
 use crate::tools::launch_options::{
-    codex_gateway_overrides, codex_mcp_servers_override, json_schema_arg,
-    normalize_reasoning_effort, push_attachments, push_directories, resolve_gateway, LaunchOptions,
+    codex_gateway_overrides, codex_mcp_servers_override, json_schema_arg, push_attachments,
+    push_directories, resolve_gateway, LaunchOptions,
 };
 use crate::tools::shell::{
     build_command_head, escape_arg, escape_single_quotes, lookup_model_alias,
@@ -215,13 +215,9 @@ pub fn build_args(options: &CodexBuildOptions) -> Vec<String> {
     // `exec` and `exec resume` both take `--image <FILE>` (codex 0.163).
     push_attachments(&mut args, "--image", &launch.attachments);
 
-    if let Some(ref effort) = launch.reasoning_effort {
-        args.push("-c".to_string());
-        args.push(format!(
-            "model_reasoning_effort={}",
-            normalize_reasoning_effort(effort)
-        ));
-    }
+    args.extend(
+        crate::codex_flags::flags(launch, &options.extra_args).unwrap_or_else(|e| panic!("{e}")),
+    );
     if let Some(ref mcp_config) = launch.mcp_config {
         args.push("-c".to_string());
         args.push(codex_mcp_servers_override(mcp_config).unwrap_or_else(|error| panic!("{error}")));

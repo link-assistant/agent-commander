@@ -19,6 +19,8 @@ export interface ConfigOptions {
   systemPrompt?: string;
   model?: string;
   reasoningEffort?: string;
+  reasoningSummary?: 'auto' | 'concise' | 'detailed' | 'none';
+  serviceTier?: 'default' | 'flex' | 'fast' | 'ultrafast';
   maxOutputTokens?: number;
   temperature?: number;
   readOnly?: boolean;

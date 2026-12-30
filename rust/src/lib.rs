@@ -15,6 +15,7 @@ pub mod capture;
 mod claude_schema;
 pub mod claude_transcript;
 pub mod cli_parser;
+mod codex_flags;
 mod codex_pricing;
 pub mod codex_rollout;
 mod compact_json_schema;
@@ -473,6 +474,9 @@ impl Agent {
             self.options.launch.web_access,
             self.options.resume.as_deref(),
         )?;
+        if self.options.tool == "codex" {
+            codex_flags::flags(&self.options.launch, &self.options.extra_args)?;
+        }
         let launch =
             notation::native_launch(&self.options.launch, &self.options.working_directory)?;
         let private_settings = launch.mcp_config != self.options.launch.mcp_config
@@ -600,6 +604,8 @@ impl Agent {
             overrides: self.options.tool_overrides.clone(),
             ..Default::default()
         };
+        command_options.launch.native_codex_flags =
+            codex_flags::negotiate(&self.options, &child_env, start_options.dry_run).await;
         command_options.launch.web_environment_prepared =
             self.options.launch.web_access.is_some() && !start_options.dry_run;
 

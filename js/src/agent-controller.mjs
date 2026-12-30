@@ -1,3 +1,4 @@
+import { negotiateCodexFlags } from './codex-flags.mjs';
 /**
  * The run state and operations behind the controller returned by `agent()`.
  */
@@ -520,6 +521,8 @@ export class AgentController {
     return {
       ...definedLaunchOptions({
         reasoningEffort: config.reasoningEffort,
+        reasoningSummary: config.reasoningSummary,
+        serviceTier: config.serviceTier,
         mcpConfig: config.mcpConfig,
         strictMcpConfig: config.strictMcpConfig,
         additionalDirectories: config.additionalDirectories,
@@ -754,6 +757,7 @@ export class AgentController {
       validateDockerOptions(this.config);
     }
     this.assertStartSupported(launchOptions, run, env);
+    await negotiateCodexFlags(this.config, launchOptions, env, run.dryRun);
     const webEnv = webEnvironment(
       this.config.tool,
       env,

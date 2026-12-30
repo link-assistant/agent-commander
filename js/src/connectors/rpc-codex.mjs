@@ -288,6 +288,8 @@ export async function codex({ peer, options, emit, capabilities }) {
         threadId,
         input,
         effort: options.reasoningEffort,
+        summary: options.reasoningSummary,
+        serviceTier: options.serviceTier,
       });
     },
     async interrupt() {

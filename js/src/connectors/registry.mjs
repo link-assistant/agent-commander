@@ -280,6 +280,8 @@ function checkProtocol(adapter, options) {
   }
   if (
     (options.reasoningEffort !== undefined ||
+      options.reasoningSummary !== undefined ||
+      options.serviceTier !== undefined ||
       options.maxConcurrentThreads !== undefined) &&
     (tool !== 'codex' || connector !== 'app-server')
   ) {

@@ -240,6 +240,8 @@ export function parseStartAgentArgs(args, explicitOnly = false) {
     model: parsed.model,
     fallbackModel: parsed['fallback-model'],
     reasoningEffort: parsed['reasoning-effort'],
+    reasoningSummary: parsed['reasoning-summary'],
+    serviceTier: parsed['service-tier'],
     maxOutputTokens: parseNumberOption(parsed['max-output-tokens'], /^\+?\d+$/),
     temperature: parseNumberOption(
       parsed.temperature,
@@ -437,6 +439,8 @@ Options:
   --append-system-prompt <text>    Append to the default system prompt
   --model <model>                  Model to use (e.g., 'sonnet', 'opus', 'haiku')
   --fallback-model <model>         Fallback model when default is overloaded
+  --reasoning-summary <mode>       Codex auto, concise, detailed or none
+  --service-tier <tier>            Codex default, fast, flex or ultrafast
   --reasoning-effort <level>       Native reasoning effort (claude --effort, codex
                                    model_reasoning_effort, opencode --variant)
   --max-output-tokens <count>      Native output token budget (claude, opencode)

@@ -184,6 +184,12 @@ impl Codex {
         if let Some(effort) = &o.launch.reasoning_effort {
             turn["effort"] = json!(effort);
         }
+        if let Some(summary) = &o.launch.reasoning_summary {
+            turn["summary"] = json!(summary);
+        }
+        if let Some(tier) = &o.launch.service_tier {
+            turn["serviceTier"] = json!(tier);
+        }
         let schema = if let Some(file) = &o.launch.json_schema_file {
             Some(tokio::fs::read_to_string(cwd.join(file)).await?)
         } else {
