@@ -212,7 +212,8 @@ def process_table(parse):
                     env = (root / 'environ').read_bytes().split(b'\0')
                 row['_env'] = {os.fsdecode(k): os.fsdecode(v) for k, _, v in
                                (part.partition(b'=') for part in env)
-                               if k in (b'HOME', b'CODEX_HOME', b'XDG_DATA_HOME', b'CLAUDE_CONFIG_DIR', b'PI_CODING_AGENT_DIR')}
+                               if k in (b'HOME', b'CODEX_HOME', b'CODEX_SQLITE_HOME', b'CODEX_ROLLOUT_HOME',
+                                        b'XDG_DATA_HOME', b'CLAUDE_CONFIG_DIR', b'PI_CODING_AGENT_DIR')}
             except (OSError, IndexError):
                 if not row['tool']:
                     row.update(parse(row['name'], []))

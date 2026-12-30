@@ -268,6 +268,9 @@ def log_record(tool, path, records):
         return
     if tool in ('gemini', 'qwen') and 'chats' not in path.parts and not path.name.startswith('session-'):
         return
+    if tool == 'qwen' and path.suffix == '.json' and re.fullmatch(UUID + r'\..+', path.stem):
+        # Per-transcript sidecars include telemetry, prompts and attribution.
+        return
     info = path.lstat()
     if info.st_uid != os.getuid():
         raise PermissionError
@@ -306,6 +309,14 @@ def log_record(tool, path, records):
         return
     item.update(lastFileUpdate=info.st_mtime, recordedStatus=recorded(header.get('status')))
     if path.suffix == '.jsonl':
+        if tool == 'qwen' and path.stem == sid:
+            try:
+                meta, _ = read_metadata(path.with_suffix('.recency.json'))
+                if full_id(tool, meta.get('turnId')):
+                    item['turnId'] = meta['turnId']
+                    item['turnSource'] = 'recency'
+            except FileNotFoundError:
+                pass
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
             f.seek(max(0, info.st_size - 65536))
             lines = f.read(65536).splitlines()
@@ -318,12 +329,17 @@ def log_record(tool, path, records):
                 continue
             message = event.get('message')
             state = recorded(event.get('status'))
+            if tool == 'claude' and event.get('isApiErrorMessage') is True:
+                item.update(errorPresent=True, recordedStatus='error')
+                break
             if isinstance(message, dict):
                 state = state or recorded(message.get('stopReason')) or recorded(message.get('stop_reason'))
             if state or event.get('turnId'):
                 if full_id(tool, event.get('turnId')):
                     item['turnId'] = event['turnId']
                 item['recordedStatus'] = state
+                if state == 'error':
+                    item['errorPresent'] = True
                 break
 
 
@@ -360,12 +376,13 @@ def read_store(tool, path, args, store):
                 with native_db(file) as db:
                     tables = schema(db, store, names)
                     store['schemas'][-1]['version'] = file.stem
-                    adapter(db, tables, records)
+                    # Stage this database until its post-read identity check passes.
+                    staged = {key: value.copy() for key, value in records.items()}
+                    adapter(db, tables, staged)
+                records = staged
             except (sqlite3.Error, OSError, ValueError):
                 store['warnings'].append(prefix + ' unavailable or changed')
-                # Never publish a partially read or racing projection.
-                records.clear()
-                break
+
         for tid, item in records.items():
             parent = item.get('parentThreadId')
             seen = {tid}
@@ -396,6 +413,9 @@ def describe_record(item, tool, path, nodes, api, when):
         if canonical(row.get('tool')) != tool or row.get('ambiguous') or row.get('inferred'):
             continue
         if row.get('role') in ('daemon', 'server', 'supervisor') or not row.get('_env', {}).get('HOME'):
+            continue
+        if tool == 'codex' and any(row['_env'].get(k) and Path(row['_env'][k]) != path
+                                   for k in ('CODEX_SQLITE_HOME', 'CODEX_ROLLOUT_HOME')):
             continue
         if store_path(tool, row['_env']).absolute() != path.absolute():
             continue
@@ -428,6 +448,11 @@ def inventory(args, rows, graph):
             envs = [os.environ] + [r['_env'] for r in rows.values() if canonical(r['tool']) == tool
                                   and r.get('_env', {}).get('HOME')]
             for env in envs:
+                if tool == 'codex':
+                    # Separate roots may contain reused IDs. Do not join across them.
+                    for key in ('CODEX_SQLITE_HOME', 'CODEX_ROLLOUT_HOME'):
+                        if env.get(key) and Path(env[key]).is_absolute():
+                            requested.append((tool, Path(env[key])))
                 path = args.db if tool == 'opencode' and args.db else store_path(tool, env)
                 if path.is_absolute() and (path.exists() or args.tool or args.db and tool == 'opencode'):
                     requested.append((tool, path))

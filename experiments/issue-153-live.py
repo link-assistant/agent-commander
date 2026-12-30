@@ -23,6 +23,9 @@ def observe(tool, executable, mode):
         command = [executable, '--version']
         if mode == 'shell':
             command = ['sh', '-c', '"$@" ; exit $?', 'sh', *command]
+        if mode == 'screen':
+            env['SCREENDIR'] = home
+            command = ['screen', '-D', '-m', *command]
         master, slave = pty.openpty()
         try:
             out = slave if mode == 'pty' else subprocess.DEVNULL
@@ -37,6 +40,7 @@ def observe(tool, executable, mode):
                     branch = descendants(rows, child.pid)
                     if not branch or child.poll() is not None:
                         continue
+                    sample_hits = 0
                     for r in branch:
                         if r['tool'] != tool:
                             continue
@@ -46,10 +50,13 @@ def observe(tool, executable, mode):
                                                 text=True, capture_output=True).stdout.strip()
                         if parent != str(r['ppid']):
                             continue
+                        if mode == 'screen' and (not r['tty'] or not r['foreground']):
+                            continue
                         hits += 1
+                        sample_hits += 1
                         ambiguous += int(m['identity_unknown'](r))
                         warnings += int(bool(r.get('unavailable')))
-                    if not hits:
+                    if not sample_hits and child.poll() is None:
                         misses += 1
                 code = child.wait()
                 print(tool, mode, 'exit', code, 'verified samples', hits-ambiguous,
@@ -62,7 +69,9 @@ def observe(tool, executable, mode):
 for tool in sorted(m['TOOLS'].intersection(sys.argv[1:]) if sys.argv[1:] else m['TOOLS']):
     path = shutil.which(tool)
     if path:
-        for mode in ('direct','shell','pty'):
+        for mode in ('direct','shell','pty','screen'):
+            if mode == 'screen' and not shutil.which('screen'):
+                continue
             observe(tool, path, mode)
     else:
         print(tool, 'unavailable')

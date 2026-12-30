@@ -57,6 +57,11 @@ stream_max_retries = 0
                   'store warnings',len(result['inventory'][0]['warnings']),flush=True)
             if flag == '--record' and turn_id:
                 send(child, 'turn/interrupt', dict(threadId=tid, turnId=turn_id), 4)
+        if tid:
+            resumed = send(child, 'thread/resume', dict(threadId=tid), 5).get('thread', {})
+            fork = send(child, 'thread/fork', dict(threadId=tid), 6).get('thread', {})
+            print('resume same thread', resumed.get('id') == tid,
+                  'fork distinct thread', bool(fork.get('id') and fork['id'] != tid), flush=True)
         child.stdin.close()
         for line in child.stdout:
             pass

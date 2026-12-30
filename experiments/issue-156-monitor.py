@@ -22,8 +22,8 @@ class Monitor(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
 
-    def inventory(self, tool, rows=None, **kw):
-        options = dict(store=[(tool, self.home)] * 2, search='', limit=128, offset=0, status_port=None, verbose=False)
+    def inventory(self, provider, rows=None, **kw):
+        options = dict(store=[(provider, self.home)] * 2, search='', limit=128, offset=0, status_port=None, verbose=False)
         options.update(kw)
         stores = api.inventory(SimpleNamespace(**options), rows or {}, {'coverage': {'complete': True}})
         self.assertNotIn('PRIVATE', json.dumps(stores))
@@ -119,6 +119,23 @@ class Monitor(unittest.TestCase):
         self.assertEqual(child['recordedStatus'], 'completed')
         self.assertTrue(self.inventory('codex', {4:row,5:dict(row,pid=5)})[0]['items'][0]['conflict'])
 
+    def test_split_and_damaged_codex_store(self):
+        root = self.home / 'sqlite'
+        root.mkdir()
+        db = sqlite3.connect(root / 'state_5.sqlite')
+        db.executescript(f"CREATE TABLE threads(id,archived); INSERT INTO threads VALUES('{A}',1);")
+        db.close()
+        (root / 'thread_history_1.sqlite').write_bytes(b'corrupt')
+        env = dict(HOME=str(self.home), CODEX_HOME=str(self.home), CODEX_SQLITE_HOME=str(root))
+        with patch.dict(api.os.environ, env, clear=True):
+            stores = self.inventory('codex', store=[], tool=['codex'], db=None)
+        self.assertEqual(len(stores), 2)
+        store = next(s for s in stores if s['schemas'])
+        self.assertTrue(store['warnings'])
+        self.assertEqual(store['items'][0]['threadId'], A)
+        self.assertTrue(store['items'][0]['archived'])
+        self.assertIsNone(store['items'][0]['recordedStatus'])
+
     def test_files(self):
         for tool in ('claude','gemini','qwen','pi','agent','agy','antigravity'):
             folder = self.home / tool / 'chats'
@@ -128,6 +145,22 @@ class Monitor(unittest.TestCase):
             result, = self.inventory(tool, store=[(tool,folder)])
             self.assertEqual(result['items'][0]['sessionId'],A)
         self.assertEqual(len(self.inventory('pi',store=[('pi',self.home / t) for t in ('pi','claude')])),2)
+
+    def test_file_writer_metadata(self):
+        folder = self.home / 'chats'
+        folder.mkdir()
+        transcript = folder / (A + '.jsonl')
+        transcript.write_text(json.dumps(dict(sessionId=A,message=dict(parts=['PRIVATE']))))
+        (folder / (A + '.recency.json')).write_text(json.dumps(dict(turnId=B, version=1)))
+        (folder / (A + '.telemetry.json')).write_text('PRIVATE\nPRIVATE')
+        store, = self.inventory('qwen')
+        self.assertFalse(store['warnings'])
+        self.assertEqual(store['items'][0]['turnId'], B)
+        transcript.write_text(json.dumps(dict(sessionId=A,isApiErrorMessage=True,error='PRIVATE')))
+        item, = self.inventory('claude')[0]['items']
+        self.assertTrue(item['errorPresent'])
+        self.assertEqual(item['recordedStatus'], 'error')
+        self.assertEqual(item['currentActivity'], 'unknown')
 
     def test_bad_store(self):
         path = self.home / 'opencode.db'

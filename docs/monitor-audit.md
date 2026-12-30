@@ -9,14 +9,14 @@ The [tool registry](../js/src/tools/index.mjs), [Rust tools](../rust/src/tools/m
 | Provider | Registered connectors | Linux live connector result | macOS live connector result |
 | --- | --- | --- | --- |
 | agent | file, http, json, pipe, print, pty, stream-json | print, pipe, file, json and stream-json pass (dry run), remaining untested | unavailable |
-| agy | acp, attach, file, print, pty, remote-agent, stream-json | untested | unavailable |
-| antigravity | acp, attach, file, print, pty, remote-agent, stream-json | untested | unavailable |
-| claude | acp, background, file, mcp, pipe, print, pty, sdk, stream-json | untested | unavailable |
+| agy | acp, attach, file, print, pty, remote-agent, stream-json | ACP setup rejected, remaining untested | unavailable |
+| antigravity | acp, attach, file, print, pty, remote-agent, stream-json | ACP setup rejected, remaining untested | unavailable |
+| claude | acp, background, file, mcp, pipe, print, pty, sdk, stream-json | stream-json initialization passes, print tested with simulated model error, remaining untested | unavailable |
 | codex | acp, app-server, app-server-unix, app-server-ws, attach, cloud, file, mcp, pipe, print, pty, queue, sdk | app-server pass (offline RPC), remaining untested | unavailable |
-| gemini | a2a, acp, file, pipe, print, pty, sdk | untested | unavailable |
-| opencode | acp, attach, file, http, http-async, http-v2, pipe, print, pty, sdk, sdk-v2 | untested | unavailable |
-| pi | file, pipe, print, pty, rpc, sdk | untested | unavailable |
-| qwen | acp, file, http, pipe, print, pty, qwen-io, qwen-io-attach, sdk, stream-json | untested | unavailable |
+| gemini | a2a, acp, file, pipe, print, pty, sdk | ACP setup rejected, print tested with simulated model error, remaining untested | unavailable |
+| opencode | acp, attach, file, http, http-async, http-v2, pipe, print, pty, sdk, sdk-v2 | ACP setup passes, remaining untested | unavailable |
+| pi | file, pipe, print, pty, rpc, sdk | RPC setup passes with ambiguous identity, print tested with simulated model error, remaining untested | unavailable |
+| qwen | acp, file, http, pipe, print, pty, qwen-io, qwen-io-attach, sdk, stream-json | ACP setup rejected, print tested with simulated model error, remaining untested | unavailable |
 
 Packages include @openai/codex, @anthropic-ai/claude-code, @link-assistant/agent, @google/gemini-cli, @qwen-code/qwen-code, opencode-ai, @opencode/cli, @mariozechner/pi-coding-agent and @earendil-works/pi-coding-agent. Antigravity is an alias of agy. The local @opencode/cli manifest maps opencode and opencode2 to bin/opencode.exe. Shell scripts and aliases can disappear on exec. A generic runtime or a script name without verified package metadata cannot establish identity.
 
@@ -39,20 +39,42 @@ For each sampled provider the startup probe reported zero missed eligible sample
 | Mode | Linux | macOS |
 | --- | --- | --- |
 | Cold start, isolated home, headless version command | As above | X |
-| External terminal, multiple tabs, multiplexer, nested agent | U | X |
+| External terminal, multiple tabs, nested agent | U | X |
 | Background service, shared daemon, simultaneous clients, reconnect | U | X |
 | Package wrapper | P for the sampled installed launch chain only | X |
 | Container | X | X |
 | Recorded launch, fresh turn, offline replay | Codex RPC below, others U | X |
-| Resume, attach, fork, idle, stale history, client exit | U | X |
+| Resume, attach, fork, idle, stale history, client exit | Codex resume and fork pass, remaining U | X |
+
+### Multiplexer and session setup
+
+A second Linux startup run added GNU Screen in non-forking detached mode with an isolated socket directory and checked foreground TTY membership. Counts of matching samples were agent 2, agy 1, antigravity 1, Claude 0, Codex 0, Gemini 2, OpenCode 1, Pi 2 and Qwen 1. The two zeros are indeterminate. Each run also sampled Screen once without a verified child, which may precede exec. All commands exited 0. No ambiguous provider or access warning was observed in this run.
+
+Run `python3 -I experiments/issue-153-sessions.py claude opencode pi qwen gemini agy antigravity` with installed providers. Each probe uses a new empty home, a real stdio handshake, no prompt and EOF. Compare aggregate counts with the native reply. The setup observations were as follows.
+
+| Provider | Verified processes | Setup result and inventory |
+| --- | --- | --- |
+| Claude | 1 | Stream JSON control initialization succeeded with no session ID and no saved session |
+| OpenCode | 2 | ACP session/new returned one full ID matching the sole stored record |
+| Pi | 0 | RPC get_state returned a full ID before a store existed. One ambiguous candidate remained after Node rewrote the process title. Capture the original launch and authenticated generation evidence to resolve it |
+| Qwen | 1 | ACP initialized, session/new rejected, zero records |
+| Gemini | 2 | ACP initialized, session/new rejected, one unmatched file record |
+| agy | 1 | ACP initialized, session/new rejected, no store |
+| antigravity | 1 | Same as agy using an absolute symlink. A bare alias without a verifiable path remained ambiguous |
+
+Missing stores each generated a warning. No provider error payload was retained. A rejected setup requires a configured provider to verify a full session. These probes do not send model input or test interactive inference.
 
 ### Connector evidence
 
 With a temporary empty home, `AGENT_COMMANDER_NATIVE_DRY_RUN=1 node --test js/test/connectors-native-real.test.mjs` passed six cases against the installed Agent 0.30.0 CLI including both stream output formats. This verifies real parser and streaming behavior without model access. The native, RPC, HTTP, SDK and general connector suites passed all 56 local cases including PTY input and Qwen terminal file exchange after building node-pty. Those tests use controlled peers or simulated provider responses. They do not verify authenticated endpoints.
 
+### Offline turns with a simulated model
+
+`python3 -I experiments/issue-154-loopback.py pi claude qwen gemini` runs the installed CLIs with disposable homes, an empty workspace and a loopback HTTP 400 response. The model error is simulated. The writers and resulting files are real. Each produced one offline record with no inventory warnings. Pi and Claude returned matching full IDs and recorded errors. Pi exited 0 despite the error, while Claude exited 1. Qwen exited 1 and Gemini exited 144 without a full ID in the parsed output. Their recorded status remained unknown. The original reader missed Claude’s API error flag and warned on unrelated Qwen sidecar formats. The [file writer regression](../experiments/issue-156-monitor.py) checks the flag, sidecar exclusion and Qwen recency turn metadata. No test uses the process exit code to set activity.
+
 ### Controlled Codex session
 
-Run `python3 -I experiments/issue-153-codex.py`. The installed app-server ran in a fresh private home with a loopback-only unavailable model. The script initialized RPC, started a thread and a turn, recorded a cold observation, requested interruption of its own test turn, read history and closed stdin. No process signal was sent. Both samples had two Codex process rows, zero verified client bindings, one exact stored thread match and one exact stored turn match against the independent RPC replies. No store warning occurred. The session was absent from history before the first turn in a separate thread-only probe. This establishes neither terminal ownership nor provider inference success. No private database, native identifier, home path or transcript is published.
+Run `python3 -I experiments/issue-153-codex.py`. The installed app-server ran in a fresh private home with a loopback-only unavailable model. The script initialized RPC, started a thread and a turn, recorded a cold observation, requested interruption of its own test turn, read history, resumed the same thread, forked a distinct thread and closed stdin. No process signal was sent. Both samples had two Codex process rows, zero verified client bindings, one exact stored thread match and one exact stored turn match against the independent RPC replies. No store warning occurred. The session was absent from history before the first turn in a separate thread-only probe. This establishes neither terminal ownership nor provider inference success. No private database, native identifier, home path or transcript is published.
 
 ### Simulated evidence and defect checklist
 
