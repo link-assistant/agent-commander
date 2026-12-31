@@ -141,7 +141,7 @@ def read_metadata(path, header=False, limit=16384):
             raise PermissionError
         raw = file.readline(limit + 1) if header else file.read(limit + 1)
         if len(raw) > limit:
-            raise ValueError
+            raise SnapshotError("headerLimit")
         try:
             data = json.loads(raw)
         except RecursionError as error:
