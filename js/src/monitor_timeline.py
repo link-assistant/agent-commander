@@ -34,11 +34,13 @@ def generation(row):
 
 def clean_event(raw, adapter=False):
     """Rebuild from allowed values even when re-reading a private journal."""
+    if not isinstance(raw, dict):
+        raise ValueError
     if adapter and raw.get('method') in ('thread/start', 'thread/resume', 'thread/fork', 'thread/unsubscribe'):
         # The producer pairs each successful app-server reply with the original
         # method and transport. Never retain request parameters or message items.
         result = raw['result']
-        if raw.get('error') or not isinstance(result, dict):
+        if raw.get('error') is not None or not isinstance(result, dict):
             raise ValueError
         if raw['method'] == 'thread/unsubscribe':
             raw = dict(raw, kind='detach', tool='codex')
@@ -79,7 +81,7 @@ def clean_event(raw, adapter=False):
     if kind == 'attach' or (kind == 'detach' and 'connectionId' in event):
         if (not all(k in event for k in ('peer', 'connectionId', 'tool')) or
                 not any(k in event for k in ('sessionId', 'threadId')) or
-                any(not re.fullmatch(NATIVE_ID, event[k]) for k in ('sessionId', 'threadId') if k in event)):
+                any(raw.get(k) is not None and k not in event for k in ('sessionId', 'threadId'))):
             raise ValueError
     for key in ('exitCode', 'ppid', 'previousPpid'):
         if type(raw.get(key)) is int and 0 <= raw[key] <= 2**32:
@@ -271,7 +273,7 @@ def attachment_events(events, now):
                 active[key].pop(identity, None)
             else:
                 active.pop(key, None)
-        elif identity:
+        elif identity and event.get('source') in ('adapter', 'commander') and event.get('confidence') == 'reported':
             active[key][identity] = event
     return active
 
@@ -280,16 +282,19 @@ def service_groups(graph, events):
     active = attachment_events(events, graph['sampledAt'])
     nodes = {n['pid']: n for n in graph['nodes']}
     edges = defaultdict(list)
+    clients = defaultdict(set)
     for edge in graph['edges']:
         if edge.get('peer') and edge.get('connectionId'):
-            edges[edge['node']['pid'], edge['peer']['pid']].append(edge)
+            client, server = edge['node']['pid'], edge['peer']['pid']
+            edges[client, server].append(edge)
+            clients[server].add(client)
     groups = []
     for server in nodes.values():
         if server.get('role') not in ('server', 'daemon') or not server.get('tool'):
             continue
         channels = list(server.get('channels', []))
         known = {ch['client']['pid'] for ch in channels}
-        for peer in server.get('peers', ()):
+        for peer in sorted(clients[server['pid']]):
             if peer in nodes and peer not in known and any(
                     active.get((generation(nodes[peer]), generation(server), edge['connectionId']))
                     for edge in edges[peer, server['pid']]):
@@ -352,10 +357,11 @@ def shutdown_evidence(graph, index, exited):
                 continue
             if event['kind'] == 'exec':
                 services.pop(key, None)
-            elif event['kind'] == 'service' and event.get('proof') and event.get('tool') and event.get('role'):
+            elif (event['kind'] == 'service' and event.get('proof') and event.get('tool')
+                  and event.get('role') and event.get('confidence') == 'observed'):
                 services[key] = event
                 if event.get('manager'):
-                    pairs[event['manager']].append(key)
+                    pairs[event['manager']].append((event['at'], key))
     for node in graph['nodes']:
         key = generation(node)
         prior = services.get(key)
@@ -369,7 +375,7 @@ def shutdown_evidence(graph, index, exited):
         children = [c for c in current.values() if generation(c.get('parent')) == key and key
                     and c.get('tool') == node.get('tool') and c.get('role') in ('server', 'daemon')
                     and c.get('processHealth') != 'zombie']
-        last = pairs[key][-1] if pairs[key] else None
+        last = max(pairs[key])[1] if pairs[key] else None
         child = current.get(last, {})
         if node.get('homeEvidence', {}).get('ownership') == 'verified':
             state = 'verified service pair'
@@ -510,6 +516,8 @@ def publish_socket():
         if (edge['socketId'] != row.get('_captureSocket') or not generation(edge['peer'])
                 or edge['relation'] != 'peer'):
             continue
+        if not full_id('codex', raw.get('threadId')):
+            return
         event = clean_event(dict(kind='attach', tool='codex', source='commander', confidence='reported',
                                  node=generation(row), peer=generation(edge['peer']), at=time.time(),
                                  connectionId=edge['connectionId'], threadId=raw['threadId'],

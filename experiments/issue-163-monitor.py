@@ -38,6 +38,12 @@ class Diagnostics(unittest.TestCase):
                     store, = json.loads(result.stdout)['inventory']
                     self.assertEqual(store['items'][0]['recordedStatus'], 'interrupted')
                     self.assertEqual(store['sources']['thread_history']['targetCount'], 1)
+                for search in ('', B):
+                    args = SimpleNamespace(store=[('codex', tmp)], search=search, offset=0,
+                                           limit=1, status_port=None, verbose=False)
+                    store = api.inventory(args, {}, {'coverage': {}})[0]
+                    self.assertEqual(store['items'][0]['threadId'], A)
+                    self.assertEqual(store['sources']['thread_history']['matchedThreads'], 1)
             finally:
                 writer.close()
 
@@ -154,6 +160,11 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual([c['status'] for c in group([event])['clients']], ['reported', 'unresolved'])
         detach = api.clean_event(dict(base, method='thread/unsubscribe', result={}, threadId=B), True)
         self.assertEqual(group([event, detach])['clients'][0]['status'], 'unresolved')
+        # Connector hosts can be generic runtimes without a provider launcher.
+        server['channels'] = []
+        self.assertEqual(group([event])['clients'][0]['status'], 'reported')
+        self.assertEqual(api.service_groups(graph, [event, detach]), [])
+        server['channels'] = [dict(client=x, evidence='candidate')]
         edges[0]['connectionId'] = '9'*20
         self.assertEqual(group([event])['clients'][0]['status'], 'unresolved')
         edges[0]['connectionId'] = '1'*20
@@ -195,6 +206,9 @@ class Diagnostics(unittest.TestCase):
                     self.assertEqual(store['sources']['thread_history']['status'], 'targeted')
                     self.assertEqual(store['sources']['sessions']['rejected'], 1)
                     self.assertEqual(store['sources']['state']['rejected'], 1)
+                with patch.dict(api.inventory.__globals__, COPY_LIMIT=100):
+                    limited = read()['sources']['thread_history']
+                    self.assertEqual((limited['reason'], limited['copyLimitBytes']), ('walLimit', 100))
                 self.assertEqual(before, {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in home.iterdir() if p.is_file()})
                 def race(*args):
                     api.codex_history(*args)

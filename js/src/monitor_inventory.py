@@ -57,7 +57,9 @@ def failure_reason(error):
 
 def reject(source, reason, locator):
     source['rejected'] = source.get('rejected', 0) + 1
-    source.update(status='partial', reason='rejectedRecords')
+    source['status'] = 'partial'
+    source.setdefault('reason', 'rejectedRecords')
+    source['diagnosticLimit'] = 64
     if source['rejected'] <= 64:
         source.setdefault('diagnostics', []).append(dict(record=locator, reason=reason))
 
@@ -104,7 +106,10 @@ def paged_database(target, src, size, source):
             source['pageBytes'] += amount
             if source['pageBytes'] > COPY_LIMIT:
                 raise apsw.IOError('page budget')
-            return os.pread(src.fileno(), amount, offset)
+            data = os.pread(src.fileno(), amount, offset)
+            if len(data) != amount and offset + amount <= size:
+                raise apsw.IOError('short read')
+            return data
 
     class Snapshot(apsw.VFS):
         def xOpen(self, name, flags):
@@ -154,7 +159,7 @@ def native_db(path, source=None):
         if wal:
             target = Path(stack.enter_context(tempfile.TemporaryDirectory())) / 'snapshot'
             source['method'] = 'copy'
-            for suffix, length in (('', size), ('-wal', wal)):
+            for suffix, length in (('-wal', wal), ('', size)):
                 fd = os.open(str(path) + suffix, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
                 src = stack.enter_context(os.fdopen(fd, 'rb'))
                 info = os.fstat(fd)
@@ -234,7 +239,9 @@ def open_sessions(db, tables, store, args):
         for row in db.execute(query, (*params, args.limit, args.offset)):
             sid = row['id']
             if not full_id('opencode', sid):
-                store['warnings'].append('invalid ID')
+                reject(store['sources']['database'], 'invalidSessionId', opaque(sid))
+                if 'invalid ID' not in store['warnings']:
+                    store['warnings'].append('invalid ID')
                 continue
             parent = row['parent_id']
             item = dict(sessionId=sid, parentSessionId=parent if full_id('opencode', parent) else None,
@@ -293,10 +300,15 @@ def codex_state(db, tables, records, source, args):
     if 'id' not in cols:
         raise SnapshotError('unsupportedSchema')
     selected = fields(cols, 'id session_id root_thread_id archived archived_at created_at updated_at created_at_ms updated_at_ms')
-    exact = full_id('codex', args.search)
-    order = 'id=? DESC, id' if exact else 'id'
-    result = db.execute(f'SELECT {selected} FROM threads ORDER BY {order} LIMIT {MAX_RECORDS+1}',
-                        (args.search,) if exact else ())
+    query = f'SELECT {selected} FROM threads'
+    result = db.execute(query + f' ORDER BY id LIMIT {MAX_RECORDS+1}')
+    if full_id('codex', args.search):
+        # Seek exact IDs before bounded enumeration without sorting the full table.
+        match = 'id=?' + (' OR session_id=?' if 'session_id' in cols else '')
+        params = (args.search,) * match.count('?')
+        direct = db.execute(query + f' WHERE {match} ORDER BY id LIMIT {MAX_RECORDS}', params)
+        result = itertools.chain(direct, (row for row in result if row['id'] != args.search and
+                                          row['session_id'] != args.search))
     for row in bounded_rows(result, source):
         tid = row['id']
         if not full_id('codex', tid):
@@ -326,38 +338,53 @@ def codex_history(db, tables, records, source, args):
     if error:
         selected += f', {error} IS NOT NULL AS failed'
     if source['databaseBytes'] + source['walBytes'] > COPY_LIMIT:
-        # Skip global DISTINCT and seek directly to known page and writer IDs.
+        # Seek known page and writer IDs without a global DISTINCT scan.
         targets = [tid for tid in sorted(records) if args.search in tid or
                    args.search in (records[tid].get('sessionId') or '')]
-        ids = set(targets[args.offset:args.offset + args.limit])
-        ids.update(source.pop('_writers', ()))
+        ids = list(targets[args.offset:args.offset + args.limit])
         if full_id('codex', args.search):
-            ids.add(args.search)
-        source.update(status='targeted', reason='snapshotLimit', targetCount=len(ids), targetLimit=1024)
-        tids = sorted(ids, key=lambda tid: (tid != args.search, tid))[:1024]
-        if full_id('codex', args.search) and not targets and not db.execute(
-                'SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1', (args.search,)).fetchone():
-            for field in ('turn_id', 'client_turn_id', 'root_turn_id'):
-                if field in cols:
-                    found = db.execute(f'SELECT thread_id FROM thread_turns WHERE {field}=? LIMIT 1',
-                                       (args.search,)).fetchone()
-                    if found:
-                        tids.insert(0, found[0])
-                        break
+            ids.insert(0, args.search)
+            if not targets and not db.execute('SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1',
+                                              (args.search,)).fetchone():
+                for field in ('turn_id', 'client_turn_id', 'root_turn_id'):
+                    if field in cols:
+                        found = db.execute(f'SELECT thread_id FROM thread_turns WHERE {field}=? LIMIT 1',
+                                           (args.search,)).fetchone()
+                        if found:
+                            ids.insert(0, found[0])
+                            break
+        ids.extend(sorted(source.pop('_writers', ())))
+        if not ids and not records:
+            # History can be the only available store. Include enough keys to
+            # preserve the caller's offset and signal a subsequent page.
+            count = min(args.offset + args.limit + 1, 1024)
+            ids.extend(row[0] for row in db.execute(
+                'SELECT DISTINCT thread_id FROM thread_turns WHERE instr(thread_id, ?) > 0 '
+                'ORDER BY thread_id LIMIT ?', (args.search, count)))
+        ids = list(dict.fromkeys(ids))
+        source.update(status='targeted', reason='snapshotLimit', targetCount=len(ids), targetLimit=1024,
+                      matchedThreads=0)
+        tids = ids[:source['targetLimit']]
     else:
-        source.pop('_writers', None)
         tids = (r[0] for r in db.execute(f'SELECT DISTINCT thread_id FROM thread_turns ORDER BY thread_id LIMIT {MAX_RECORDS+1}'))
+        if full_id('codex', args.search) and db.execute(
+                'SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1', (args.search,)).fetchone():
+            tids = itertools.chain([args.search], (tid for tid in tids if tid != args.search))
     for tid in bounded_rows(tids, source):
         if not full_id('codex', tid):
             reject(source, 'invalidThreadId', opaque(tid))
             continue
         turn = db.execute(f'SELECT {selected} FROM thread_turns WHERE thread_id=? '
-                               'ORDER BY rollout_ordinal DESC, turn_id DESC LIMIT 1', (tid,)).fetchone()
+                          'ORDER BY rollout_ordinal DESC, turn_id DESC LIMIT 1', (tid,)).fetchone()
         if turn is None:
             continue
         turn = dict(turn)
+        if 'matchedThreads' in source:
+            source['matchedThreads'] += 1
         item = records.setdefault(tid, dict(threadId=tid, source='thread_turns'))
         state = recorded(turn['status'])
+        if not state:
+            reject(source, 'unknownTurnStatus', opaque(tid))
         item.update(recordedStatus=state, interrupted=state == 'interrupted' if state else None,
                     startedAt=number(turn['started_at']), endedAt=number(turn['completed_at']),
                     errorPresent=bool(turn['failed']) if error else None, ordinal=number(turn['rollout_ordinal']))
@@ -379,6 +406,10 @@ def codex_queue(db, tables, records, source, args):
     if 'thread_id' not in tables.get('queued_items', set()):
         raise SnapshotError('unsupportedSchema')
     result = db.execute(f'SELECT thread_id,count(*) FROM queued_items GROUP BY thread_id ORDER BY thread_id LIMIT {MAX_RECORDS+1}')
+    if full_id('codex', args.search):
+        direct = db.execute('SELECT thread_id,count(*) FROM queued_items WHERE thread_id=? GROUP BY thread_id',
+                            (args.search,))
+        result = itertools.chain(direct, (row for row in result if row[0] != args.search))
     for tid, n in bounded_rows(result, source):
         if not full_id('codex', tid):
             reject(source, 'invalidThreadId', opaque(tid))
@@ -584,10 +615,13 @@ def read_store(tool, path, args, store):
                     # Stage this database until its post-read identity check passes.
                     staged = {key: value.copy() for key, value in records.items()}
                     if prefix == 'thread_history':
-                        source['_writers'] = store.get('_writers', [])
+                        source['_writers'] = store.get('_writers', ())
                     adapter(db, tables, staged, source, args)
                 records = staged
             except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+                if store['schemas'] and store['schemas'][-1].get('version') == file.stem:
+                    store['schemas'].pop()
+                source.pop('matchedThreads', None)
                 source.update(status='unavailable', reason=failure_reason(exc))
             source.pop('_writers', None)
             if source['status'] != 'complete':
@@ -701,8 +735,9 @@ def inventory(args, rows, graph):
         api = None
         try:
             if tool == 'codex':
-                store['_writers'] = [a['threadId'] for r in rows.values() if r.get('_home') == path
-                                     for a in r.get('associations', ()) if a.get('writerLock')]
+                store['_writers'] = {a['threadId'] for r in rows.values() if r.get('_home') == path
+                                     for a in r.get('associations', []) + r.get('retained', [])
+                                     if a.get('writerLock') and a.get('header') == 'verified'}
             read_store(tool, path, args, store)
             if args.status_port:
                 try:
