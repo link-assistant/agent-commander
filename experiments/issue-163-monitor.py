@@ -41,6 +41,70 @@ class Diagnostics(unittest.TestCase):
             finally:
                 writer.close()
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'procfs socket fixture')
+    def test_live_connector_record(self):
+        import os
+        import socket
+        with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
+            history = Path(tmp) / 'journal'
+            listener.bind(('127.0.0.1', 0))
+            listener.listen()
+            code = """
+              import { connect } from 'node:net';
+              import { recordSocket } from './js/src/monitor-record.mjs';
+              const socket = connect(Number(process.argv[1]), '127.0.0.1', () => {
+                const close = recordSocket(socket._handle.fd, {id:process.argv[2], prompt:'PRIVATE'});
+                socket.once('close', () => close?.());
+                socket.destroy();
+              });
+            """
+            with subprocess.Popen(['node', '--input-type=module', '-e', code, str(listener.getsockname()[1]), A],
+                           env=dict(os.environ, AGENT_COMMANDER_HISTORY=str(history)),
+                           cwd=Path(__file__).resolve().parents[1]) as client:
+                listener.settimeout(5)
+                with listener.accept()[0]:
+                    self.assertEqual(client.wait(), 0)
+            data = api.read_history(history)
+            self.assertEqual([e['kind'] for e in data['events']], ['attach', 'detach'])
+            first, last = data['events']
+            self.assertEqual(first['connectionId'], last['connectionId'])
+            self.assertEqual(first['threadId'], A)
+            self.assertNotIn('PRIVATE', history.read_text())
+
+    def test_shared_connections(self):
+        def node(pid):
+            return dict(pid=pid, ppid=pid+10, start=str(pid), hostBoot='a'*20, role='client', tty='tty'+str(pid))
+        x, y, server = map(node, (1, 2, 3))
+        server.update(role='daemon', tool='codex', channels=[dict(client=c, evidence='candidate') for c in (x, y)],
+                      associations=[dict(sessionId=A, threadId=t, header='verified', writerLock=True)
+                                    for t in (B, C)])
+        edges = [dict(node=c, peer=server, transport='unix', evidence='unix-device', connectionId=str(c['pid'])*20)
+                 for c in (x, y)]
+        graph = dict(sampledAt=10, nodes=[server, x, y], edges=edges)
+        def group(events):
+            return api.service_groups(graph, events)[0]
+        cold = group([])
+        view = ' '.join(api.group_lines(cold))
+        for token in ('tty1', 'tty2', 'PPID=11', 'PID=3', A, B, C, 'unresolved', '--record', 'unknown'):
+            self.assertIn(token, view)
+        self.assertEqual(len(cold['writerSessions']), 1)
+        base = dict(node=api.generation(x), peer=api.generation(server), connectionId='1'*20, at=3)
+        event = api.clean_event(dict(base, method='thread/resume', result=dict(thread=dict(id=B, sessionId=A,
+                                                                                         prompt='PRIVATE'))), True)
+        self.assertNotIn('PRIVATE', json.dumps(event))
+        self.assertEqual([c['status'] for c in group([event])['clients']], ['reported', 'unresolved'])
+        detach = api.clean_event(dict(base, method='thread/unsubscribe', result={}, threadId=B), True)
+        self.assertEqual(group([event, detach])['clients'][0]['status'], 'unresolved')
+        edges[0]['connectionId'] = '9'*20
+        self.assertEqual(group([event])['clients'][0]['status'], 'unresolved')
+        edges[0]['connectionId'] = '1'*20
+        server['start'] = '4'
+        self.assertEqual(group([event])['clients'][0]['status'], 'unresolved')
+        server['tool'] = 'opencode'
+        other = api.clean_event(dict(base, peer=api.generation(server), tool='opencode', kind='attach',
+                                     sessionId='ses_'+'a'*26), True)
+        self.assertEqual(group([other])['clients'][0]['status'], 'reported')
+
     def test_wal(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

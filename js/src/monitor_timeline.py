@@ -13,7 +13,7 @@ from collections import defaultdict
 
 EVENT_LIMIT = 2048
 MAX_HISTORY = 8 * 1024 * 1024
-KINDS = set(('intent spawn fork exec detach reparent exit signal wait reap restart create reuse lease '
+KINDS = set(('intent spawn fork exec attach detach reparent exit signal wait reap restart create reuse lease '
              'bind listen connect accept inherit handoff disconnect request turn stop-failed '
              'owner-exit private-home observed peer departed pid-reuse parent gap').split())
 GENERATION = r'[0-9a-f]{20}:\d{1,10}:(?:macos:)?\d{1,20}(?:\.\d{1,6})?'
@@ -33,6 +33,21 @@ def generation(row):
 
 def clean_event(raw, adapter=False):
     """Rebuild from allowed values even when re-reading a private journal."""
+    if adapter and raw.get('method') in ('thread/start', 'thread/resume', 'thread/fork', 'thread/unsubscribe'):
+        # The producer pairs each successful app-server reply with the original
+        # method and transport. Never retain request parameters or message items.
+        result = raw['result']
+        if raw.get('error') or not isinstance(result, dict):
+            raise ValueError
+        if raw['method'] == 'thread/unsubscribe':
+            raw = dict(raw, kind='detach', tool='codex')
+            if not raw.get('threadId'):
+                raise ValueError
+        else:
+            thread = result['thread']
+            if not isinstance(thread, dict):
+                raise ValueError
+            raw = dict(raw, kind='attach', tool='codex', threadId=thread['id'], sessionId=thread.get('sessionId'))
     kind = raw['kind']
     when = raw['at']
     if (kind not in KINDS or type(when) not in (float, int) or not 0 <= when <= 1e11 or
@@ -53,13 +68,18 @@ def clean_event(raw, adapter=False):
             event[key] = raw[key]
     if adapter:
         event.update(source='adapter', confidence='reported')
-    if kind in ('request', 'turn', 'intent', 'spawn', 'create', 'reuse', 'lease'):
+    if kind in ('attach', 'detach', 'request', 'turn', 'intent', 'spawn', 'create', 'reuse', 'lease'):
         for key in ('requestId', 'attemptId', 'sessionId', 'threadId', 'turnId', 'clientTurnId', 'subagentId', 'leaseId'):
             if key in raw and re.fullmatch(NATIVE_ID, str(raw[key])):
                 event[key] = raw[key]
     for key in ('socketId', 'connectionId'):
         if key in raw and re.fullmatch('[0-9a-f]{20}', raw[key]):
             event[key] = raw[key]
+    if kind == 'attach' or (kind == 'detach' and 'connectionId' in event):
+        if (not all(k in event for k in ('peer', 'connectionId', 'tool')) or
+                not any(k in event for k in ('sessionId', 'threadId')) or
+                any(not re.fullmatch(NATIVE_ID, event[k]) for k in ('sessionId', 'threadId') if k in event)):
+            raise ValueError
     for key in ('exitCode', 'ppid', 'previousPpid'):
         if type(raw.get(key)) is int and 0 <= raw[key] <= 2**32:
             event[key] = raw[key]
@@ -216,6 +236,88 @@ def explain(node, events, exited, live):
                 restartSource=manager, conflict=conflicting)
 
 
+RECORD_COMMAND = 'monitor-agent --diagnose --watch 2 --record "$HOME/.commander-events/history"'
+
+
+def attachment_events(events, now):
+    """Replay only the affected connection. An unrelated detach cannot clear it."""
+    active = defaultdict(dict)
+    for event in events:
+        if event['at'] > now:
+            continue
+        key = (event['node'], event.get('peer'), event.get('connectionId'))
+        kind = event['kind']
+        if kind == 'disconnect':
+            active.pop(key, None)
+            active.pop((key[1], key[0], key[2]), None)
+        if kind not in ('attach', 'detach') or not key[1] or not key[2]:
+            continue
+        identity = event.get('threadId') or event.get('sessionId')
+        if kind == 'detach':
+            if identity:
+                active[key].pop(identity, None)
+            else:
+                active.pop(key, None)
+        elif identity:
+            active[key][identity] = event
+    return active
+
+
+def service_groups(graph, events):
+    active = attachment_events(events, graph['sampledAt'])
+    nodes = {n['pid']: n for n in graph['nodes']}
+    edges = defaultdict(list)
+    for edge in graph['edges']:
+        if edge.get('peer') and edge.get('connectionId'):
+            edges[edge['node']['pid'], edge['peer']['pid']].append(edge)
+    groups = []
+    for server in nodes.values():
+        if server.get('role') not in ('server', 'daemon') or not server.get('tool'):
+            continue
+        channels = list(server.get('channels', []))
+        known = {ch['client']['pid'] for ch in channels}
+        for peer in server.get('peers', ()):
+            if peer in nodes and peer not in known and any(
+                    active.get((generation(nodes[peer]), generation(server), edge['connectionId']))
+                    for edge in edges[peer, server['pid']]):
+                channels.append(dict(client=endpoint_identity(nodes[peer]), evidence='provider reply'))
+        sessions = defaultdict(list)
+        for item in server.get('associations', []) + server.get('retained', []):
+            if item.get('writerLock') and item.get('header') == 'verified':
+                sessions[item['sessionId']].append(item['threadId'])
+        group = dict(server=generation(server), pid=server['pid'], provider=server['tool'], clients=[],
+                     writerSessions=[dict(sessionId=sid, threadIds=sorted(set(ids)), confidence='header+writer')
+                                     for sid, ids in sessions.items()], recordCommand=RECORD_COMMAND)
+        for channel in channels:
+            client = nodes.get(channel['client']['pid'])
+            if not client or client['role'] in ('daemon', 'server', 'supervisor', 'control', 'status'):
+                continue
+            key = generation(client)
+            links = []
+            for edge in edges[client['pid'], server['pid']]:
+                cid = edge['connectionId']
+                attachments = []
+                for event in active.get((key, group['server'], cid), {}).values():
+                    if (client.get('ambiguous') or server.get('ambiguous') or
+                            event.get('tool') != canonical(server['tool']) or
+                            any(not full_id(event['tool'], event[k]) for k in ('sessionId', 'threadId') if k in event) or
+                            event['at'] < max(client.get('startedAt') or 0, server.get('startedAt') or 0)):
+                        continue
+                    attachments.append({k: event[k] for k in ('sessionId', 'threadId', 'at', 'confidence', 'id') if k in event})
+                links.append(dict(connectionId=cid, transport=edge['transport'], evidence=edge['evidence'],
+                                  confidence='observed', attachments=attachments))
+            bindings = [a for a in server['associations'] if a.get('peerPid') == client['pid']
+                        and a['source'] == 'session-channel' and a['activity'] != 'historical']
+            group['clients'].append(dict(client=key, pid=client['pid'], ppid=client['ppid'], tty=client.get('tty'),
+                                         originalLauncher=client.get('originalLauncher', 'unknown'),
+                                         connections=links, serviceBindings=bindings, evidence=channel['evidence'],
+                                         status='reported' if bindings or any(e['attachments'] for e in links)
+                                         else 'unresolved'))
+        if group['clients']:
+            groups.append(group)
+    return groups
+
+
 def timeline(graph, rows, args, previous):
     data = dict(events=[], dropped=0, gaps=0)
     new = list(observed_events(graph, rows, previous))
@@ -304,6 +406,34 @@ def timeline(graph, rows, args, previous):
                      ('parent', 'owner', 'previous', 'client', 'manager', 'peer', 'requestId', 'leaseId')
                      if field in e]
     graph['timeline'] = data
+    graph['serviceGroups'] = service_groups(graph, events)
+
+
+def publish_socket():
+    """Called synchronously by the connector while it still owns this FD."""
+    raw = json.load(sys.stdin)
+    path = os.environ['AGENT_COMMANDER_HISTORY']
+    if raw.get('kind') == 'detach':
+        record_events(path, [dict(raw, at=time.time())])
+        return
+    pid = raw['pid']
+    rows = processes()
+    row = rows.get(pid)
+    if not generation(row) or pid != os.getppid():
+        return
+    row['_captureFd'] = str(raw['fd'])
+    observe_files(rows, {pid})
+    for edge in row['_edges']:
+        if (edge['socketId'] != row.get('_captureSocket') or not generation(edge['peer'])
+                or edge['relation'] != 'peer'):
+            continue
+        event = clean_event(dict(kind='attach', tool='codex', source='commander', confidence='reported',
+                                 node=generation(row), peer=generation(edge['peer']), at=time.time(),
+                                 connectionId=edge['connectionId'], threadId=raw['threadId'],
+                                 sessionId=raw.get('sessionId')))
+        record_events(path, [event])
+        print(json.dumps(event))
+        return
 
 
 def launch_event():

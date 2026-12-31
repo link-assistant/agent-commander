@@ -167,6 +167,28 @@ def process_lines(node, depth, retained, why):
     yield from id_lines(node, retained)
 
 
+def group_lines(group):
+    yield f"Shared {group['provider']} server PID={group['pid']} generation={group['server']}"
+    for client in group['clients']:
+        yield (f"Client PID={client['pid']} PPID={client['ppid']} {tty_label(client)} "
+               f"attachment={client['status']} original launcher={client['originalLauncher']}")
+        for link in client['connections']:
+            yield f"  {link['transport']} {link['connectionId']} (observed via {link['evidence']})"
+            for item in link['attachments']:
+                yield (f"  reported attachment sessionId={item.get('sessionId')} "
+                       f"threadId={item.get('threadId')} at {item['at']}")
+        for item in client['serviceBindings']:
+            yield (f"  service binding sessionId={item.get('sessionId')} threadId={item.get('threadId')} "
+                   f"({client['evidence']}, {item['confidence']})")
+    for writer in group['writerSessions']:
+        yield f"Server sessionId={writer['sessionId']} (header+writer, TTY unresolved by lock)"
+        for tid in writer['threadIds']:
+            yield f"  threadId={tid}"
+    if any(c['status'] == 'unresolved' for c in group['clients']):
+        yield 'Unresolved group. Record before connecting. Add --events FILE for client-specific provider replies.'
+        yield group['recordCommand']
+
+
 def human_view(graph, width):
     width = max(40, width)
     left = (width - 3) * 3 // 5
@@ -197,6 +219,9 @@ def human_view(graph, width):
         show('Partial visibility. Check same-user procfs or lsof access and OS privacy permissions.')
     show('Arguments in brackets. Values, prompts and unknown arguments omitted. Use --human --pid N to focus.')
     show('Oldest unexplained survivor ' + (timeline['oldestUnexplained'] or 'unknown'))
+    for group in graph.get('serviceGroups', []):
+        for line in group_lines(group):
+            show(line)
     for store in graph.get('inventory', []):
         show('Recorded sessions ' + json.dumps({k: v for k, v in store.items() if k != 'items'}))
         for item in store['items']:

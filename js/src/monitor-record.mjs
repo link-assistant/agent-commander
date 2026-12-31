@@ -157,6 +157,36 @@ function journal(base, kind, extra = {}) {
   }
 }
 
+export function recordSocket(fd, thread) {
+  if (!process.env.AGENT_COMMANDER_HISTORY || !Number.isInteger(fd)) {
+    return;
+  }
+  function publish(data) {
+    try {
+      const script = fileURLToPath(new URL('./monitor.py', import.meta.url));
+      const code =
+        "import runpy,sys;runpy.run_path(sys.argv[1])['publish_socket']()";
+      return execFileSync('python3', ['-I', '-c', code, script], {
+        input: JSON.stringify(data),
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'ignore'],
+      });
+    } catch {
+      // Missing peer evidence must never fail the RPC.
+      return undefined;
+    }
+  }
+  const event = publish({
+    pid: process.pid,
+    fd,
+    threadId: thread.id,
+    sessionId: thread.sessionId,
+  });
+  if (event) {
+    return () => publish({ ...JSON.parse(event), kind: 'detach' });
+  }
+}
+
 export function monitorRecord(tool, pid, launched = false) {
   if (!tool || !pid || !['linux', 'darwin'].includes(process.platform)) {
     return;

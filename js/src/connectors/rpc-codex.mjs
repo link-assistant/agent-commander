@@ -245,6 +245,7 @@ export async function codex({ peer, options, emit, capabilities }) {
     params
   );
   checkThread(params, result);
+  peer.attached?.(result.thread);
   const threadId = result.thread.id;
   state.sessionId = threadId;
   state.active ??= result.thread.turns?.findLast(
