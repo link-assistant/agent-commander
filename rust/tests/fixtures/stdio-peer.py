@@ -63,6 +63,16 @@ if sys.argv[1] == "app-server":
             "threadId": "thread", "turnId": "turn",
             "item": {"type": "reasoning", "id": "r", "summary": ["Check."], "content": ["Ready."]},
         })
+        send(method="item/reasoning/summaryTextDelta", params={
+            "threadId": "thread", "turnId": "turn", "itemId": "s", "summaryIndex": 0, "delta": "Su",
+        })
+        send(method="item/reasoning/textDelta", params={
+            "threadId": "thread", "turnId": "turn", "itemId": "s", "contentIndex": 0, "delta": "Detail.",
+        })
+        send(method="item/completed", params={
+            "threadId": "thread", "turnId": "turn",
+            "item": {"type": "reasoning", "id": "s", "summary": ["Summary."], "content": []},
+        })
         send(id=1, method="item/commandExecution/requestApproval", params={})
         assert receive() == {"id": 1, "result": {"decision": "decline"}}
         send(method="item/completed", params={

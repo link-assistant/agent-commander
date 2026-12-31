@@ -171,7 +171,7 @@ fn foreground_result_contains_final_text_and_tool_calls() {
             if tool == "pi" {
                 "Check."
             } else {
-                "Check.\nReady."
+                "Check.\nReady.\nSummary.\nDetail."
             }
         );
         assert_eq!(value["tool_results"][0]["output"], "ok");

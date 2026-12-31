@@ -42,8 +42,10 @@
     "calls":[["r","bash",{"command":"true"},"completed",""]]
   },
   {
-    "tool":"claude", "status":"settled", "reasoning":"One", "content":"Done",
+    "tool":"claude", "status":"settled", "reasoning":"Earlier\nOne", "content":"Done",
     "events":[
+      {"type":"stream_event","event":{"delta":{"type":"thinking_delta","thinking":"Earlier"}}},
+      {"type":"stream_event","event":{"type":"message_start"}},
       {"type":"stream_event","event":{"delta":{"type":"thinking_delta","thinking":"On"}}},
       {"type":"assistant","parent_tool_use_id":"sub","message":{"content":[{"type":"thinking","thinking":"child"}]}},
       {"type":"assistant","message":{"content":[{"type":"thinking","thinking":"One","signature":"opaque"},{"type":"redacted_thinking","data":"opaque"},{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"a"}},{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"b"}}]}},
@@ -102,6 +104,13 @@
     "events":[
       {"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Visible"},{"type":"thinking","redacted":true,"thinking":"hidden"},{"type":"text","text":"Answer"}]}},
       {"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"Visible"}],"stopReason":"stop"}]}
+    ], "calls":[]
+  },
+  {
+    "tool":"pi", "status":"settled", "content":"Reply", "reasoning":"Snapshot",
+    "events":[
+      {"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Reply"}]}},
+      {"type":"agent_end","messages":[{"role":"toolResult","content":[{"type":"thinking","thinking":"tool"}]},{"role":"assistant","content":[{"type":"thinking","thinking":"Snapshot"}],"stopReason":"stop"}]}
     ], "calls":[]
   },
   {

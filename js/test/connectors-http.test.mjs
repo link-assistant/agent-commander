@@ -72,7 +72,10 @@ function opencode(url, body) {
     return { data: { id: 'msg' } };
   }
   if (url.endsWith('/message')) {
-    return { info: { tokens: { input: 1 } }, parts: body.parts };
+    return {
+      info: { tokens: { input: 1 } },
+      parts: [{ type: 'reasoning', text: 'Plan' }, ...body.parts],
+    };
   }
   return { id: 'session' };
 }
@@ -116,6 +119,10 @@ test(
             headers.authorization ===
             `Basic ${Buffer.from('opencode:secret').toString('base64')}`
         )
+      );
+      assert.equal(
+        seen.filter((e) => e.type === 'reasoning' && e.text === 'Plan').length,
+        2
       );
       assert.deepEqual(
         seen
@@ -335,6 +342,16 @@ test(
           data: {
             sessionId: 'session',
             update: {
+              sessionUpdate: 'agent_thought_chunk',
+              content: { type: 'text', text: 'Plan' },
+            },
+          },
+        });
+        emit({
+          type: 'session_update',
+          data: {
+            sessionId: 'session',
+            update: {
               sessionUpdate: 'agent_message_chunk',
               content: { type: 'text', text: '🌵' },
             },
@@ -352,6 +369,7 @@ test(
         });
         const done = await session.waitForCompletion();
         assert.equal(done.turnId, 'p2');
+        assert.equal(seen.find((e) => e.type === 'reasoning').text, 'Plan');
         assert.equal(seen.find((item) => item.type === 'partial').text, '🌵');
         assert.equal(
           seen.filter((event) => event.type === 'complete').length,

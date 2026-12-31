@@ -24,7 +24,7 @@ export function withReasoning(record, event) {
     if (reasoning) {
       return event.text || ['error', 'tool'].includes(event.type)
         ? { ...event, reasoning }
-        : { type: 'reasoning', text: reasoning };
+        : { ...event, type: 'reasoning', text: reasoning };
     }
   }
   return event;

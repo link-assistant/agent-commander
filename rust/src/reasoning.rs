@@ -7,10 +7,31 @@ fn text(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.trim().is_empty())
 }
 
+fn thinking_blocks(message: &Value) -> impl Iterator<Item = &str> {
+    message["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "thinking" && block["redacted"] != true)
+        .filter_map(|block| text(&block["thinking"]))
+}
+
 fn block_trace<'a>(events: impl Iterator<Item = &'a Value>, pi: bool) -> Vec<String> {
     let mut parts = Vec::new();
     let mut pending = String::new();
+    let mut end = None;
     for event in events {
+        if pi && event["type"] == "agent_end" {
+            end = event["messages"].as_array();
+        }
+        let start = if pi {
+            event["type"] == "message_start"
+        } else {
+            event["type"] == "stream_event" && event["event"]["type"] == "message_start"
+        };
+        if start && !pending.trim().is_empty() {
+            parts.push(std::mem::take(&mut pending));
+        }
         let message = &event["message"];
         let delta = match event["type"].as_str() {
             Some("stream_event") if !pi && event["event"]["delta"]["type"] == "thinking_delta" => {
@@ -32,14 +53,22 @@ fn block_trace<'a>(events: impl Iterator<Item = &'a Value>, pi: bool) -> Vec<Str
             event["type"] == "assistant" && message["role"] != "user"
         };
         if assistant {
-            for block in message["content"].as_array().into_iter().flatten() {
-                if block["type"] == "thinking" && block["redacted"] != true {
-                    if let Some(value) = text(&block["thinking"]) {
-                        parts.push(value.to_owned());
-                        pending.clear();
-                    }
-                }
+            for block in thinking_blocks(message) {
+                parts.push(block.to_owned());
+                pending.clear();
             }
+        }
+    }
+    if parts.is_empty() {
+        parts.extend(
+            end.into_iter()
+                .flatten()
+                .filter(|message| message["role"] == "assistant")
+                .flat_map(thinking_blocks)
+                .map(str::to_owned),
+        );
+        if !parts.is_empty() {
+            return parts;
         }
     }
     if !pending.trim().is_empty() {
@@ -50,32 +79,38 @@ fn block_trace<'a>(events: impl Iterator<Item = &'a Value>, pi: bool) -> Vec<Str
 
 #[derive(Default)]
 struct ReasoningItem {
-    deltas: IndexMap<String, String>,
-    completed: Vec<String>,
+    // A completed summary may omit streamed content, or vice versa.
+    blocks: IndexMap<(&'static str, u64), String>,
 }
 
 impl ReasoningItem {
-    fn finish(&mut self, item: &Value) {
-        self.completed = ["text", "summary", "content"]
-            .into_iter()
-            .flat_map(|key| {
-                item[key]
-                    .as_array()
-                    .map_or_else(|| std::slice::from_ref(&item[key]), Vec::as_slice)
-            })
-            .filter_map(text)
-            .map(str::to_owned)
-            .collect();
+    fn snapshot(&mut self, item: &Value) {
+        for key in ["text", "summary", "content"] {
+            let values = item[key]
+                .as_array()
+                .map_or_else(|| std::slice::from_ref(&item[key]), Vec::as_slice);
+            for (index, value) in values.iter().enumerate() {
+                if let Some(value) = text(value) {
+                    self.blocks.insert((key, index as u64), value.to_owned());
+                }
+            }
+        }
     }
 
-    fn blocks(self) -> Vec<String> {
-        if self.completed.is_empty() {
-            self.deltas
-                .into_values()
-                .filter(|s| !s.trim().is_empty())
-                .collect()
+    fn delta(&mut self, method: &str, params: &Value) {
+        let key = if method == "item/reasoning/summaryTextDelta" {
+            (
+                "summary",
+                params["summaryIndex"].as_u64().unwrap_or_default(),
+            )
         } else {
-            self.completed
+            (
+                "content",
+                params["contentIndex"].as_u64().unwrap_or_default(),
+            )
+        };
+        if let Some(delta) = params["delta"].as_str() {
+            self.blocks.entry(key).or_default().push_str(delta);
         }
     }
 }
@@ -89,7 +124,12 @@ fn codex_trace(events: &[Value], session: Option<&str>) -> Vec<String> {
     let mut items = IndexMap::<String, ReasoningItem>::new();
     for event in main_events(events) {
         let params = &event["params"];
-        let item = if event["type"] == "item.completed" {
+        let item = if event["type"] == "item.completed"
+            || (event["item"]["id"].is_string()
+                && matches!(
+                    event["type"].as_str(),
+                    Some("item.started" | "item.updated")
+                )) {
             &event["item"]
         } else if session.is_some()
             && params["threadId"].as_str() == session
@@ -98,17 +138,10 @@ fn codex_trace(events: &[Value], session: Option<&str>) -> Vec<String> {
             match event["method"].as_str() {
                 Some("item/completed") => &params["item"],
                 Some(method @ ("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta")) => {
-                    if let Some(delta) = params["delta"].as_str() {
-                        let index = params["summaryIndex"]
-                            .as_u64()
-                            .or_else(|| params["contentIndex"].as_u64());
-                        let entry = items.entry(params["itemId"].to_string()).or_default();
-                        entry
-                            .deltas
-                            .entry(format!("{method}/{index:?}"))
-                            .or_default()
-                            .push_str(delta);
-                    }
+                    items
+                        .entry(params["itemId"].to_string())
+                        .or_default()
+                        .delta(method, params);
                     continue;
                 }
                 _ => continue,
@@ -120,12 +153,13 @@ fn codex_trace(events: &[Value], session: Option<&str>) -> Vec<String> {
             let id = item
                 .get("id")
                 .map_or_else(|| items.len().to_string(), Value::to_string);
-            items.entry(id).or_default().finish(item);
+            items.entry(id).or_default().snapshot(item);
         }
     }
     items
         .into_values()
-        .flat_map(ReasoningItem::blocks)
+        .flat_map(|item| item.blocks.into_values())
+        .filter(|value| !value.trim().is_empty())
         .collect()
 }
 

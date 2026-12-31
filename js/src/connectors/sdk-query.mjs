@@ -20,7 +20,9 @@ function classify(native, pending) {
   if (native.type === 'system' && native.subtype === 'init') {
     return { type: 'session' };
   }
-  const block = native.message?.content?.find?.((b) => b.type !== 'thinking');
+  const block = native.message?.content?.find?.((b) =>
+    ['tool_use', 'tool_result', 'text'].includes(b?.type)
+  );
   if (['tool_use', 'tool_result'].includes(block?.type)) {
     return { type: 'tool' };
   }

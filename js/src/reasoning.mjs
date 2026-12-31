@@ -34,12 +34,22 @@ export function thinkingDelta(event) {
   }
 }
 
+function startsMessage(event, pi) {
+  return pi
+    ? event.type === 'message_start'
+    : event.type === 'stream_event' && event.event?.type === 'message_start';
+}
+
 // Replace streamed fragments with their authoritative completed block. Retain
 // partial text if a stream terminates early or supplies only deltas.
 function blockTrace(events, pi) {
   const parts = [];
   let pending = '';
   for (const event of events) {
+    if (startsMessage(event, pi) && pending.trim()) {
+      parts.push(pending);
+      pending = '';
+    }
     const delta =
       event.type === (pi ? 'message_update' : 'stream_event')
         ? thinkingDelta(event)
@@ -59,29 +69,59 @@ function blockTrace(events, pi) {
       }
     }
   }
+  if (pi && !parts.length) {
+    parts.push(...piSnapshot(events));
+    if (parts.length) {
+      return parts;
+    }
+  }
   return [...parts, pending];
 }
 
-function appServerItem(items, method, params) {
-  if (method === 'item/completed' && params.item?.type === 'reasoning') {
-    const blocks = itemReasoning(params.item);
-    if (blocks.length) {
-      items.set(params.item.id ?? items.size, blocks);
+function piSnapshot(events) {
+  const end = events.findLast((e) => e.type === 'agent_end');
+  return Array.isArray(end?.messages)
+    ? end.messages
+        .filter((m) => m?.role === 'assistant')
+        .flatMap(thinkingBlocks)
+    : [];
+}
+
+// App Server can complete a summary without repeating streamed content.
+// Replace only the matching section and index, keeping their original order.
+function snapshot(items, item) {
+  if (item?.type !== 'reasoning') {
+    return;
+  }
+  const id = item.id ?? items.size;
+  const blocks = items.get(id) ?? new Map();
+  for (const key of ['text', 'summary', 'content']) {
+    const values = Array.isArray(item[key]) ? item[key] : [item[key]];
+    for (const [index, value] of values.entries()) {
+      if (typeof value === 'string' && value.trim()) {
+        blocks.set(key + index, value);
+      }
     }
-  } else if (
-    ['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta'].includes(
-      method
-    ) &&
+  }
+  items.set(id, blocks);
+}
+
+function appServerItem(items, method, params) {
+  if (method === 'item/completed') {
+    snapshot(items, params.item);
+    return;
+  }
+  const summary = method === 'item/reasoning/summaryTextDelta';
+  if (
+    (summary || method === 'item/reasoning/textDelta') &&
     typeof params.delta === 'string'
   ) {
     const blocks = items.get(params.itemId) ?? new Map();
-    if (blocks instanceof Map) {
-      const key = [method, params.summaryIndex ?? params.contentIndex].join(
-        '/'
-      );
-      blocks.set(key, (blocks.get(key) ?? '') + params.delta);
-      items.set(params.itemId, blocks);
-    }
+    const key = summary
+      ? `summary${params.summaryIndex ?? 0}`
+      : `content${params.contentIndex ?? 0}`;
+    blocks.set(key, (blocks.get(key) ?? '') + params.delta);
+    items.set(params.itemId, blocks);
   }
 }
 
@@ -90,8 +130,11 @@ function codexTrace(events, sessionId) {
     .turn.id;
   const items = new Map();
   for (const { type, item, params, method } of events) {
-    if (type === 'item.completed' && item?.type === 'reasoning') {
-      items.set(item.id ?? items.size, itemReasoning(item));
+    if (
+      type === 'item.completed' ||
+      (item?.id && ['item.started', 'item.updated'].includes(type))
+    ) {
+      snapshot(items, item);
     } else if (
       sessionId &&
       params?.threadId === sessionId &&

@@ -90,7 +90,7 @@ test(
     assert.deepEqual(events, result.output.parsed);
     const response = runResult(result);
     assert.equal(response.choices[0].message.content, '{"ok":true}');
-    assert.equal(reasoningContent(result), 'Check.\nReady.');
+    assert.equal(reasoningContent(result), 'Check.\nReady.\nSummary.\nDetail.');
     assert.equal(response.tool_results[0].output, 'ok');
     const unsafe = await launch(t, 'codex', 'unsafe');
     assert.equal(unsafe.result.metadata.success, false);
