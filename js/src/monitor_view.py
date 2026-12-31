@@ -155,6 +155,14 @@ def process_lines(node, depth, retained, why):
         yield f"binding {node['binding']['status']} / {node['binding']['native']}"
         if node['binding']['applicable'] and node['binding']['status'] != 'bound':
             yield f"{node['tool']} needs {node['binding']['supply']}"
+    if node.get('historicalIdentity'):
+        prior = node['historicalIdentity']
+        yield f"Previously verified {prior['tool']} {prior['role']} ({prior['proof']} at {prior['at']})"
+    if node.get('serviceState'):
+        yield node['serviceState']
+        yield node['nextCheck']
+    if node.get('reaping'):
+        yield node['reaping']
     if node.get('reparented'):
         yield f"reparented from [{node['previousPpid']}]"
     if why:
@@ -165,6 +173,28 @@ def process_lines(node, depth, retained, why):
     for key, value in node.get('paths', {}).items():
         yield f'{key} {ascii(value)}'
     yield from id_lines(node, retained)
+
+
+def group_lines(group):
+    yield f"Shared {group['provider']} server PID={group['pid']} generation={group['server']}"
+    for client in group['clients']:
+        yield (f"Client PID={client['pid']} PPID={client['ppid']} {tty_label(client)} "
+               f"attachment={client['status']} original launcher={client['originalLauncher']}")
+        for link in client['connections']:
+            yield f"  {link['transport']} {link['connectionId']} (observed via {link['evidence']})"
+            for item in link['attachments']:
+                yield (f"  reported attachment sessionId={item.get('sessionId')} "
+                       f"threadId={item.get('threadId')} at {item['at']}")
+        for item in client['serviceBindings']:
+            yield (f"  service binding sessionId={item.get('sessionId')} threadId={item.get('threadId')} "
+                   f"({client['evidence']}, {item['confidence']})")
+    for writer in group['writerSessions']:
+        yield f"Server sessionId={writer['sessionId']} (header+writer, TTY unresolved by lock)"
+        for tid in writer['threadIds']:
+            yield f"  threadId={tid}"
+    if any(c['status'] == 'unresolved' for c in group['clients']):
+        yield 'Unresolved group. Record before connecting. Add --events FILE for client-specific provider replies.'
+        yield group['recordCommand']
 
 
 def human_view(graph, width):
@@ -189,6 +219,19 @@ def human_view(graph, width):
          "listeners {listeners} | unresolved {unresolvedEndpoints}".format(**sockets))
     show("Endpoint direction: inbound {inbound} | outbound {outbound} | unknown {unknownDirection}. "
          "Warnings can overlap, including external peers outside visibility.".format(**sockets))
+    for name, unit in coverage.get('diagnostics', {}).get('units', {}).items():
+        show(f"{name} - {unit}")
+    for key in ('processes', 'launches', 'evidence', 'sockets'):
+        counts = coverage[key]
+        show(key + ' ' + ' '.join(f'{k}={v}' for k, v in counts.items() if v or k == 'enumerated'))
+    show('Host evidence ' + ' '.join(f'{k}={v}' for k, v in coverage['host']['evidence'].items() if v))
+    for row in coverage.get('diagnostics', {}).get('affected', []):
+        show(f"PID={row['pid']} " + ', '.join(row['reasons']) + ' ' +
+             ' '.join(f'{k}={v}' for k, v in row['uncertainPeers'].items()))
+    for check in coverage.get('diagnostics', {}).get('checks', []):
+        show(f"{check['category']} ({', '.join(check['reasons'])}) {check['nextCheck']}")
+    for child in timeline.get('reaping', []):
+        show(f"{child['node']} {child['state']}")
     show('Observation start %.3f | dropped %d | gaps %d' %
          (timeline['observationStart'], timeline['dropped'], timeline['gaps']))
     if timeline['coldStart'] or timeline['gaps'] or timeline['dropped']:
@@ -197,6 +240,9 @@ def human_view(graph, width):
         show('Partial visibility. Check same-user procfs or lsof access and OS privacy permissions.')
     show('Arguments in brackets. Values, prompts and unknown arguments omitted. Use --human --pid N to focus.')
     show('Oldest unexplained survivor ' + (timeline['oldestUnexplained'] or 'unknown'))
+    for group in graph.get('serviceGroups', []):
+        for line in group_lines(group):
+            show(line)
     for store in graph.get('inventory', []):
         show('Recorded sessions ' + json.dumps({k: v for k, v in store.items() if k != 'items'}))
         for item in store['items']:

@@ -307,6 +307,8 @@ def linux_files(rows, selected):
                     continue
                 if value.startswith('socket:['):
                     sockets[pid].append(int(value[8:-1]))
+                    if fd.name == row.get('_captureFd'):
+                        row['_captureKey'] = int(value[8:-1])
                 elif pid in selected and value.startswith('/'):
                     row['_files'].add(Path(value))
             if pid in selected:
@@ -379,6 +381,8 @@ def mac_files(rows, selected):
         key = device(fields.get(b'd', '')) or device(fields.get(b'D', ''))
         state = re.search(rb'(?:^|\x00)TST=([A-Z_]+)', line)
         status = state[1].decode() if state else ''
+        if fields[b'f'] == row.get('_captureFd', '').encode() and key:
+            row['_captureKey'] = key
         if kind == 'unix':
             path, _, ref = name.partition('->')
             peer = device(ref.strip().split(' ')[0])
@@ -489,6 +493,8 @@ def socket_edges(rows, selected):
                 edge.setdefault('relation', 'unknown')
             if src and row.get('_localDetail') and ipaddress.ip_address(src[0]).is_loopback:
                 edge['localPort'] = src[1]
+            if row.get('_captureKey') == key:
+                row['_captureSocket'] = edge['socketId']
             row['_edges'].append(edge)
         row['peers'] = sorted(row['_peers'])
 

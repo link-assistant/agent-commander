@@ -1,5 +1,6 @@
 // JSON-RPC peers can issue requests while a client request is still in flight.
 // Keep the two ID spaces separate and install waiters before writing any bytes.
+import { recordSocket } from '../monitor-record.mjs';
 import { once } from 'node:events';
 import { openProcess } from './native-process.mjs';
 
@@ -63,6 +64,12 @@ async function openSocket(options, receive, fail) {
   }
   await once(socket, 'open');
   return {
+    attached(thread) {
+      const detach = recordSocket(socket._socket?._handle?.fd, thread);
+      if (detach) {
+        socket.once('close', detach);
+      }
+    },
     write: (text) =>
       new Promise((resolve, reject) => {
         socket.send(text, (error) => (error ? reject(error) : resolve()));
@@ -235,6 +242,7 @@ export async function openPeer(options, args, fail) {
 
   return {
     submit,
+    attached: transport.attached,
     write,
     close,
     listen(handler) {

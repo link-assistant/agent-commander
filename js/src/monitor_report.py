@@ -205,14 +205,7 @@ def evidence_counts(report):
     evidence = Counter(missingBinding=0, missingProvider=0, conflictingIdentities=0,
                        unverifiableIdentity=0, malformed=0, stale=0, unreadable=0)
     for row in report:
-        reasons = set(row.get('evidenceWarnings', ()))
-        if identity_unknown(row):
-            reasons.add('unverifiableIdentity')
-        elif row.get('ambiguous'):
-            reasons.add('conflictingIdentities')
-        if row.get('missing'):
-            reasons.add('missingBinding')
-        evidence.update(reasons)
+        evidence.update(evidence_reasons(row))
     return dict(evidence)
 
 
@@ -234,16 +227,75 @@ def socket_summary(edges):
                 inbound=directions['inbound'], outbound=directions['outbound'], unknownDirection=directions['unknown'])
 
 
+COVERAGE_UNITS = {
+    'processes': 'Host same-user process samples, including races before selection',
+    'launches': 'Host launcher records, zero means no records observed, launch origin remains unknown',
+    'host.evidence': 'All visible host PIDs per reason, including unselected helpers',
+    'evidence': 'Selected PIDs per reason, including forest context. Categories overlap',
+    'sockets': 'Selected rows per backend warning. observed and confirmed count observations and peer ends',
+    'unresolvedPeer': 'Uncertain observations including external peers. See edge uncertainty',
+    'unresolvedEndpoints': 'Distinct socket IDs with unknown relation. External endpoints count separately',
+    'unknownDirection': 'Distinct endpoints without direction, including some resolved peers',
+    'connections': 'Distinct connection IDs across selected ends. Unresolved objects need not be agents',
+}
+
+CHECKS = [
+    ('race', 'exited departed changed generationChanged vanished snapshotChanged', 'Resample with --watch 2 and compare start and hostBoot'),
+    ('access', 'denied partialLsof unreadable unreadableHome missingHome', 'Check same-user file permissions and procfs or lsof visibility'),
+    ('limit', 'historyLimit', 'Use --inventory --store codex=HOME --search FULL_THREAD_ID'),
+    ('identity', 'unverifiableIdentity unknownWrapper', 'Check executable, package and generation using --diagnose --pid PID'),
+    ('binding', 'missingBinding', 'Supply generation-bound --sessions or record client events with --events'),
+    ('provider', 'missingProvider', 'Check readable provider configuration in the matching service home'),
+    ('error', 'failed malformed malformedHeader malformedSocket backendFailed conflictingIdentities', 'Validate the record format and compare fresh generation evidence'),
+    ('visibility', 'unknownDirection unresolvedPeer unresolvedType unresolvedEndpoints', 'Inspect edge uncertainty and both endpoints with --sockets --pid PID'),
+]
+
+
+def coverage_details(report, edges, counts):
+    affected = []
+    endpoints = defaultdict(Counter)
+    for edge in edges:
+        if edge.get('uncertainty'):
+            endpoints[edge['node']['pid']][edge['uncertainty']] += 1
+    for row in report:
+        reasons = set(evidence_reasons(row)) | socket_warnings(row)
+        if row.get('unavailable'):
+            reasons.add(row['unavailable'])
+        if reasons or endpoints[row['pid']]:
+            affected.append(dict(pid=row['pid'], reasons=sorted(reasons), uncertainPeers=dict(endpoints[row['pid']])))
+    checks = []
+    for category, keys, action in CHECKS:
+        matches = [key for key in keys.split() if any(group.get(key) for group in counts)]
+        if matches:
+            checks.append(dict(category=category, reasons=matches, nextCheck=action))
+    return dict(units=COVERAGE_UNITS, affected=affected, checks=checks)
+
+
+def evidence_reasons(row):
+    reasons = set(row.get('evidenceWarnings', ()))
+    if identity_unknown(row):
+        reasons.add('unverifiableIdentity')
+    elif row.get('ambiguous'):
+        reasons.add('conflictingIdentities')
+    if row.get('missing'):
+        reasons.add('missingBinding')
+    return reasons
+
+
+def socket_warnings(row):
+    reasons = set(row.get('_warnings', ()))
+    if 'descriptors' in row.get('unavailable', ''):
+        reasons.add('denied')
+    return reasons
+
+
 def coverage(rows, report, edges):
     processes = dict(getattr(rows, 'counts', dict(enumerated=len(rows), validated=len(rows))))
     report = list({row['pid']: row for row in report}.values())
     evidence = evidence_counts(report)
     sockets = Counter(observed=len(edges), confirmed=0, unresolvedType=0, unresolvedPeer=0, denied=0)
     for row in report:
-        reasons = set(row.get('_warnings', ()))
-        if 'descriptors' in row.get('unavailable', ''):
-            reasons.add('denied')
-        sockets.update(reasons)
+        sockets.update(socket_warnings(row))
     for edge in edges:
         sockets['unresolvedType'] += int(edge['transport'] == 'unknown')
         sockets['unresolvedPeer'] += int(bool(edge.get('uncertainty')))
@@ -258,6 +310,7 @@ def coverage(rows, report, edges):
     host = dict(processes=processes, launches=dict(records), evidence=evidence_counts(rows.values()))
     return dict(complete=not incomplete and sockets['visibility'] != 'partial',
                 selected=len(report), processes=processes, host=host,
+                diagnostics=coverage_details(report, edges, (processes, evidence, sockets, records, host['evidence'])),
                 sockets=dict(sockets), evidence=dict(evidence), launches=dict(records))
 
 

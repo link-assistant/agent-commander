@@ -32,49 +32,170 @@ def snapshot_stats(path):
     return result
 
 
+COPY_LIMIT = 256 * 1024**2
+
+
+class SnapshotError(ValueError):
+    pass
+
+
+def failure_reason(error):
+    if isinstance(error, SnapshotError):
+        return str(error)
+    if isinstance(error, PermissionError):
+        return 'accessDenied'
+    if isinstance(error, FileNotFoundError):
+        return 'vanished'
+    if isinstance(error, sqlite3.Error):
+        return getattr(error, 'sqlite_errorname', 'sqliteError')
+    if isinstance(error, OSError):
+        return 'readError'
+    if isinstance(error, json.JSONDecodeError):
+        return 'invalidJson'
+    return 'invalidMetadata'
+
+
+def reject(source, reason, locator):
+    source['rejected'] = source.get('rejected', 0) + 1
+    source['status'] = 'partial'
+    source.setdefault('reason', 'rejectedRecords')
+    source['diagnosticLimit'] = 64
+    if source['rejected'] <= 64:
+        source.setdefault('diagnostics', []).append(dict(record=locator, reason=reason))
+
+
+def clone_database(fd, target):
+    # A private copy-on-write clone costs no full database read. Never use a
+    # hard link, which would share locks and metadata with the live store.
+    if sys.platform == 'darwin':
+        import ctypes
+        clone = getattr(ctypes.CDLL(None), 'fclonefileat', None)
+        return clone is not None and clone(fd, -2, os.fsencode(target), 0) == 0
+    try:
+        with target.open('xb') as dst:
+            fcntl.ioctl(dst, 0x40049409, fd)  # Linux FICLONE
+        return True
+    except OSError:
+        target.unlink(missing_ok=True)
+        return False
+
+
 @contextmanager
-def native_db(path):
-    # SQLite mode=ro alone may create WAL sidecars. Never let SQLite open
-    # the live WAL or its shared memory. Reject racing copies and hot journals.
-    before = snapshot_stats(path)
-    if before[2] and before[2][2]:
-        raise ValueError
-    with tempfile.TemporaryDirectory() as tmp:
-        target = path
-        if before[1] and before[1][2]:
-            if before[0][2] + before[1][2] > 256 * 1024**2:
-                raise ValueError
-            target = Path(tmp) / 'snapshot'
-            for suffix in ('', '-wal'):
-                fd = os.open(str(path) + suffix, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-                with os.fdopen(fd, 'rb') as src, open(str(target) + suffix, 'xb') as dst:
-                    remaining = os.fstat(fd).st_size
-                    if remaining > 256 * 1024**2:
-                        raise ValueError
-                    while remaining:
-                        block = src.read(min(remaining, 65536))
-                        if not block:
-                            raise ValueError
-                        dst.write(block)
-                        remaining -= len(block)
-            if before != snapshot_stats(path):
-                raise ValueError
-        uri = target.absolute().as_uri() + '?mode=ro' + ('&immutable=1' if target == path else '')
-        db = sqlite3.connect(uri, uri=True, timeout=0.1)
+def paged_database(target, src, size, source):
+    # SQLite owns recovery and WAL checksums. Redirect only reads of the
+    # main file. All locks, WAL and shared memory belong to the private DB.
+    try:
+        import apsw
+    except ImportError:
+        raise SnapshotError('cloneUnavailableInstallAPSW') from None
+
+    class NamedRow(tuple):
+        def __new__(cls, cursor, values):
+            row = super().__new__(cls, values)
+            row.names = [column[0] for column in cursor.get_description()]
+            return row
+
+        def keys(self):
+            return self.names
+
+        def __getitem__(self, key):
+            return super().__getitem__(self.names.index(key) if isinstance(key, str) else key)
+
+    class Pages(apsw.VFSFile):
+        def xRead(self, amount, offset):
+            source['pageBytes'] += amount
+            if source['pageBytes'] > COPY_LIMIT:
+                raise apsw.IOError('page budget')
+            data = os.pread(src.fileno(), amount, offset)
+            if len(data) != amount and offset + amount <= size:
+                raise apsw.IOError('short read')
+            return data
+
+    class Snapshot(apsw.VFS):
+        def xOpen(self, name, flags):
+            if flags[0] & apsw.SQLITE_OPEN_MAIN_DB:
+                return Pages('', name, flags)
+            return super().xOpen(name, flags)
+
+    with target.open('xb') as shadow:
+        shadow.truncate(size)
+    source.update(method='paged', pageBytes=0)
+    name = 'monitor-' + target.parent.name
+    vfs = Snapshot(name, '')
+    try:
+        db = apsw.Connection(str(target), flags=apsw.SQLITE_OPEN_READWRITE, vfs=name)
         try:
-            db.row_factory = sqlite3.Row
-            until = time.monotonic() + 1
-            db.set_progress_handler(lambda: time.monotonic() > until, 1000)
-            if hasattr(db, 'setlimit'):
-                db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2**20)
-            db.execute('PRAGMA trusted_schema=OFF')
-            db.execute('PRAGMA query_only=ON')
-            db.execute('BEGIN')
+            db.set_row_trace(NamedRow)
+            db.config(apsw.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1)
+            db.limit(apsw.SQLITE_LIMIT_LENGTH, 2**20)
+            db.execute('PRAGMA mmap_size=0')
             yield db
-            if before != snapshot_stats(path):
-                raise ValueError
         finally:
             db.close()
+    except apsw.Error as exc:
+        raise SnapshotError('pageLimit' if source['pageBytes'] > COPY_LIMIT else
+                            apsw.mapping_result_codes.get(exc.result, 'sqliteError')) from None
+    finally:
+        vfs.unregister()
+
+
+@contextmanager
+def native_db(path, source=None):
+    from contextlib import ExitStack, closing
+    if source is None:
+        source = {}
+    before = snapshot_stats(path)
+    size = before[0][2]
+    wal = before[1][2] if before[1] else 0
+    source.update(databaseBytes=size, walBytes=wal, copyLimitBytes=COPY_LIMIT, querySeconds=1,
+                  method='immutable', recordLimit=MAX_RECORDS)
+    if before[2] and before[2][2]:
+        raise SnapshotError('hotJournal')
+    if wal > COPY_LIMIT:
+        raise SnapshotError('walLimit')
+    with ExitStack() as stack:
+        target = path
+        db = None
+        if wal:
+            target = Path(stack.enter_context(tempfile.TemporaryDirectory())) / 'snapshot'
+            source['method'] = 'copy'
+            for suffix, length in (('-wal', wal), ('', size)):
+                fd = os.open(str(path) + suffix, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                src = stack.enter_context(os.fdopen(fd, 'rb'))
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size != length:
+                    raise SnapshotError('snapshotChanged')
+                if not suffix and size + wal > COPY_LIMIT:
+                    if clone_database(fd, target):
+                        source['method'] = 'clone'
+                    else:
+                        db = stack.enter_context(paged_database(target, src, size, source))
+                    continue
+                with open(str(target) + suffix, 'xb') as dst:
+                    while length:
+                        block = src.read(min(length, 65536))
+                        if not block:
+                            raise SnapshotError('snapshotChanged')
+                        dst.write(block)
+                        length -= len(block)
+            if before != snapshot_stats(path):
+                raise SnapshotError('snapshotChanged')
+        if db is None:
+            uri = target.absolute().as_uri() + '?mode=ro' + ('' if wal else '&immutable=1')
+            db = stack.enter_context(closing(sqlite3.connect(uri, uri=True, timeout=0.1)))
+            db.row_factory = sqlite3.Row
+            if hasattr(db, 'setlimit'):
+                db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2**20)
+        until = time.monotonic() + 1
+        db.set_progress_handler(lambda: time.monotonic() > until, 1000)
+        db.execute('PRAGMA trusted_schema=OFF')
+        db.execute('PRAGMA query_only=ON')
+        db.execute('BEGIN')
+        try:
+            yield db
+        finally:
+            if before != snapshot_stats(path):
+                raise SnapshotError('snapshotChanged')
 
 
 def schema(db, store, names):
@@ -118,7 +239,9 @@ def open_sessions(db, tables, store, args):
         for row in db.execute(query, (*params, args.limit, args.offset)):
             sid = row['id']
             if not full_id('opencode', sid):
-                store['warnings'].append('invalid ID')
+                reject(store['sources']['database'], 'invalidSessionId', opaque(sid))
+                if 'invalid ID' not in store['warnings']:
+                    store['warnings'].append('invalid ID')
                 continue
             parent = row['parent_id']
             item = dict(sessionId=sid, parentSessionId=parent if full_id('opencode', parent) else None,
@@ -164,15 +287,33 @@ def open_sessions(db, tables, store, args):
     raise ValueError
 
 
-def codex_state(db, tables, records):
+def bounded_rows(rows, source):
+    for index, row in enumerate(rows):
+        if index >= MAX_RECORDS:
+            source.update(status='partial', reason='recordLimit')
+            break
+        yield row
+
+
+def codex_state(db, tables, records, source, args):
     cols = tables.get('threads', set())
     if 'id' not in cols:
-        raise ValueError
+        raise SnapshotError('unsupportedSchema')
     selected = fields(cols, 'id session_id root_thread_id archived archived_at created_at updated_at created_at_ms updated_at_ms')
-    for row in db.execute(f'SELECT {selected} FROM threads ORDER BY id LIMIT {MAX_RECORDS+1}'):
+    query = f'SELECT {selected} FROM threads'
+    result = db.execute(query + f' ORDER BY id LIMIT {MAX_RECORDS+1}')
+    if full_id('codex', args.search):
+        # Seek exact IDs before bounded enumeration without sorting the full table.
+        match = 'id=?' + (' OR session_id=?' if 'session_id' in cols else '')
+        params = (args.search,) * match.count('?')
+        direct = db.execute(query + f' WHERE {match} ORDER BY id LIMIT {MAX_RECORDS}', params)
+        result = itertools.chain(direct, (row for row in result if row['id'] != args.search and
+                                          row['session_id'] != args.search))
+    for row in bounded_rows(result, source):
         tid = row['id']
         if not full_id('codex', tid):
-            raise ValueError
+            reject(source, 'invalidThreadId', opaque(tid))
+            continue
         item = records.setdefault(tid, dict(threadId=tid))
         if full_id('codex', row['session_id']):
             if item.get('sessionId') and item['sessionId'] != row['session_id']:
@@ -188,27 +329,68 @@ def codex_state(db, tables, records):
             item.update(parentThreadId=edge['parent_thread_id'], subagentId=tid, spawnStatus=recorded(edge['status']))
 
 
-def codex_history(db, tables, records):
+def codex_history(db, tables, records, source, args):
     cols = tables.get('thread_turns', set())
     if not {'thread_id', 'turn_id', 'rollout_ordinal', 'status'} <= cols:
-        raise ValueError
+        raise SnapshotError('unsupportedSchema')
     selected = fields(cols, 'turn_id client_turn_id root_turn_id status started_at completed_at rollout_ordinal')
     error = next((k for k in ('error_json', 'error') if k in cols), None)
     if error:
         selected += f', {error} IS NOT NULL AS failed'
-    for tid, in db.execute(f'SELECT DISTINCT thread_id FROM thread_turns ORDER BY thread_id LIMIT {MAX_RECORDS+1}'):
+    if source['databaseBytes'] + source['walBytes'] > COPY_LIMIT:
+        # Seek known page and writer IDs without a global DISTINCT scan.
+        targets = [tid for tid in sorted(records) if args.search in tid or
+                   args.search in (records[tid].get('sessionId') or '')]
+        ids = list(targets[args.offset:args.offset + args.limit])
+        if full_id('codex', args.search):
+            ids.insert(0, args.search)
+            if not targets and not db.execute('SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1',
+                                              (args.search,)).fetchone():
+                for field in ('turn_id', 'client_turn_id', 'root_turn_id'):
+                    if field in cols:
+                        found = db.execute(f'SELECT thread_id FROM thread_turns WHERE {field}=? LIMIT 1',
+                                           (args.search,)).fetchone()
+                        if found:
+                            ids.insert(0, found[0])
+                            break
+        ids.extend(sorted(source.pop('_writers', ())))
+        if not ids and not records:
+            # History can be the only available store. Include enough keys to
+            # preserve the caller's offset and signal a subsequent page.
+            count = min(args.offset + args.limit + 1, 1024)
+            ids.extend(row[0] for row in db.execute(
+                'SELECT DISTINCT thread_id FROM thread_turns WHERE instr(thread_id, ?) > 0 '
+                'ORDER BY thread_id LIMIT ?', (args.search, count)))
+        ids = list(dict.fromkeys(ids))
+        source.update(status='targeted', reason='snapshotLimit', targetCount=len(ids), targetLimit=1024,
+                      matchedThreads=0)
+        tids = ids[:source['targetLimit']]
+    else:
+        tids = (r[0] for r in db.execute(f'SELECT DISTINCT thread_id FROM thread_turns ORDER BY thread_id LIMIT {MAX_RECORDS+1}'))
+        if full_id('codex', args.search) and db.execute(
+                'SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1', (args.search,)).fetchone():
+            tids = itertools.chain([args.search], (tid for tid in tids if tid != args.search))
+    for tid in bounded_rows(tids, source):
         if not full_id('codex', tid):
-            raise ValueError
+            reject(source, 'invalidThreadId', opaque(tid))
+            continue
+        turn = db.execute(f'SELECT {selected} FROM thread_turns WHERE thread_id=? '
+                          'ORDER BY rollout_ordinal DESC, turn_id DESC LIMIT 1', (tid,)).fetchone()
+        if turn is None:
+            continue
+        turn = dict(turn)
+        if 'matchedThreads' in source:
+            source['matchedThreads'] += 1
         item = records.setdefault(tid, dict(threadId=tid, source='thread_turns'))
-        turn = dict(db.execute(f'SELECT {selected} FROM thread_turns WHERE thread_id=? '
-                               'ORDER BY rollout_ordinal DESC, turn_id DESC LIMIT 1', (tid,)).fetchone())
         state = recorded(turn['status'])
+        if not state:
+            reject(source, 'unknownTurnStatus', opaque(tid))
         item.update(recordedStatus=state, interrupted=state == 'interrupted' if state else None,
                     startedAt=number(turn['started_at']), endedAt=number(turn['completed_at']),
                     errorPresent=bool(turn['failed']) if error else None, ordinal=number(turn['rollout_ordinal']))
-        for source, key in [('turn_id', 'turnId'), ('client_turn_id', 'clientTurnId'), ('root_turn_id', 'rootTurnId')]:
-            if full_id('codex', turn[source]):
-                item[key] = turn[source]
+        for field, key in [('turn_id', 'turnId'), ('client_turn_id', 'clientTurnId'), ('root_turn_id', 'rootTurnId')]:
+            if full_id('codex', turn[field]):
+                item[key] = turn[field]
         check = latest(db, tables, 'thread_history_projection_state', 'thread_id', tid,
                        'next_rollout_byte_offset next_rollout_ordinal', 'thread_id')
         offset = number(check.get('next_rollout_byte_offset'))
@@ -220,14 +402,19 @@ def codex_history(db, tables, records):
             item['staleProjection'] = True
 
 
-def codex_queue(db, tables, records):
+def codex_queue(db, tables, records, source, args):
     if 'thread_id' not in tables.get('queued_items', set()):
-        raise ValueError
-    for item in records.values():
-        item['queueCount'] = 0
-    for tid, n in db.execute(f'SELECT thread_id,count(*) FROM queued_items GROUP BY thread_id ORDER BY thread_id LIMIT {MAX_RECORDS+1}'):
-        if full_id('codex', tid):
-            records.setdefault(tid, dict(threadId=tid, source='queued_items'))['queueCount'] = n
+        raise SnapshotError('unsupportedSchema')
+    result = db.execute(f'SELECT thread_id,count(*) FROM queued_items GROUP BY thread_id ORDER BY thread_id LIMIT {MAX_RECORDS+1}')
+    if full_id('codex', args.search):
+        direct = db.execute('SELECT thread_id,count(*) FROM queued_items WHERE thread_id=? GROUP BY thread_id',
+                            (args.search,))
+        result = itertools.chain(direct, (row for row in result if row[0] != args.search))
+    for tid, n in bounded_rows(result, source):
+        if not full_id('codex', tid):
+            reject(source, 'invalidThreadId', opaque(tid))
+            continue
+        records.setdefault(tid, dict(threadId=tid, source='queued_items'))['queueCount'] = n
 
 
 def agent_paths(env):
@@ -250,7 +437,7 @@ def store_path(tool, env):
             'agy': home / '.gemini/antigravity/conversations'}[tool]
 
 
-def log_paths(root, store):
+def log_paths(root, store, source):
     pending = [root]
     budget = MAX_RECORDS * 2
     while pending:
@@ -261,6 +448,7 @@ def log_paths(root, store):
             entries = sorted(itertools.islice(stream, budget + 1), key=lambda e: e.name)
         budget -= len(entries)
         if budget < 0:
+            source.update(status='partial', reason='entryLimit')
             store['warnings'].append('directory scan limit')
             return
         for entry in entries:
@@ -309,11 +497,11 @@ def log_record(tool, path, records):
         header, _ = read_metadata(path, header=bool(rollout_path(path)), limit=262144)
     if tool == 'codex':
         if header.get('type') != 'session_meta' or not isinstance(header.get('payload'), dict):
-            raise ValueError
+            raise SnapshotError('missingSessionMeta')
         data = header['payload']
         tid = data.get('id')
         if not full_id(tool, tid):
-            raise ValueError
+            raise SnapshotError('invalidThreadId')
         item = records.setdefault(tid, dict(threadId=tid, source='rollout', rolloutCount=0))
         item['rolloutCount'] += 1
         if item['rolloutCount'] == 1:
@@ -380,7 +568,8 @@ def log_record(tool, path, records):
 
 def read_store(tool, path, args, store):
     if tool == 'opencode':
-        with native_db(path) as db:
+        source = store['sources']['database'] = dict(status='complete')
+        with native_db(path, source) as db:
             tables = schema(db, store, ('session_v2', 'session', 'session_input', 'session_message',
                                         'session_part', 'session_inbox', 'input', 'message', 'part', 'event'))
             open_sessions(db, tables, store, args)
@@ -390,34 +579,57 @@ def read_store(tool, path, args, store):
         raise FileNotFoundError
     folders = [path] if tool != 'codex' else [path / 'sessions', path / 'archived_sessions']
     for folder in folders:
+        name = 'records' if tool != 'codex' else folder.name
+        source = store['sources'][name] = dict(
+            status='complete' if folder.is_dir() else 'absent', entryLimit=MAX_RECORDS * 2, headerLimitBytes=262144)
         if folder.is_dir():
-            for file in log_paths(folder, store):
+            try:
+                files = list(log_paths(folder, store, source))
+            except OSError as exc:
+                source.update(status='unavailable', reason=failure_reason(exc))
+                store['warnings'].append('directory inaccessible')
+                continue
+            for file in files:
                 try:
                     log_record(tool, file, records)
-                except (OSError, ValueError, TypeError, RecursionError):
-                    if 'unreadable record' not in store['warnings']:
-                        store['warnings'].append('unreadable record')
+                except (OSError, ValueError, TypeError, RecursionError) as exc:
+                    reject(source, failure_reason(exc), opaque(str(file.relative_to(path))))
+                    if source['rejected'] == 1:
+                        store['warnings'].append(name + ': ' + source['reason'])
     if tool == 'codex':
         for prefix, adapter, names in [
                 ('state', codex_state, ('threads', 'thread_spawn_edges')),
-                ('thread_history', codex_history, ('thread_turns', 'thread_history_projection_state')),
-                ('queue', codex_queue, ('queued_items',))]:
+                ('queue', codex_queue, ('queued_items',)),
+                ('thread_history', codex_history, ('thread_turns', 'thread_history_projection_state'))]:
             candidates = [p for p in itertools.islice(path.glob(prefix + '_*.sqlite'), 100)
                           if re.fullmatch(prefix + r'_\d+\.sqlite', p.name)]
+            source = store['sources'][prefix] = dict(status='absent')
             if not candidates:
                 continue
             file = max(candidates, key=lambda p: int(p.stem.split('_')[-1]))
             try:
-                with native_db(file) as db:
+                source.update(status='complete', version=file.stem)
+                with native_db(file, source) as db:
                     tables = schema(db, store, names)
                     store['schemas'][-1]['version'] = file.stem
                     # Stage this database until its post-read identity check passes.
                     staged = {key: value.copy() for key, value in records.items()}
-                    adapter(db, tables, staged)
+                    if prefix == 'thread_history':
+                        source['_writers'] = store.get('_writers', ())
+                    adapter(db, tables, staged, source, args)
                 records = staged
-            except (sqlite3.Error, OSError, ValueError):
-                store['warnings'].append(prefix + ' unavailable or changed')
+            except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+                if store['schemas'] and store['schemas'][-1].get('version') == file.stem:
+                    store['schemas'].pop()
+                source.pop('matchedThreads', None)
+                source.update(status='unavailable', reason=failure_reason(exc))
+            source.pop('_writers', None)
+            if source['status'] != 'complete':
+                store['warnings'].append(prefix + ': ' + source['reason'])
 
+        if store['sources']['queue']['status'] == 'complete':
+            for item in records.values():
+                item.setdefault('queueCount', 0)
         for tid, item in records.items():
             parent = item.get('parentThreadId')
             seen = {tid}
@@ -434,7 +646,7 @@ def read_store(tool, path, args, store):
     if len(records) > MAX_RECORDS:
         store['warnings'].append('scan limit')
     items = [item for _, item in sorted(records.items()) if any(
-        args.search in (item.get(key) or '') for key in ('threadId', 'sessionId', 'turnId', 'clientTurnId'))]
+        args.search in (item.get(key) or '') for key in ('threadId', 'sessionId', 'turnId', 'clientTurnId', 'rootTurnId'))]
     store.update(total=len(items), items=items[args.offset:args.offset + args.limit])
 
 
@@ -518,10 +730,14 @@ def inventory(args, rows, graph):
             break
         seen.add(key)
         store = dict(provider=tool, storeId=opaque(key), offset=args.offset, limit=args.limit, total=None,
-                     schemas=[], warnings=[], items=[], observedAt=time.time())
+                     schemas=[], sources={}, warnings=[], items=[], observedAt=time.time())
         stores.append(store)
         api = None
         try:
+            if tool == 'codex':
+                store['_writers'] = {a['threadId'] for r in rows.values() if r.get('_home') == path
+                                     for a in r.get('associations', []) + r.get('retained', [])
+                                     if a.get('writerLock') and a.get('header') == 'verified'}
             read_store(tool, path, args, store)
             if args.status_port:
                 try:
@@ -531,10 +747,21 @@ def inventory(args, rows, graph):
                 if api is None:
                     store['warnings'].append('status unavailable')
         except (OSError, ValueError, sqlite3.Error, TypeError, OverflowError, http.client.HTTPException) as exc:
+            source = store['sources'].setdefault('database' if tool == 'opencode' else 'store', {})
+            source.update(status='unavailable', reason=failure_reason(exc))
             store.update(items=[], total=None)
             store['warnings'].append('store missing, unsupported, changed or inaccessible')
             if args.verbose:
                 print(tool, store['storeId'], type(exc).__name__, file=sys.stderr)
+        store.pop('_writers', None)
+        for detail in store['sources'].values():
+            if detail['status'] in ('unavailable', 'targeted', 'partial'):
+                detail['nextCheck'] = ('Install APSW in the monitor Python environment or use a clone-capable temporary filesystem'
+                                       if detail['reason'] == 'cloneUnavailableInstallAPSW' else
+                                       'Retry with --search FULL_THREAD_ID or inspect a stable private snapshot'
+                                       if detail.get('version') else 'Check ownership, header format and size using record hashes')
+                if args.verbose:
+                    print(tool, store['storeId'], detail['reason'], file=sys.stderr)
         if store['warnings']:
             graph['coverage']['complete'] = False
         more = (store['total'] or 0) > args.offset + args.limit
