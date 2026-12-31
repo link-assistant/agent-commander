@@ -51,6 +51,28 @@ if sys.argv[1] == "app-server":
         send(method="turn/completed", params={
             "threadId": "subagent", "turn": {"id": "other", "status": "failed"},
         })
+        for thread_id, turn_id in [("subagent", "turn"), ("thread", "old")]:
+            send(method="item/completed", params={
+                "threadId": thread_id, "turnId": turn_id,
+                "item": {"type": "reasoning", "summary": ["other"]},
+            })
+        send(method="item/reasoning/summaryTextDelta", params={
+            "threadId": "thread", "turnId": "turn", "itemId": "r", "delta": "Check",
+        })
+        send(method="item/completed", params={
+            "threadId": "thread", "turnId": "turn",
+            "item": {"type": "reasoning", "id": "r", "summary": ["Check."], "content": ["Ready."]},
+        })
+        send(method="item/reasoning/summaryTextDelta", params={
+            "threadId": "thread", "turnId": "turn", "itemId": "s", "summaryIndex": 0, "delta": "Su",
+        })
+        send(method="item/reasoning/textDelta", params={
+            "threadId": "thread", "turnId": "turn", "itemId": "s", "contentIndex": 0, "delta": "Detail.",
+        })
+        send(method="item/completed", params={
+            "threadId": "thread", "turnId": "turn",
+            "item": {"type": "reasoning", "id": "s", "summary": ["Summary."], "content": []},
+        })
         send(id=1, method="item/commandExecution/requestApproval", params={})
         assert receive() == {"id": 1, "result": {"decision": "decline"}}
         send(method="item/completed", params={
@@ -75,6 +97,8 @@ else:
     send(type="agent_end", willRetry=True)
     send(type="auto_retry_start")
     send(type="message_update", text="first\u2028second")
+    for delta in ["Check", "."]:
+        send(type="message_update", assistantMessageEvent={"type": "thinking_delta", "delta": delta})
     send(type="tool_execution_start", toolCallId="call", toolName="test", args={})
     send(type="tool_execution_end", toolCallId="call", result="ok", isError=False)
     send(type="message_end", message={

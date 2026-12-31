@@ -326,6 +326,7 @@ function checkFeatures(adapter, options) {
       options.promptFile,
       options.outputFormat,
       options.includePartialMessages,
+      options.thinking,
     ].some(Boolean)
   ) {
     throw new ConnectorError(

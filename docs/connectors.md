@@ -84,6 +84,8 @@ Use an explicit configured endpoint, HTTPS/WSS outside loopback, or an absolute 
 
 ## Lifecycle and messages
 
+For OpenCode JSON connectors, pass `--thinking` to request visible reasoning. See the [reasoning support matrix and live event fields](reasoning.md#live-connectors).
+
 ```js
 import { connectAgent } from 'agent-commander/connectors';
 

@@ -11,7 +11,7 @@ import {
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, URL } from 'node:url';
-import { agent } from '../src/index.mjs';
+import { agent, reasoningContent } from '../src/index.mjs';
 import { runResult } from '../src/run-result.mjs';
 
 const prompt = 'line one\n"quoted" $HOME ü\u2028end\n';
@@ -90,6 +90,7 @@ test(
     assert.deepEqual(events, result.output.parsed);
     const response = runResult(result);
     assert.equal(response.choices[0].message.content, '{"ok":true}');
+    assert.equal(reasoningContent(result), 'Check.\nReady.\nSummary.\nDetail.');
     assert.equal(response.tool_results[0].output, 'ok');
     const unsafe = await launch(t, 'codex', 'unsafe');
     assert.equal(unsafe.result.metadata.success, false);
@@ -119,6 +120,7 @@ test(
     assert.equal(events.at(-1).type, 'agent_settled');
     const response = runResult(result);
     assert.equal(response.choices[0].message.content, 'answer');
+    assert.equal(reasoningContent(result), 'Check.');
     assert.equal(response.tool_results[0].output, 'ok');
     assert.equal(
       events.find((e) => e.type === 'message_update').text,

@@ -132,6 +132,13 @@ export function openCodeHttp(options, v2) {
   };
 }
 
+function partEvent(kind) {
+  if (kind === 'reasoning') {
+    return 'reasoning';
+  }
+  return kind === 'text' ? 'result' : undefined;
+}
+
 function syncResult(native, emit, sessionId) {
   const info = native?.info ?? {};
   const result = { sessionId, native, turnId: info.id };
@@ -149,8 +156,9 @@ function syncResult(native, emit, sessionId) {
     if (part.type === 'tool') {
       emit({ ...result, type: 'tool', native: part });
     }
-    if (part.type === 'text') {
-      emit({ ...result, type: 'result', text: part.text });
+    const type = partEvent(part.type);
+    if (type) {
+      emit({ ...result, type, text: part.text });
     }
   }
   if (info.tokens) {
@@ -198,7 +206,10 @@ function asyncTurn() {
       if (info?.role === 'assistant') {
         assistants.add(info.id);
       }
-      if (native.type === 'message.part.updated' && part?.type === 'text') {
+      if (
+        native.type === 'message.part.updated' &&
+        ['text', 'reasoning'].includes(part?.type)
+      ) {
         parts.set(part.id, native);
       }
       if (native.type === 'message.part.removed') {
@@ -207,15 +218,26 @@ function asyncTurn() {
     },
     finish(emit, sessionId) {
       for (const native of parts.values()) {
-        const { messageID, text } = eventData(native).part;
+        const { messageID, text, type } = eventData(native).part;
         if (assistants.has(messageID)) {
-          emit({ type: 'result', sessionId, turnId: messageID, text, native });
+          emit({
+            type: partEvent(type),
+            sessionId,
+            turnId: messageID,
+            text,
+            native,
+          });
         }
       }
       return status;
     },
   };
 }
+
+const inboxUpdates = new Set([
+  'session.inbox.delivered',
+  'session.inbox.cancelled',
+]);
 
 export async function openSession(
   options,
@@ -240,18 +262,15 @@ export async function openSession(
     }
   };
   let sessionId, model, turn;
+  const classifyFrame = sessionClassifier();
   function handle(native) {
     const data = eventData(native);
     if (closed || sessionOf(data) !== sessionId) {
       return;
     }
-    const event = classify(native, data);
+    const event = classifyFrame(native, data);
     turn?.update(native, data, event);
-    if (
-      ['session.inbox.delivered', 'session.inbox.cancelled'].includes(
-        native.type
-      )
-    ) {
+    if (inboxUpdates.has(native.type)) {
       outstanding.delete(data.inboxID);
     }
     if (event.type === 'request') {
@@ -367,5 +386,35 @@ export async function openSession(
       requests.delete(requestId);
       return result;
     },
+  };
+}
+
+function sessionClassifier() {
+  // V1 deltas name the part but omit its type.
+  const reasoningParts = new Set();
+  return (native, data) => {
+    const kind = native.type;
+    if (kind === 'message.part.updated' && data.part?.type === 'reasoning') {
+      if (data.part.id) {
+        reasoningParts.add(data.part.id);
+      }
+      if (data.delta) {
+        return { type: 'reasoning', text: data.delta, delta: true };
+      }
+    } else if (kind === 'message.part.removed') {
+      reasoningParts.delete(data.partID);
+    } else if (kind === 'session.idle') {
+      reasoningParts.clear();
+    }
+    if (kind === 'session.reasoning.ended') {
+      return { type: 'reasoning', text: data.text };
+    }
+    if (
+      kind === 'session.reasoning.delta' ||
+      (kind === 'message.part.delta' && reasoningParts.has(data.partID))
+    ) {
+      return { type: 'reasoning', text: data.delta, delta: true };
+    }
+    return classify(native, data);
   };
 }

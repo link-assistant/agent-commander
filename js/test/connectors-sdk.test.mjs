@@ -21,6 +21,10 @@ test(
             { type: 'thread.started', thread_id: 'thread' },
             {
               type: 'item.completed',
+              item: { type: 'reasoning', text: 'Plan' },
+            },
+            {
+              type: 'item.completed',
               item: { type: 'agent_message', text: 'reply' },
             },
             { type: 'turn.completed', usage: { output_tokens: 2 } },
@@ -51,6 +55,10 @@ test(
       await session.waitForCompletion();
       await session.sendMessage([{ type: 'text', text: 'two' }]);
       await session.waitForCompletion();
+      assert.equal(
+        seen.filter((e) => e.type === 'reasoning' && e.text === 'Plan').length,
+        2
+      );
       assert.equal(calls[0].input[1].type, 'local_image');
       assert.notEqual(calls[0].signal, calls[1].signal);
       assert.equal(seen.filter((record) => record.type === 'usage').length, 2);
@@ -72,7 +80,8 @@ for (const tool of ['claude', 'qwen']) {
         approveEach: true,
       });
       assert.equal(probe.code, 'unsupported');
-      const frames = [],
+      const mixed = [],
+        frames = [],
         decisions = [];
       let interrupted = false;
       const sdk = {
@@ -90,6 +99,16 @@ for (const tool of ['claude', 'qwen']) {
                 decisions.push(
                   await settings.canUseTool('write', { path: 'file' })
                 );
+                yield {
+                  type: 'assistant',
+                  message: {
+                    content: [
+                      { type: 'thinking', thinking: 'Plan' },
+                      { type: 'redacted_thinking', data: 'opaque' },
+                      { type: 'text', text: 'Answer' },
+                    ],
+                  },
+                };
                 yield { type: 'result', result: 'ok', session_id: 'session' };
               }
             },
@@ -102,6 +121,9 @@ for (const tool of ['claude', 'qwen']) {
         sdk,
 
         onEvent: async (event) => {
+          if (event.reasoning) {
+            mixed.push([event.text, event.reasoning]);
+          }
           if (event.type === 'request') {
             await session.reply(event.requestId, 'reject');
           }
@@ -111,6 +133,10 @@ for (const tool of ['claude', 'qwen']) {
         await session.sendMessage('one');
         await session.sendMessage('two', { mode: 'queue' });
         await session.waitForCompletion();
+        assert.deepEqual(mixed, [
+          ['Answer', 'Plan'],
+          ['Answer', 'Plan'],
+        ]);
         assert.deepEqual(frames, ['one', 'two']);
         assert.deepEqual(
           decisions.map((item) => item.behavior),
@@ -155,14 +181,31 @@ test(
       SessionManager: { create: () => ({}) },
       createAgentSession: () => ({ session }),
     };
-    const connection = await connectAgent({ ...options, tool: 'pi', sdk });
+    const seen = [];
+    const connection = await connectAgent({
+      ...options,
+      tool: 'pi',
+      sdk,
+      onEvent: (e) => seen.push(e),
+    });
     try {
       await connection.sendMessage('one');
       await connection.sendMessage('adjust', { mode: 'steer' });
       await connection.sendMessage('two', { mode: 'queue' });
+      notify({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'thinking', thinking: 'Plan' }],
+          usage: { output: 3 },
+        },
+      });
       notify({ type: 'agent_settled' });
       const done = await connection.waitForCompletion();
       assert.equal(done.native.type, 'agent_settled');
+      const thought = seen.find((e) => e.type === 'reasoning');
+      assert.equal(thought.text, 'Plan');
+      assert.equal(thought.usage.output, 3);
     } finally {
       await connection.close();
     }
@@ -174,6 +217,7 @@ test(
   'Gemini SDK reuses the source distribution session without enabling tools',
   small,
   async () => {
+    const seen = [];
     let runs = 0;
     const sdk = {
       GeminiCliAgent: class {
@@ -182,6 +226,10 @@ test(
             id,
             async *sendStream(text) {
               runs++;
+              yield {
+                type: 'thought',
+                value: { subject: 'Plan', description: 'Read' },
+              };
               yield { type: 'content', value: text };
             },
           };
@@ -193,6 +241,7 @@ test(
       tool: 'gemini',
       sdk,
       resume: 'saved',
+      onEvent: (e) => seen.push(e),
     });
     try {
       for (const text of ['first', 'second']) {
@@ -201,6 +250,7 @@ test(
         assert.equal(done.sessionId, 'saved');
       }
       assert.equal(runs, 2);
+      assert.equal(seen.find((e) => e.type === 'reasoning').text, 'Plan\nRead');
     } finally {
       await connection.close();
     }

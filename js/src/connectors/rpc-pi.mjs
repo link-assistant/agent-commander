@@ -1,3 +1,4 @@
+import { withReasoning } from './reasoning.mjs';
 import { rpcError, serverRequests, unsupported } from './rpc-client.mjs';
 
 const dialogs = new Set(['confirm', 'select', 'input', 'editor']);
@@ -68,7 +69,7 @@ export async function pi({ peer, emit }) {
       emit({ type: 'complete', status, native, error: failure });
       return;
     }
-    emit({ ...piEvent(native), native });
+    emit({ ...withReasoning(native, piEvent(native)), native });
   });
 
   const { result, native } = await peer.submit('get_state');

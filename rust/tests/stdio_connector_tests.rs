@@ -166,6 +166,14 @@ fn foreground_result_contains_final_text_and_tool_calls() {
         );
         let value: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(value["choices"][0]["message"]["content"], answer);
+        assert_eq!(
+            value["choices"][0]["message"]["reasoning_content"],
+            if tool == "pi" {
+                "Check."
+            } else {
+                "Check.\nReady.\nSummary.\nDetail."
+            }
+        );
         assert_eq!(value["tool_results"][0]["output"], "ok");
     }
 }

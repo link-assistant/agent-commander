@@ -1,3 +1,4 @@
+import { withReasoning } from './reasoning.mjs';
 import { problem } from './http-client.mjs';
 
 // The SDK owns one async iterable per turn. Reuse the underlying agent session,
@@ -103,7 +104,7 @@ export function openCodex(
         emit({
           native,
           sessionId: native.thread_id ?? thread.id,
-          ...codexEvent(native),
+          ...withReasoning(native, codexEvent(native)),
         });
         if (native.type === 'turn.completed' || native.type === 'turn.failed') {
           terminal = native;
@@ -121,6 +122,15 @@ export function openCodex(
 }
 
 function geminiEvent({ type, value }) {
+  if (type === 'thought') {
+    const text =
+      typeof value === 'string'
+        ? value
+        : [value?.subject, value?.description ?? value?.text]
+            .filter(Boolean)
+            .join('\n');
+    return { type: 'reasoning', text };
+  }
   if (type === 'content') {
     return { type: 'partial', text: value?.text ?? value };
   }
@@ -213,7 +223,7 @@ export async function openPi(
   let closed = false;
   let failure;
   const unsubscribe = session.subscribe((native) => {
-    const event = piEvent(native);
+    const event = withReasoning(native, piEvent(native));
     if (event.type === 'error') {
       failure = event.message;
     }

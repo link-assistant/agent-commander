@@ -49,6 +49,9 @@ function classify({ type, data }) {
 
 function classifyUpdate(update) {
   const kind = update.sessionUpdate;
+  if (kind === 'agent_thought_chunk') {
+    return { type: 'reasoning', text: update.content?.text, delta: true };
+  }
   if (kind === 'agent_message_chunk') {
     return { type: 'partial', text: update.content?.text };
   }

@@ -277,6 +277,13 @@ pub fn response(result: &AgentResult) -> Value {
     let work =
         !activity.content.trim().is_empty() || results.iter().any(|r| r["status"] == "completed");
     let success = metadata.success && work;
+    let mut message = json!({
+        "role": "assistant", "content": activity.content,
+        "tool_calls": activity.calls.into_values().collect::<Vec<_>>()
+    });
+    if let Some(reasoning) = result.reasoning_content() {
+        message["reasoning_content"] = Value::String(reasoning);
+    }
     json!({
         "success": success,
         "status": if !metadata.success { "failed" } else if success { "settled" } else { "no_work" },
@@ -294,8 +301,7 @@ pub fn response(result: &AgentResult) -> Value {
         "error_type": metadata.error_type,
         "choices": [{
             "index": 0, "finish_reason": success.then_some("stop"),
-            "message": { "role": "assistant", "content": activity.content,
-                         "tool_calls": activity.calls.into_values().collect::<Vec<_>>() },
+            "message": message,
         }],
         "tool_results": results
     })

@@ -180,3 +180,64 @@ test(
     assert.equal(tested, 77);
   }
 );
+
+test('OpenCode thinking is opt-in and requires native support', () => {
+  const options = {
+    tool: 'opencode',
+    connector: 'pipe',
+    help: '',
+    subHelp: '--format',
+    thinking: true,
+  };
+  assert.throws(() => configure(options), /--thinking/);
+  options.subHelp += ' --thinking';
+  assert.deepEqual(launchArgs(options, configure(options), '', []), [
+    'run',
+    '--format',
+    'json',
+    '--thinking',
+  ]);
+});
+
+test('native reasoning stays separate from answers and tool payloads', () => {
+  for (const [tool, record] of [
+    [
+      'opencode',
+      { type: 'reasoning', part: { type: 'reasoning', text: 'Plan' } },
+    ],
+    [
+      'codex',
+      { type: 'item.completed', item: { type: 'reasoning', text: 'Plan' } },
+    ],
+    [
+      'claude',
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'thinking', thinking: 'Plan' }] },
+      },
+    ],
+    [
+      'qwen',
+      {
+        type: 'stream_event',
+        event: { delta: { type: 'thinking_delta', thinking: 'Plan' } },
+      },
+    ],
+    [
+      'pi',
+      {
+        type: 'message_update',
+        assistantMessageEvent: { type: 'thinking_delta', delta: 'Plan' },
+      },
+    ],
+  ]) {
+    const emitted = [];
+    const events = eventsFor({ tool }, (e) => emitted.push(e));
+    events.frame(record);
+    events.frame({ type: 'tool_result', output: record });
+    assert.equal(emitted[0].type, 'reasoning', tool);
+    assert.equal(emitted[0].text, 'Plan');
+    assert.equal(emitted[0].native, record);
+    assert.equal(emitted[1].type, 'tool');
+  }
+});

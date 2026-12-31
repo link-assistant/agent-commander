@@ -93,6 +93,16 @@ function checkFormats(options, format) {
   }
 }
 
+function checkThinking({ thinking, tool, subHelp }, format) {
+  if (!thinking) {
+    return;
+  }
+  if (tool !== 'opencode' || format !== 'json' || thinking !== true) {
+    unsupported('thinking requires OpenCode JSON output');
+  }
+  requiredFlag(subHelp, '--thinking');
+}
+
 function checkPartial(tool, format, help) {
   if (tool === 'pi' && format === 'json') {
     return;
@@ -369,6 +379,7 @@ export function configure(options) {
   }
   const format = options.outputFormat ?? formats(options)[0];
   checkFormats(options, format);
+  checkThinking(options, format);
   checkPolicy(options, format);
   checkSession(options);
   checkServer(options);
@@ -479,6 +490,9 @@ function addNativeFormat(args, options, format) {
   } else if (tool === 'opencode') {
     if (format === 'json') {
       args.push('--format', 'json');
+      if (options.thinking) {
+        args.push('--thinking');
+      }
     }
   } else if (tool === 'agent') {
     args.push('--compact-json', '--json-standard', format);
