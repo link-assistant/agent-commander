@@ -155,6 +155,14 @@ def process_lines(node, depth, retained, why):
         yield f"binding {node['binding']['status']} / {node['binding']['native']}"
         if node['binding']['applicable'] and node['binding']['status'] != 'bound':
             yield f"{node['tool']} needs {node['binding']['supply']}"
+    if node.get('historicalIdentity'):
+        prior = node['historicalIdentity']
+        yield f"Previously verified {prior['tool']} {prior['role']} ({prior['proof']} at {prior['at']})"
+    if node.get('serviceState'):
+        yield node['serviceState']
+        yield node['nextCheck']
+    if node.get('reaping'):
+        yield node['reaping']
     if node.get('reparented'):
         yield f"reparented from [{node['previousPpid']}]"
     if why:
@@ -211,6 +219,19 @@ def human_view(graph, width):
          "listeners {listeners} | unresolved {unresolvedEndpoints}".format(**sockets))
     show("Endpoint direction: inbound {inbound} | outbound {outbound} | unknown {unknownDirection}. "
          "Warnings can overlap, including external peers outside visibility.".format(**sockets))
+    for name, unit in coverage.get('diagnostics', {}).get('units', {}).items():
+        show(f"{name} - {unit}")
+    for key in ('processes', 'launches', 'evidence', 'sockets'):
+        counts = coverage[key]
+        show(key + ' ' + ' '.join(f'{k}={v}' for k, v in counts.items() if v or k == 'enumerated'))
+    show('Host evidence ' + ' '.join(f'{k}={v}' for k, v in coverage['host']['evidence'].items() if v))
+    for row in coverage.get('diagnostics', {}).get('affected', []):
+        show(f"PID={row['pid']} " + ', '.join(row['reasons']) + ' ' +
+             ' '.join(f'{k}={v}' for k, v in row['uncertainPeers'].items()))
+    for check in coverage.get('diagnostics', {}).get('checks', []):
+        show(f"{check['category']} ({', '.join(check['reasons'])}) {check['nextCheck']}")
+    for child in timeline.get('reaping', []):
+        show(f"{child['node']} {child['state']}")
     show('Observation start %.3f | dropped %d | gaps %d' %
          (timeline['observationStart'], timeline['dropped'], timeline['gaps']))
     if timeline['coldStart'] or timeline['gaps'] or timeline['dropped']:

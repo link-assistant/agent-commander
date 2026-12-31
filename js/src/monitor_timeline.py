@@ -15,10 +15,11 @@ EVENT_LIMIT = 2048
 MAX_HISTORY = 8 * 1024 * 1024
 KINDS = set(('intent spawn fork exec attach detach reparent exit signal wait reap restart create reuse lease '
              'bind listen connect accept inherit handoff disconnect request turn stop-failed '
-             'owner-exit private-home observed peer departed pid-reuse parent gap').split())
+             'owner-exit private-home observed service zombie peer departed pid-reuse parent gap').split())
 GENERATION = r'[0-9a-f]{20}:\d{1,10}:(?:macos:)?\d{1,20}(?:\.\d{1,6})?'
 NATIVE_ID = r'(?:[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}|ses_[a-zA-Z0-9]{26})'
-FIELDS = dict(source='os commander adapter', confidence='observed reported inferred unknown conflict',
+FIELDS = dict(role='supervisor daemon server', proof='pair executable package',
+              source='os commander adapter', confidence='observed reported inferred unknown conflict',
               policy='shared persistent private temporary', trigger='upgrade crash scheduled socket manual unknown',
               protocol='unix tcp udp http https ws stdio pty unknown', direction='inbound outbound unknown',
               route='cli sdk server pty shell mcp worker helper rpc daemon http',
@@ -184,6 +185,18 @@ def observed_events(graph, rows, previous):
         if (old and generation(old) == key and old.get('_image') and rows[pid].get('_image')
                 and old['_image'] != rows[pid]['_image']):
             yield dict(base, kind='exec', confidence='inferred')
+        if node.get('processHealth') == 'zombie' and (not old or generation(old) != key or
+                                                      old.get('processHealth') != 'zombie'):
+            yield dict(base, kind='zombie')
+        proof = verified_service(node)
+        if proof and (not old or generation(old) != key or not old.get('_reported') or
+                      verified_service(old) != proof or old.get('role') != node['role'] or
+                      old.get('homeEvidence', {}).get('daemon') != node.get('homeEvidence', {}).get('daemon') or
+                      old.get('_image') != rows[pid].get('_image')):
+            service = dict(base, kind='service', role=node['role'], tool=node['tool'], proof=proof)
+            if proof == 'pair' and node['role'] == 'daemon':
+                service['manager'] = generation(node['homeEvidence']['supervisor'])
+            yield service
         for association in node.get('associations', []):
             if association['source'] in ('launcher', 'sessions', 'session-channel'):
                 yield {**base, **association, 'kind': 'turn', 'source': 'commander',
@@ -318,6 +331,70 @@ def service_groups(graph, events):
     return groups
 
 
+def verified_service(node):
+    if (node.get('processHealth') != 'live' or not node.get('tool') or node.get('ambiguous')
+            or node.get('role') not in ('daemon', 'server', 'supervisor')):
+        return None
+    home = node.get('homeEvidence', {})
+    if home.get('ownership') == 'verified':
+        return 'pair'
+    if node.get('executableEvidence') in ('executable', 'package'):
+        return node['executableEvidence']
+
+
+def shutdown_evidence(graph, index, exited):
+    current = {generation(n): n for n in graph['nodes'] if generation(n)}
+    services = {}
+    pairs = defaultdict(list)
+    for key, events in index.items():
+        for event in events:
+            if event['at'] > graph['sampledAt'] or event.get('source') != 'os':
+                continue
+            if event['kind'] == 'exec':
+                services.pop(key, None)
+            elif event['kind'] == 'service' and event.get('proof') and event.get('tool') and event.get('role'):
+                services[key] = event
+                if event.get('manager'):
+                    pairs[event['manager']].append(key)
+    for node in graph['nodes']:
+        key = generation(node)
+        prior = services.get(key)
+        if node.get('processHealth') == 'zombie':
+            node['reaping'] = 'exited, awaiting reap'
+            if prior:
+                node['historicalIdentity'] = {k: prior[k] for k in ('role', 'tool', 'proof', 'at')}
+            continue
+        if node.get('role') != 'supervisor' or node.get('processHealth') != 'live':
+            continue
+        children = [c for c in current.values() if generation(c.get('parent')) == key and key
+                    and c.get('tool') == node.get('tool') and c.get('role') in ('server', 'daemon')
+                    and c.get('processHealth') != 'zombie']
+        last = pairs[key][-1] if pairs[key] else None
+        child = current.get(last, {})
+        if node.get('homeEvidence', {}).get('ownership') == 'verified':
+            state = 'verified service pair'
+        elif children:
+            state = 'possible replacement, verify ownership'
+        elif last and (last in exited or child.get('processHealth') == 'zombie'):
+            state = 'residual updater after server exit'
+        elif last:
+            state = 'previously paired, server outside observation'
+        else:
+            state = 'updater only, service unverified'
+        node['serviceState'] = state
+        if last:
+            node['pairedServer'] = last
+        node['nextCheck'] = 'Resample --diagnose --watch 2 and verify server generation, PID records and control sockets'
+    reaping = []
+    for key in exited - current.keys():
+        event = next(e for e in reversed(index[key]) if e['kind'] in ('exit', 'reap', 'zombie')
+                     and e['at'] <= graph['sampledAt'])
+        state = {'exit': 'exit reported, reap unknown', 'reap': 'reported reaped',
+                 'zombie': 'previously defunct, reap unknown'}[event['kind']]
+        reaping.append(dict(node=key, state=state))
+    return sorted(reaping, key=lambda r: r['node'])
+
+
 def timeline(graph, rows, args, previous):
     data = dict(events=[], dropped=0, gaps=0)
     new = list(observed_events(graph, rows, previous))
@@ -364,8 +441,9 @@ def timeline(graph, rows, args, previous):
     exited = set()
     for e in events:
         index[e['node']].append(e)
-        if e['kind'] in ('exit', 'reap'):
+        if e['kind'] in ('exit', 'reap', 'zombie') and e['at'] <= graph['sampledAt']:
             exited.add(e['node'])
+    data['reaping'] = shutdown_evidence(graph, index, exited)
     why = []
     for node in graph['nodes']:
         key = generation(node)
@@ -381,8 +459,12 @@ def timeline(graph, rows, args, previous):
         item['restarts'] = len(seen) - 1
         if item['restarts'] > 1 and item['reason'] == 'reported respawn':
             item['reason'] = 'repeated respawn'
+        if node.get('serviceState'):
+            item['serviceState'] = node['serviceState']
+        if node.get('reaping'):
+            item['reason'] = node['reaping']
         node['originalLauncher'] = item['originalLauncher']
-        if node.get('tool') or node.get('listening') or node.get('ppid') == 1 or item['lastOwner']:
+        if node.get('historicalIdentity') or node.get('tool') or node.get('listening') or node.get('ppid') == 1 or item['lastOwner']:
             why.append(item)
     unknown = {s['node'] for s in why if s['reason'] == 'insufficient evidence' and s['node']}
     oldest = max((n for n in graph['nodes'] if generation(n) in unknown),
@@ -396,6 +478,7 @@ def timeline(graph, rows, args, previous):
                 denied=graph['coverage']['processes'].get('denied', 0))
     if args.pid or args.root or args.tool or args.name:
         data['events'] = [e for e in events if e['node'] in focus]
+        data['reaping'] = [e for e in data['reaping'] if e['node'] in focus]
     if data['gaps'] or data['dropped'] or data['denied'] or any(s['conflict'] for s in why):
         graph['coverage']['complete'] = False
     # Construct an explicit multi-parent graph. A socket, PPID or reused

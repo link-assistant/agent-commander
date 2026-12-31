@@ -71,6 +71,65 @@ class Diagnostics(unittest.TestCase):
             self.assertEqual(first['threadId'], A)
             self.assertNotIn('PRIVATE', history.read_text())
 
+    def test_shutdown_and_restart(self):
+        def row(pid, role, tool):
+            return dict(pid=pid, ppid=pid-1, hostBoot='b'*20, start='20', tool=tool, role=role,
+                        executableEvidence='executable', processHealth='live')
+        def sample(nodes, args, at):
+            graph = dict(nodes=nodes, edges=[], sampledAt=at, coverage=dict(processes={}))
+            api.timeline(graph, {n['pid']: n for n in nodes}, args, None)
+            return graph['timeline']
+        for tool in sorted(api.TOOLS):
+            with self.subTest(tool=tool), tempfile.TemporaryDirectory() as tmp:
+                args = SimpleNamespace(events=None, record=None, history=None, pid=None, root=None, tool=None, name=None)
+                owner = row(2, 'supervisor', tool)
+                child = row(3, 'daemon' if tool == 'codex' else 'server', tool)
+                child['parent'] = api.endpoint_identity(owner)
+                zombie = dict(child, tool=None, role='helper', processHealth='zombie')
+                sample([owner, zombie], args, 1)
+                self.assertNotIn('historicalIdentity', zombie)
+                if tool == 'codex':
+                    owner['homeEvidence'] = child['homeEvidence'] = dict(ownership='verified',
+                        supervisor=api.endpoint_identity(owner), daemon=api.endpoint_identity(child))
+                args.record = Path(tmp) / 'history'
+                sample([owner, child], args, 2)
+                owner.pop('homeEvidence', None)
+                args.history, args.record = args.record, None
+                sample([owner, zombie], args, 3)
+                self.assertEqual(zombie['historicalIdentity']['tool'], tool)
+                self.assertEqual(zombie['reaping'], 'exited, awaiting reap')
+                if tool == 'codex':
+                    self.assertIn('residual updater', owner['serviceState'])
+                replacement = dict(child, start='30')
+                replacement.pop('homeEvidence', None)
+                sample([owner, replacement], args, 4)
+                self.assertIn('replacement', owner['serviceState'])
+                reused = dict(zombie, start='40')
+                reused.pop('historicalIdentity')
+                sample([owner, reused], args, 5)
+                self.assertNotIn('historicalIdentity', reused)
+                api.record_events(args.history, [dict(node=api.generation(child), kind='reap', at=6)])
+                self.assertEqual(sample([owner], args, 7)['reaping'][0]['state'], 'reported reaped')
+
+    def test_coverage(self):
+        rows = api.ProcessTable()
+        rows.counts.update(denied=1, exited=1)
+        rows[1] = dict(pid=1, _warnings={'generationChanged', 'partialLsof'},
+                       missing='no binding', evidenceWarnings=['historyLimit', 'unverifiableIdentity'])
+        rows[2] = dict(pid=2, executableEvidence='unknown-wrapper')
+        edges = [dict(node=dict(pid=1), relation=relation, socketId=str(i), transport='tcp',
+                      direction='unknown', uncertainty='peer unavailable')
+                 for i, relation in enumerate(('external', 'unknown'))]
+        view = api.coverage(rows, [rows[1]], edges)
+        self.assertFalse(view['complete'])
+        self.assertEqual(view['host']['evidence']['unverifiableIdentity'], 2)
+        self.assertEqual(view['evidence']['unverifiableIdentity'], 1)
+        self.assertEqual(view['sockets']['unresolvedPeer'], 2)
+        self.assertEqual(view['sockets']['unresolvedEndpoints'], 1)
+        detail = view['diagnostics']
+        self.assertIn('partialLsof', detail['affected'][0]['reasons'])
+        self.assertTrue({'race', 'access', 'limit', 'binding'} <= {c['category'] for c in detail['checks']})
+
     def test_shared_connections(self):
         def node(pid):
             return dict(pid=pid, ppid=pid+10, start=str(pid), hostBoot='a'*20, role='client', tty='tty'+str(pid))
