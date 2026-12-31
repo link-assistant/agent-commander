@@ -1,5 +1,11 @@
 # agent-commander
 
+## 0.30.0
+
+### Minor Changes
+
+- 67fc5b0: Collect visible reasoning and summaries separately from final answers in direct results and live connector events. Add the reasoningContent helper and document per-tool limitations.
+
 ## 0.29.0
 
 ### Minor Changes
