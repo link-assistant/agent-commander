@@ -1,14 +1,17 @@
 [
   {
-    "tool":"opencode", "status":"settled", "content":"Saved.\nDone.",
+    "tool":"opencode", "status":"settled", "reasoning":"Inspect.\nSave.", "content":"Saved.\nDone.",
     "events":[
       {"type":"step_start","sessionID":"s1"},
+      {"type":"reasoning","part":{"type":"reasoning","text":"Inspect."}},
+      {"type":"reasoning","parentSessionID":"s1","part":{"text":"child"}},
       {"type":"text","part":{"text":"Working..."}},
       {"type":"tool_use","part":{"type":"tool","id":"part1","callID":"one","tool":"read","state":{"status":"running","input":{"path":"x"}}}},
       {"type":"tool_use","part":{"type":"tool","id":"part1","callID":"one","tool":"read","state":{"status":"error","input":{"path":"x"},"error":"missing"}}},
       {"type":"tool_use","part":{"type":"tool","id":"two","tool":"write","state":{"status":"completed","input":{"path":"x","text":"a\nb"},"output":{"ok":true}}}},
       {"type":"step_finish","part":{"reason":"tool-calls"}},
       {"type":"step_start"},
+      {"type":"reasoning","part":{"type":"reasoning","text":"Save."}},
       {"type":"text","part":{"text":"Saved.\n"}},
       {"type":"text","part":{"text":"Done."}},
       {"type":"step_finish","part":{"reason":"stop"}}
@@ -17,12 +20,12 @@
   },
   {
     "tool":"opencode", "status":"settled", "content":"42",
-    "events":[{"type":"text","part":{"text":"42"}},{"type":"step_finish","part":{"reason":"stop"}}],
+    "events":[{"type":"text","part":{"text":"42"}},{"type":"step_finish","part":{"reason":"stop","tokens":{"reasoning":17}}}],
     "calls":[]
   },
   {
-    "tool":"opencode", "status":"no_work", "content":"",
-    "events":[{"type":"step_finish","part":{"reason":"stop"}}], "calls":[]
+    "tool":"opencode", "status":"no_work", "content":"", "reasoning":"No answer",
+    "events":[{"type":"reasoning","part":{"text":"No answer"}},{"type":"step_finish","part":{"reason":"stop"}}], "calls":[]
   },
   {
     "tool":"opencode", "status":"failed", "content":"",
@@ -39,17 +42,21 @@
     "calls":[["r","bash",{"command":"true"},"completed",""]]
   },
   {
-    "tool":"claude", "status":"settled", "content":"Done",
+    "tool":"claude", "status":"settled", "reasoning":"One", "content":"Done",
     "events":[
-      {"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"a"}},{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"b"}}]}},
+      {"type":"stream_event","event":{"delta":{"type":"thinking_delta","thinking":"On"}}},
+      {"type":"assistant","parent_tool_use_id":"sub","message":{"content":[{"type":"thinking","thinking":"child"}]}},
+      {"type":"assistant","message":{"content":[{"type":"thinking","thinking":"One","signature":"opaque"},{"type":"redacted_thinking","data":"opaque"},{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"a"}},{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"b"}}]}},
       {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b","content":"not found","is_error":true},{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"ok"}]}]}},
       {"type":"result","subtype":"success","result":"Done"}
     ],
     "calls":[["a","Read",{"file_path":"a"},"completed",[{"type":"text","text":"ok"}]],["b","Read",{"file_path":"b"},"error","not found"]]
   },
   {
-    "tool":"codex", "status":"settled", "content":"Done",
+    "tool":"codex", "status":"settled", "reasoning":"Plan", "content":"Done",
     "events":[
+      {"type":"item.started","item":{"type":"reasoning","id":"r","text":"Pl"}},
+      {"type":"item.completed","item":{"type":"reasoning","id":"r","text":"Plan"}},
       {"type":"item.started","item":{"type":"command_execution","id":"c","command":"pwd"}},
       {"type":"item.completed","item":{"type":"command_execution","id":"c","aggregated_output":"dir\n","exit_code":0}},
       {"type":"item.completed","item":{"type":"agent_message","text":"Done"}},
@@ -69,9 +76,9 @@
     "calls":[["t","read_file",{"path":"x"},"completed","ok"]]
   },
   {
-    "tool":"qwen", "status":"settled", "content":"Done",
+    "tool":"qwen", "status":"settled", "reasoning":"Read", "content":"Done",
     "events":[
-      {"type":"assistant","message":{"content":[{"type":"tool_use","id":"q","name":"read","input":{"path":"x"}}]}},
+      {"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Read"},{"type":"tool_use","id":"q","name":"read","input":{"path":"x"}}]}},
       {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q","content":"ok"}]}},
       {"type":"result","result":"Done"}
     ],
@@ -89,6 +96,13 @@
     "tool":"codex", "status":"failed", "outcome":"interrupted", "content":"",
     "events":[{"type":"turn.started","attemptId":"fresh"},{"type":"turn.interrupted","attemptId":"fresh"},{"type":"item.completed","attemptId":"old","item":{"type":"agent_message","text":"stale"}}],
     "calls":[]
+  },
+  {
+    "tool":"pi", "status":"settled", "content":"Answer", "reasoning":"Visible",
+    "events":[
+      {"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Visible"},{"type":"thinking","redacted":true,"thinking":"hidden"},{"type":"text","text":"Answer"}]}},
+      {"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"Visible"}],"stopReason":"stop"}]}
+    ], "calls":[]
   },
   {
     "tool":"pi", "status":"failed", "outcome":"cancelled", "content":"",

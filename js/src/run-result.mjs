@@ -1,3 +1,4 @@
+import { reasoningContent } from './reasoning.mjs';
 import { mainEvents } from './completion.mjs';
 function shellInput(item) {
   return item.command === undefined ? undefined : { command: item.command };
@@ -255,7 +256,12 @@ export function runResult({ output, metadata }) {
       {
         index: 0,
         finish_reason: success ? 'stop' : null,
-        message: { role: 'assistant', content, tool_calls: toolCalls },
+        message: {
+          role: 'assistant',
+          content,
+          reasoning_content: reasoningContent({ output, metadata }),
+          tool_calls: toolCalls,
+        },
       },
     ],
     tool_results: results,

@@ -1,3 +1,4 @@
+import { withReasoning } from './reasoning.mjs';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -19,7 +20,7 @@ function classify(native, pending) {
   if (native.type === 'system' && native.subtype === 'init') {
     return { type: 'session' };
   }
-  const block = native.message?.content?.[0];
+  const block = native.message?.content?.find?.((b) => b.type !== 'thinking');
   if (['tool_use', 'tool_result'].includes(block?.type)) {
     return { type: 'tool' };
   }
@@ -134,7 +135,11 @@ export function openQuery(options, emit, fail, sdk) {
           emit({ type: 'usage', native, sessionId, usage: native.usage });
         }
       }
-      emit({ sessionId, native, ...classify(native, pending) });
+      emit({
+        sessionId,
+        native,
+        ...withReasoning(native, classify(native, pending)),
+      });
     }
     if (pending || !input.writableEnded) {
       throw problem('SDK stream ended before endInput', 'unreachable');

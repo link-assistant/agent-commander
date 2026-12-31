@@ -46,6 +46,7 @@ pub mod executor;
 pub mod file_tail;
 pub mod live_input;
 pub mod permissions;
+mod reasoning;
 pub mod result_close;
 pub mod result_metadata;
 pub mod run_evidence;

@@ -1,5 +1,6 @@
 // Public App Server v2. Queue is an experimental, server-side operation.
 // A failed or ambiguous request is never replayed as a new turn.
+import { itemReasoning } from '../reasoning.mjs';
 import { randomUUID } from 'node:crypto';
 import { openProcess } from './native-process.mjs';
 import {
@@ -38,12 +39,21 @@ function translate({ method, params }) {
         status: params.turn.status,
         error: params.turn.error,
       };
+    case 'item/reasoning/summaryTextDelta':
+    case 'item/reasoning/textDelta':
+      return { type: 'reasoning', text: params.delta, delta: true };
     case 'item/agentMessage/delta':
       return { type: 'partial', text: params.delta };
     case 'thread/tokenUsage/updated':
       return { type: 'usage', usage: params.tokenUsage };
     case 'item/started':
     case 'item/completed':
+      if (method === 'item/completed' && params.item.type === 'reasoning') {
+        return {
+          type: 'reasoning',
+          text: itemReasoning(params.item).join('\n'),
+        };
+      }
       if (params.item.type === 'agentMessage') {
         return method === 'item/completed'
           ? { type: 'result', text: params.item.text }

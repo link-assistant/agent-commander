@@ -1,4 +1,4 @@
-"""Exercise start-agent with a real OpenCode read and a local model stub."""
+"""Exercise start-agent with a real OpenCode read, optional reasoning and a local model stub."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -24,7 +24,9 @@ class Provider(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
-        for change, reason in [(dict(role='assistant', **delta), None), ({}, finish)]:
+        thought = 'Checked.' if results else 'Inspect.'
+        start = dict(role='assistant', reasoning_content=thought)
+        for change, reason in [(start, None), (delta, None), ({}, finish)]:
             chunk = dict(id='chatcmpl-test', object='chat.completion.chunk', created=1,
                          model='local', choices=[dict(index=0, finish_reason=reason, delta=change)])
             self.wfile.write(f'data: {json.dumps(chunk)}\n\n'.encode())
@@ -36,17 +38,27 @@ def check(home, base, cli):
     config = dict(model='loopback/local', small_model='loopback/local', enabled_providers=['loopback'],
                   provider=dict(loopback=dict(npm='@ai-sdk/openai-compatible', name='loopback',
                                 options=dict(baseURL=f'{base}/v1', apiKey='test'),
-                                models=dict(local=dict(name='local')))))
+                                models=dict(local=dict(name='local', reasoning=True)))))
     env = dict(PATH=os.environ['PATH'], HOME=str(home), OPENCODE_CONFIG_CONTENT=json.dumps(config),
                OPENCODE_DISABLE_MODELS_FETCH='true', OPENCODE_DISABLE_AUTOUPDATE='true',
                HTTP_PROXY='http://127.0.0.1:1', HTTPS_PROXY='http://127.0.0.1:1', NO_PROXY='localhost,127.0.0.1')
-    output = subprocess.check_output([*cli, '--working-directory', str(home), '--tool', 'opencode',
-                                     '--model', 'loopback/local', '--prompt', 'Read example.txt',
-                                     '--result-json'], env=env, text=True)
+    command = [*cli, '--working-directory', str(home), '--tool', 'opencode',
+               '--model', 'loopback/local', '--prompt', 'Read example.txt',
+               '--result-json']
+    for flags in ([], ['--tool-arg', '--thinking']):
+        output = subprocess.check_output([*command, *flags], env=env, text=True)
+        check_result(output, bool(flags))
+
+
+def check_result(output, thinking):
     print(output)
     result = json.loads(output)
     message = result['choices'][0]['message']
     assert result['status'] == 'settled' and message['content'] == 'Read the file.'
+    if thinking:
+        assert message['reasoning_content'] == 'Inspect.\nChecked.'
+    else:
+        assert 'reasoning_content' not in message
     call, = message['tool_calls']
     assert call['function']['name'] == 'read'
     assert json.loads(call['function']['arguments']) == dict(path='example.txt')

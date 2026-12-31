@@ -204,6 +204,13 @@ test(
         const part = { id: 'p', messageID: 'u', type: 'text', text: 'third' };
         update('message.part.updated', { part });
         update('message.updated', { info });
+        update('message.part.updated', {
+          part: { id: 'r', messageID: 'a', type: 'reasoning', text: 'Plan' },
+        });
+        update('message.part.delta', { partID: 'r', delta: '!' });
+        update('message.part.updated', {
+          part: { id: 'r', messageID: 'a', type: 'reasoning', text: 'Plan!' },
+        });
         for (const text of ['an', 'answer']) {
           update('message.part.updated', {
             part: { ...part, id: 'q', messageID: 'a', text },
@@ -216,6 +223,11 @@ test(
           results.map((event) => event.text),
           ['answer']
         );
+        assert.deepEqual(
+          seen.filter((e) => e.type === 'reasoning').map((e) => e.text),
+          ['!', 'Plan!']
+        );
+        assert.ok(!seen.some((e) => e.type === 'partial' && e.text === '!'));
         assert.equal(results[0].turnId, 'a');
         assert.equal(results[0].native.type, 'message.part.updated');
       } finally {
@@ -255,11 +267,16 @@ test(
           });
         }
         emit({
+          type: 'session.reasoning.ended',
+          data: { ...data, text: 'Plan' },
+        });
+        emit({
           type: 'session.text.ended',
           data: { ...data, text: 'success' },
         });
         emit({ type: 'session.execution.succeeded', data });
         assert.equal((await session.waitForCompletion()).status, 'succeeded');
+        assert.equal(seen.find((e) => e.type === 'reasoning').text, 'Plan');
         assert.equal(
           seen.find((item) => item.type === 'result').text,
           'success'

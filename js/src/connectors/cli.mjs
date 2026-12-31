@@ -74,6 +74,7 @@ const flags = {
     'fork-session',
     'continue-session',
     'include-partial-messages',
+    'thinking',
     'help',
   ],
 };

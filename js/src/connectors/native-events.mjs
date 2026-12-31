@@ -1,3 +1,4 @@
+import { withReasoning } from './reasoning.mjs';
 import { completionState, childEvent, mainTurnFilter } from '../completion.mjs';
 import { emitted as sessionId } from '../monitor-record.mjs';
 import {
@@ -239,7 +240,10 @@ export function eventsFor(options, emit, complete) {
           if (usage) {
             emit({ ...nested, type: 'usage', usage });
           }
-          emit({ ...nested, type: kindOf(record, text), text });
+          emit({
+            ...nested,
+            ...withReasoning(record, { type: kindOf(record, text), text }),
+          });
         }
       }
       return false;
@@ -283,9 +287,8 @@ export function eventsFor(options, emit, complete) {
     }
     emit({
       ...event,
-      type,
+      ...withReasoning(record, { type, text }),
       outcome: state,
-      text,
       requestId: requestIdOf(record),
     });
     if (complete && terminal(record)) {

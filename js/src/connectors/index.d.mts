@@ -10,6 +10,8 @@ export interface ConnectorEvent {
   type: string;
   native?: unknown;
   text?: string;
+  reasoning?: string;
+  delta?: boolean;
   usage?: unknown;
   error?: unknown;
   requestId?: RequestId;
@@ -56,6 +58,7 @@ export interface ConnectorOptions {
   protocol?: string;
   transport?: string;
   reasoningEffort?: string;
+  thinking?: boolean;
   reasoningSummary?: 'auto' | 'concise' | 'detailed' | 'none';
   serviceTier?: 'default' | 'flex' | 'fast' | 'ultrafast';
   endpoint?: string;

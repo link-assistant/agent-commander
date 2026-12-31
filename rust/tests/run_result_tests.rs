@@ -53,6 +53,7 @@ fn start_agent_reports_activity_and_outcome() {
         let message = &choice["message"];
         assert_eq!(message["role"], "assistant");
         assert_eq!(message["content"], fixture["content"]);
+        assert_eq!(message.get("reasoning_content"), fixture.get("reasoning"));
         let receipts = result["tool_results"].as_array().unwrap();
         let calls = message["tool_calls"].as_array().unwrap();
         assert_eq!(calls.len(), receipts.len());

@@ -78,6 +78,7 @@ export function makePeer(send, scenario = '') {
     }
     notify('turn/completed', { threadId: 'wrong', turn: current });
     notify('turn/completed', { turn: stale });
+    notify('item/reasoning/summaryTextDelta', { turnId: current.id, delta: 'Plan' });
     notify('item/agentMessage/delta', { turnId: current.id, delta: text });
     if (text === 'hold') {
       return;
@@ -174,6 +175,16 @@ export function makePeer(send, scenario = '') {
         ok(id, { sessionId: params.sessionId ?? 'acp-session' });
         break;
       case 'session/prompt':
+        send({
+          method: 'session/update',
+          params: {
+            sessionId: params.sessionId,
+            update: {
+              sessionUpdate: 'agent_thought_chunk',
+              content: {type:'text', text:'Plan'},
+            },
+          },
+        });
         send({
           method: 'session/update',
           params: {

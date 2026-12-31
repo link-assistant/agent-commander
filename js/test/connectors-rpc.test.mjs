@@ -57,6 +57,7 @@ async function twoTurns(session, events) {
     assert.equal(done.status, 'completed');
     assert.equal(done.turnId, ack.turnId);
     assert.equal(session.sessionId, sessionId);
+    assert.ok(events.some((e) => e.type === 'reasoning' && e.text === 'Plan'));
     assert.ok(events.some((e) => e.type === 'partial' && e.text === text));
     assert.ok(events.some((e) => e.type === 'result' && e.text === text));
   }
@@ -179,10 +180,13 @@ test(
       connectAgent({ ...legacy, resume: 'missing' }),
       /loadSession/
     );
-    await withSession(legacy, async (session) => {
+    await withSession(legacy, async (session, events) => {
       assert.ok(!session.info.capabilities.includes('resume'));
       await session.sendMessage('hello');
       assert.equal((await session.waitForCompletion()).status, 'end_turn');
+      assert.ok(
+        events.some((e) => e.type === 'reasoning' && e.text === 'Plan')
+      );
     });
     let request;
     const requested = new Promise((resolve) => {

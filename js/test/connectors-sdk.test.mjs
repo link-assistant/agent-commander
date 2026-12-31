@@ -21,6 +21,10 @@ test(
             { type: 'thread.started', thread_id: 'thread' },
             {
               type: 'item.completed',
+              item: { type: 'reasoning', text: 'Plan' },
+            },
+            {
+              type: 'item.completed',
               item: { type: 'agent_message', text: 'reply' },
             },
             { type: 'turn.completed', usage: { output_tokens: 2 } },
@@ -51,6 +55,10 @@ test(
       await session.waitForCompletion();
       await session.sendMessage([{ type: 'text', text: 'two' }]);
       await session.waitForCompletion();
+      assert.equal(
+        seen.filter((e) => e.type === 'reasoning' && e.text === 'Plan').length,
+        2
+      );
       assert.equal(calls[0].input[1].type, 'local_image');
       assert.notEqual(calls[0].signal, calls[1].signal);
       assert.equal(seen.filter((record) => record.type === 'usage').length, 2);

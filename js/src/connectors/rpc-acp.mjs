@@ -2,6 +2,8 @@ import { rpcError, serverRequests, unsupported } from './rpc-client.mjs';
 
 function acpEvent(update) {
   switch (update?.sessionUpdate) {
+    case 'agent_thought_chunk':
+      return { type: 'reasoning', text: update.content?.text, delta: true };
     case 'agent_message_chunk':
       return { type: 'partial', text: update.content?.text };
     case 'tool_call':

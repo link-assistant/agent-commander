@@ -187,6 +187,8 @@ start-agent --tool claude --working-directory "/tmp/dir" --prompt "Solve the iss
 
 #### Final response with tool activity
 
+Read `choices[0].message.reasoning_content` for optional thinking text or summaries. OpenCode needs `--tool-arg --thinking` to include it. A reasoning token count alone does not guarantee text. See the [support matrix, configuration and limits](docs/reasoning.md).
+
 Use `--result-json` when a wrapper needs a single JSON object on stdout. Parse it directly and pass it through to your caller. Wrapping stdout in another assistant message would hide the calls inside a string.
 
 ```bash

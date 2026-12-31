@@ -70,6 +70,7 @@ for (const [i, fixture] of fixtures.entries()) {
       assert.equal(finish_reason, success ? 'stop' : null);
       assert.equal(message.role, 'assistant');
       assert.equal(message.content, fixture.content);
+      assert.equal(message.reasoning_content, fixture.reasoning);
       assert.equal(result.tool_results.length, fixture.calls.length);
       assert.deepEqual(
         message.tool_calls.map(({ id, type, function: fn }, index) => {
@@ -110,5 +111,9 @@ test(
     const result = parseNotation(stdout);
     assert.equal(result.status, fixtures[0].status);
     assert.equal(result.choices[0].message.content, fixtures[0].content);
+    assert.equal(
+      result.choices[0].message.reasoning_content,
+      fixtures[0].reasoning
+    );
   }
 );
